@@ -15,7 +15,7 @@ import {
   ClientTarifInfo, archivePackage, unarchivePackage, getClient, getClientTarifMap,
   getConduces, getPackages, getPackagesPage, getAllPackagesMatching, detachPackagesFromInvoice, hardDeletePackage, getSettings, getUsdRate,
   createBonRemiseRecord, deleteBonRemiseRecord, markPackageSpecial, saveBonRemisePdf, saveTrackingManual, setPackagesStatus, logAction, updatePackagePrice, notifyEmail,
-  getPackageStatusCounts
+  getPackageStatusCounts, isTrackingSearch
 } from "@/lib/db";
 
 /** Compteurs en haut de Packages (comme MCPACK) : un clic filtre la liste sur ce statut. */
@@ -293,12 +293,14 @@ export default function PackagesEngine({ conduceId, hideHeader = false, packageL
     // Vi global paginée (sèvè a): pkgs se DEJA sèlman paj aktyèl la, filtre+triye kote sèvè a.
     if (!fullyLoaded) return sortPackagesAvailableFirst(pkgs);
     const q = search.trim().toLowerCase();
+    // Tracking/Guía tape : montre koli a menm si l livré, facturé oswa archivé.
+    const byCode = isTrackingSearch(search);
     const matching = pkgs
       // Koli livré yo pa parèt isit la — yo rete nan Historique (anyen pa efase)
       // V8.5: koli Facturé yo kite lis aktif la — yo nan Historique
-      .filter((p) => p.status !== "Livré" && p.status !== "Facturé")
+      .filter((p) => byCode || (p.status !== "Livré" && p.status !== "Facturé"))
       .filter((p) => {
-        if (!showArchived && p.archived) return false;
+        if (!showArchived && p.archived && !byCode) return false;
         if (status && p.status !== status) return false;
         if (source && !pkgSources(p).includes(source as SrcKey)) return false;
         if (dateF && !p.created_date.includes(dateF)) return false;
@@ -975,7 +977,7 @@ Les données restent dans la base. Il n'apparaîtra plus dans la liste active.`)
                       <AlertTriangle size={14} />{special.isSpecial && <span className="text-[10px] font-bold">Modifier</span>}
                     </button>
                   )}
-                  {p.status !== "Disponible" && p.status !== "Facturé" && (
+                  {p.status !== "Disponible" && p.status !== "Facturé" && p.status !== "Livré" && (
                     <button className="text-emerald-600 hover:text-emerald-800 mr-1 disabled:opacity-50"
                       title="Marquer « Disponible » (sans courriel · utilisez la sélection pour envoyer un courriel)"
                       disabled={busyId === p.id}

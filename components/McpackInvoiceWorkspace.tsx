@@ -116,8 +116,9 @@ export default function McpackInvoiceWorkspace({
     setSaving(true);
     try {
       await createMcpackInvoice(selected, staffName);
+      const aligned = selected.reconciliation.weightDiffs.length;
       setAnalysis(null);
-      setNotice({ tone: "ok", text: "Facture MCPACK enregistrée. Les Conduces restent « à payer » jusqu'au règlement." });
+      setNotice({ tone: "ok", text: `Facture MCPACK enregistrée.${aligned ? ` ${aligned} poids alignés sur MCPACK.` : ""} Les Conduces restent « à payer » jusqu'au règlement.` });
       await load();
     } catch (error) {
       setNotice({ tone: "error", text: error instanceof Error ? error.message : "Impossible d'enregistrer la facture MCPACK." });
@@ -225,8 +226,8 @@ export default function McpackInvoiceWorkspace({
               return <div className={`rounded-xl border px-3 py-2.5 text-[11px] ${ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
                 <p className="font-extrabold flex items-center gap-1.5">{ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />} Livres : facture MCPACK {rec.invoiceLbs.toFixed(2)} lb · STANDA {rec.systemLbs.toFixed(2)} lb{ok ? " · identiques" : ` · écart ${gap > 0 ? "+" : ""}${gap.toFixed(2)} lb`}</p>
                 {rec.weightDiffs.length > 0 && <>
-                  <p className="mt-1.5 font-bold">Poids différent ({rec.weightDiffs.length}) :</p>
-                  <ul className="mt-0.5 space-y-0.5 font-mono">{rec.weightDiffs.map((d) => <li key={d.tracking}>{d.tracking} · Conduce {d.conduceNumber} · {d.customerCode} : MCPACK {d.invoiceLbs} lb / STANDA {d.systemLbs} lb</li>)}</ul>
+                  <p className="mt-1.5 font-bold">Poids différent ({rec.weightDiffs.length}) · MCPACK fait foi : ces colis prendront le poids MCPACK en cliquant « Facturer ».</p>
+                  <ul className="mt-0.5 space-y-0.5 font-mono">{rec.weightDiffs.map((d) => <li key={d.tracking}>{d.tracking} · Conduce {d.conduceNumber} · {d.customerCode} : STANDA {d.systemLbs} lb → <b>MCPACK {d.invoiceLbs} lb</b>{d.clientInvoiced ? " (facture client inchangée)" : ""}</li>)}</ul>
                 </>}
                 {rec.missingFromInvoice.length > 0 && <>
                   <p className="mt-1.5 font-bold">Dans nos Conduces mais absent de la facture ({rec.missingFromInvoice.length}) :</p>

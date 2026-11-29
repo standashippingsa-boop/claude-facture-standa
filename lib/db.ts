@@ -171,11 +171,23 @@ export interface PackagesQueryFilters {
   conduceId?: string;
 }
 
+/**
+ * Rechèch ki sanble yon Tracking Number oswa yon Guía (WR…) : omwen 8 karaktè
+ * alfanimerik ak 3 chif. Kòd kliyan (MC-12345) ak non pa konte.
+ */
+export function isTrackingSearch(raw?: string | null): boolean {
+  const c = String(raw ?? "").replace(/[^A-Za-z0-9]/g, "");
+  return c.length >= 8 && (c.match(/\d/g)?.length ?? 0) >= 3;
+}
+
 function applyPackagesFilters(q: any, f: PackagesQueryFilters) {
   // Yon koli facturé rete aktif: li dwe vizib jouk point de retrait la
   // konfime remise a. Se « Livré » sèlman ki antre nan historique.
-  q = q.neq("status", "Livré");
-  if (!f.includeArchived) q = q.eq("archived", false);
+  // Men lè admin nan tape yon tracking/Guía, koli a parèt kèlkeswa eta l
+  // (livré, archivé) olye lis la rete vid.
+  const byCode = isTrackingSearch(f.search);
+  if (!byCode) q = q.neq("status", "Livré");
+  if (!f.includeArchived && !byCode) q = q.eq("archived", false);
   if (f.conduceId) q = q.eq("conduce_id", f.conduceId);
   if (f.clientCodes?.length) q = q.in("customer_code", f.clientCodes);
   if (f.status) q = q.eq("status", f.status);
@@ -778,7 +790,7 @@ export interface McpackInvoiceAnalysis {
   reconciliation: {
     invoiceLbs: number;
     systemLbs: number;
-    weightDiffs: { tracking: string; invoiceLbs: number; systemLbs: number; conduceNumber: string; customerCode: string; conduceId?: string }[];
+    weightDiffs: { tracking: string; invoiceLbs: number; systemLbs: number; conduceNumber: string; customerCode: string; conduceId?: string; packageId?: string; clientInvoiced?: boolean }[];
     missingFromInvoice: { tracking: string; systemLbs: number; conduceNumber: string; customerCode: string; conduceId?: string }[];
     /** Poids facturé par MCPACK pour chaque colis des Conduces (0 = absent de la facture). */
     billed: { id: string; lbs: number; conduceId?: string; systemLbs?: number }[];
@@ -822,7 +834,7 @@ export async function analyzeMcpackInvoiceTrackings(
   // TOUS les colis, page par page : une seule lecture s'arrête à 1000 lignes
   // (avant : 109 tracking « introuvables » et des Conduces oubliées).
   const rows = await fetchAllRows<any>(() => supabase.from("packages")
-    .select("id, tracking_number, tracking_manual, conduce_id, archived, weight, customer_code").order("id", { ascending: true }));
+    .select("id, tracking_number, tracking_manual, conduce_id, archived, weight, customer_code, invoice_id").order("id", { ascending: true }));
 
   const byTracking = new Map<string, any[]>();
   // Numéros USPS / FedEx longs : MCPACK ajoute parfois un préfixe (code postal) ; les 20 derniers chiffres suffisent.
@@ -969,7 +981,7 @@ export async function analyzeMcpackInvoiceTrackings(
     const billedLine = invoiceWeightByPackage.get(pkg.id);
     if (!billedLine) { missingFromInvoice.push({ tracking, systemLbs: lbs, conduceNumber: numberOf(pkg.conduce_id), customerCode: String(pkg.customer_code ?? ""), conduceId }); continue; }
     if (billedLine.lbs !== undefined && Math.abs(billedLine.lbs - lbs) > 0.004) {
-      weightDiffs.push({ tracking: billedLine.tracking, invoiceLbs: billedLine.lbs, systemLbs: lbs, conduceNumber: numberOf(pkg.conduce_id), customerCode: String(pkg.customer_code ?? ""), conduceId });
+      weightDiffs.push({ tracking: billedLine.tracking, invoiceLbs: billedLine.lbs, systemLbs: lbs, conduceNumber: numberOf(pkg.conduce_id), customerCode: String(pkg.customer_code ?? ""), conduceId, packageId: pkg.id, clientInvoiced: !!pkg.invoice_id });
     }
   }
   for (const line of eligibleConduces) line.totalPackageCount = totalByConduce.get(line.conduce.id) ?? line.packageCount;
@@ -1101,8 +1113,12 @@ export async function createMcpackInvoice(
     throw linksError;
   }
 
+  // MCPACK fait foi sur le poids : chaque colis pesé différemment prend le poids de SA facture.
+  const adjusted = await applyMcpackWeights(input.reconciliation?.weightDiffs ?? []);
+
   await logAction("Facture MCPACK enregistrée",
-    `${input.fileName} · ${input.conduces.length} Conduce(s), ${input.matchedPackageCount} colis associés`, "", "");
+    `${input.fileName} · ${input.conduces.length} Conduce(s), ${input.matchedPackageCount} colis associés`
+      + (adjusted.length ? ` · ${adjusted.length} poids alignés sur MCPACK` : ""), "", "");
   return {
     ...(invoice as Omit<McpackInvoice, "conduces">),
     conduces: input.conduces.map((line) => ({
@@ -1112,6 +1128,27 @@ export async function createMcpackInvoice(
       conduce: line.conduce,
     })),
   };
+}
+
+/**
+ * Aligne le poids STANDA de chaque colis sur le poids facturé par MCPACK.
+ * Le prix d'une facture client déjà émise ne change pas (document déjà remis).
+ * Chaque changement est journalisé (ancien → nouveau poids).
+ */
+async function applyMcpackWeights(
+  diffs: McpackInvoiceAnalysis["reconciliation"]["weightDiffs"]
+): Promise<McpackInvoiceAnalysis["reconciliation"]["weightDiffs"]> {
+  const done: typeof diffs = [];
+  for (const d of diffs) {
+    if (!d.packageId || !(d.invoiceLbs > 0)) continue;
+    const { error } = await supabase.from("packages").update({ weight: d.invoiceLbs }).eq("id", d.packageId);
+    if (error) { console.error("[poids MCPACK]", d.tracking, error); continue; }
+    done.push(d);
+    await logAction("Poids aligné sur MCPACK",
+      `${d.systemLbs} lb → ${d.invoiceLbs} lb · Conduce ${d.conduceNumber}${d.clientInvoiced ? " · facture client inchangée" : ""}`,
+      d.tracking, d.customerCode);
+  }
+  return done;
 }
 
 /** Peye yon fakti MCPACK = make TOUT Conduce ki sou li kòm "Payé" ansanm. */
