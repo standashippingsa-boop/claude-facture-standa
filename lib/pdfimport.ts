@@ -154,6 +154,8 @@ export function parseMcpackCommercialInvoiceRows(rows: TextItem[][]): McpackComm
   let contentX = 0;
   let weightX = 0;
   let usdX = 0;
+  const placed: { index: number; y: number }[] = [];
+  const orphans: { y: number; weight: number }[] = [];
 
   for (const row of rows) {
     const full = row.map((cell) => cell.s).join(" ");
@@ -192,7 +194,13 @@ export function parseMcpackCommercialInvoiceRows(rows: TextItem[][]): McpackComm
         && (value.match(/\d/g)?.length ?? 0) >= 3;
     });
     const trackingCell = candidates.sort((a, b) => a.x - b.x)[0];
-    if (!trackingCell) continue;
+    if (!trackingCell) {
+      // Ligne sans tracking mais avec un poids : morceau d'une cellule sur deux lignes.
+      const w = row.find((cell) => cell.x >= weightX - 30 && (!usdX || cell.x < usdX - 12)
+        && /^\d{1,4}(?:[.,]\d{1,2})?$/.test(cell.s.trim()));
+      if (w) orphans.push({ y: w.y, weight: Number.parseFloat(w.s.replace(",", ".")) || 0 });
+      continue;
+    }
     const tracking = trimEdges(compact(trackingCell.s));
 
     const content = row
@@ -208,6 +216,21 @@ export function parseMcpackCommercialInvoiceRows(rows: TextItem[][]): McpackComm
     const weight = weightCell ? Number.parseFloat(weightCell.s.replace(",", ".")) || 0 : 0;
 
     out.push({ tracking_number: tracking, weight, content });
+    placed.push({ index: out.length - 1, y: trackingCell.y });
+  }
+
+  // Cellule « Kontni » sur deux lignes (ex. « ARTICULO / PERSONAL,ELECTRONICOS ») :
+  // MCPACK centre le tracking verticalement, donc le poids imprimé tombe sur une
+  // autre ligne Y que le tracking. Chaque poids orphelin va au tracking le plus
+  // proche (même page, ≤ 16 pt) qui n'a encore aucun poids.
+  for (const orphan of orphans) {
+    let best: { index: number; dist: number } | null = null;
+    for (const p of placed) {
+      if (out[p.index].weight) continue;
+      const dist = Math.abs(p.y - orphan.y);
+      if (dist <= 16 && (!best || dist < best.dist)) best = { index: p.index, dist };
+    }
+    if (best) out[best.index].weight = orphan.weight;
   }
 
   return out;
