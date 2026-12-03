@@ -17,7 +17,6 @@ const check = (name: string, ok: boolean, detail = "") => { if (!ok) failed++; c
 const c = computeInvoice({ client: vip(2.25) as never, pkgs: [pkg("A", 4), pkg("B", 0.5), pkg("C", 3)] as never, rate: 132, smallCfg: cfg as never, mode: "small_control", taxeFixe: 0, fraisDga: 0, discount: 0 });
 check("Facture VIP : poids additionnés × prix VIP", c.ok && c.subtotal === 16.88 && c.perLb === 2.25, JSON.stringify({ subtotal: c.subtotal, perLb: c.perLb }));
 check("Facture VIP : pas de petit colis", c.ok && c.lines.every((l) => !l.isSmall));
-check("Facture VIP : aucune taxe fixe suggérée", c.ok && !c.taxThresholdReached && c.fixedTaxSuggested === 0);
 
 // Prix VIP manquant → facture bloquée avec un message clair.
 const missing = computeInvoice({ client: vip(null) as never, pkgs: [pkg("A", 4)] as never, rate: 132, smallCfg: cfg as never, mode: "addition", taxeFixe: 0, fraisDga: 0, discount: 0 });
@@ -25,7 +24,7 @@ check("Prix VIP manquant : facture refusée", !missing.ok && missing.errors.some
 
 // Estimation espace client : même calcul, taxe fixe 0.
 const est = estimateForPackages([4, 0.5, 3], "VIP", villeForClient(vip(2.25)), cfg as never);
-check("Estimation VIP", !!est && est.subtotal === 16.88 && est.fixedTax === 0 && est.total === 16.88, JSON.stringify(est));
+check("Estimation VIP", !!est && est.subtotal === 16.88 && est.total === 16.88, JSON.stringify(est));
 
 // Tarification d'un colis (Disponible) : prix VIP, aucune taxe/frais de ville.
 const p = computePrice(4, "VIP", villeForClient(vip(2.25)));

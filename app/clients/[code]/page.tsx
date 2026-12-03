@@ -12,7 +12,7 @@ import FilterConsole from "@/components/FilterConsole";
 import { usePackageSelection } from "@/lib/selection";
 import {
   commitPdfImport, detachPackagesFromInvoice, hardDeletePackage, getClient, getClientPackagesAndInvoices, getClientRetraits, getConduces,
-  getInvoiceFlags, getSettings, getUsdRate, logAction, setPackagesStatus, setRetraitStatus, updatePackagePrice, notifyEmail, markClientImportSeen
+  getSettings, getUsdRate, logAction, setPackagesStatus, setRetraitStatus, updatePackagePrice, notifyEmail, markClientImportSeen
 } from "@/lib/db";
 import { useRole } from "@/lib/authx";
 import { parseMcpackPdf, PdfPkgRow } from "@/lib/pdfimport";
@@ -68,7 +68,6 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
   const { role } = useRole();
   const sel = usePackageSelection();
   const [pdfRows, setPdfRows] = useState<PdfPkgRow[] | null>(null);   // Import PDF pou KLIYAN sa a
-  const [flags, setFlags] = useState({ taxFix: false, taxDga: false });
 
   /** IMPORT PDF (V8.5 §9) — dirèkteman sou kont kliyan an */
   const handlePdf = async (f: File) => {
@@ -94,8 +93,7 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
   };
 
   const load = async () => {
-    const [c, r, s, fl] = await Promise.all([getClient(decoded), getUsdRate(), getSettings(), getInvoiceFlags()]);
-    setFlags(fl);
+    const [c, r, s] = await Promise.all([getClient(decoded), getUsdRate(), getSettings()]);
     setClient(c); setRate(r);
     if (c?.import_new && c.id) markClientImportSeen(c.id).catch(() => undefined);
     if (s.invoice_footer) setFooter(s.invoice_footer);
@@ -153,9 +151,28 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
     try {
       for (const p of targets) {
         const r = computePrice(p.weight, client.account_type, villeForClient(client));
-        if (r) await updatePackagePrice(p.id, r.price, flags.taxFix ? r.taxFix : 0, rate);
+        if (r) await updatePackagePrice(p.id, r.price, Number(p.tax_usd) || 0, rate);
       }
       setNotice(`Tarification aplike sou ${targets.length} colis.`);
+      await load();
+    } catch (e: any) { setNotice("Erè: " + e.message); }
+    finally { setBusy(false); }
+  };
+
+  // ===== Taxe choisie par l'administrateur, posée sur les colis cochés (0 = retirer) =====
+  const [taxInput, setTaxInput] = useState("");
+  const taxTargets = selected.filter((p) => !p.invoice_id && p.status !== "Facturé" && p.status !== "Livré");
+  const appliquerTaxe = async () => {
+    const value = Number(taxInput.trim().replace(",", "."));
+    if (!taxInput.trim() || !Number.isFinite(value) || value < 0) { setNotice("Montant de taxe invalide."); return; }
+    if (!taxTargets.length) { setNotice("Cochez au moins un colis pas encore facturé."); return; }
+    const tax = round2(value);
+    setBusy(true);
+    try {
+      for (const p of taxTargets) await updatePackagePrice(p.id, Number(p.price_usd) || 0, tax, rate);
+      await logAction("Taxe colis", `${tax > 0 ? `Taxe ${tax.toFixed(2)} USD` : "Taxe retirée"} · ${taxTargets.map((p) => p.tracking_number).join(", ")}`, taxTargets[0].tracking_number, decoded);
+      setNotice(tax > 0 ? `Taxe de ${usd(tax)} ajoutée sur ${taxTargets.length} colis.` : `Taxe retirée de ${taxTargets.length} colis.`);
+      setTaxInput("");
       await load();
     } catch (e: any) { setNotice("Erè: " + e.message); }
     finally { setBusy(false); }
@@ -415,6 +432,15 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
         <button className="btn" onClick={facturer} disabled={busy || !selectedDisponible.length}>
           <FileText size={14} /> Générer la facture ({selectedDisponible.length})
         </button>
+        {role === "admin" && (
+          <span className="inline-flex items-center gap-1.5">
+            <input type="text" inputMode="decimal" className="input !w-28 !py-1.5 !text-xs" placeholder="Taxe $ / colis"
+              aria-label="Taxe par colis en USD (0 pour retirer)" value={taxInput} onChange={(e) => setTaxInput(e.target.value)} />
+            <BusyButton className="btn btn-ghost border border-line" onClick={appliquerTaxe} busy={busy} disabled={!taxTargets.length || !taxInput.trim()}>
+              {`Mettre la taxe (${taxTargets.length})`}
+            </BusyButton>
+          </span>
+        )}
         <label className="btn btn-ghost border border-line cursor-pointer">
           <Upload size={14} /> Importer PDF
           <input type="file" accept="application/pdf,.pdf" className="hidden"
@@ -444,12 +470,12 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
         <table className="w-full text-xs">
           <thead><tr>
             <th className="thc"><input type="checkbox" checked={allChecked} onChange={(e) => toggleAll(e.target.checked)} /></th>
-            {["Tracking ID", "Tracking Number", "Date", "Lb", "Content", "Price $", "Total $", "Status", ""]
+            {["Tracking ID", "Tracking Number", "Date", "Lb", "Content", "Price $", "Taxe $", "Total $", "Status", ""]
               .map((h) => <th key={h} className="thc">{h}</th>)}
           </tr></thead>
           <tbody>
             {visible.length === 0 ? (
-              <tr><td colSpan={9} className="text-center py-8 text-slate-400">Pa gen koli aktif.</td></tr>
+              <tr><td colSpan={11} className="text-center py-8 text-slate-400">Pa gen koli aktif.</td></tr>
             ) : visible.map((p, i) => {
               const special = specialPackageInfo(p);
               return (
@@ -474,6 +500,7 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
                   </div>
                 </td>
                 <td className="tdc text-right">{usd(p.price_usd)}</td>
+                <td className="tdc text-right">{Number(p.tax_usd) > 0 ? <b className="text-amber-700">{usd(p.tax_usd)}</b> : <span className="text-slate-300">·</span>}</td>
                 <td className="tdc text-right font-semibold">{usd(p.total_usd)}</td>
                 <td className="tdc"><StatusBadge status={p.status} /></td>
                 <td className="tdc whitespace-nowrap">

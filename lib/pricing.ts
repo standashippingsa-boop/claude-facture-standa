@@ -38,12 +38,9 @@ export function computeLinePrice(
   return { price: round2(weight * perLb), isSmall: false };
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// TAXE FIXE SOU PWA TOTAL — règ Standa Commercial
-// ───────────────────────────────────────────────────────────────────────────
-// Depi pwa TOTAL koli yo rive nan 6.50 lb, yon taxe fiks 10 USD ajoute.
-// Se yon sèl fwa pa fakti (pa pa koli). Chanje valè yo isit la sèlman.
-// ═══════════════════════════════════════════════════════════════════════════
+// TAKS : pa gen okenn taks otomatik. Se administratè a ki chwazi ki koli ki gen
+// taks (dosye kliyan an → packages.tax_usd) oswa ki mete l sou fakti a.
+
 // ═══════════════════════════════════════════════════════════════════════════
 // ESTIMASYON BENEFIS (Conduce)
 // ───────────────────────────────────────────────────────────────────────────
@@ -60,10 +57,6 @@ export function estimateProfit(totalWeight: number): number {
   return Number.isFinite(w) && w > 0 ? round2(w * PROFIT_PER_LB) : 0;
 }
 
-export const TAX_THRESHOLD_LB = 6.5;
-export const TAX_FIXED_USD = 10;
-
-/** Taxe fiks la pou yon pwa total bay. */
 /**
  * KONT VIP (biznis shipping): pri pa liv la se pa pa vil, se pa KLIYAN
  * (clients.vip_price_per_lb). Fonksyon sa a mete pri sa a nan yon kopi vil la
@@ -84,10 +77,6 @@ export function perLbFor(accountType: AccountType, ville: Ville): number {
 /** Business ak VIP adisyone pwa koli yo ANVAN yo miltipliye (pa gen tarif ti koli). */
 export const sumsWeights = (accountType: AccountType) => accountType === "Business" || accountType === "VIP";
 
-export function fixedTaxForWeight(totalWeight: number): number {
-  const w = Number(totalWeight);
-  return Number.isFinite(w) && w >= TAX_THRESHOLD_LB ? TAX_FIXED_USD : 0;
-}
 
 // ═══════════════════════════════════════════════════════════════════════════
 // ARTICLES À PRIX FIXE (forfait) — telefòn, laptòp, kamera, elatriye
@@ -141,8 +130,7 @@ export interface EstimateResult {
   count: number;        // kantite koli
   totalWeight: number;  // pwa total (lb)
   subtotal: number;     // transpò sèlman (USD)
-  fixedTax: number;     // 0 oswa TAX_FIXED_USD
-  total: number;        // subtotal + fixedTax
+  total: number;        // = subtotal (pa gen taks otomatik)
   perLb: number;        // pri/lb ki sèvi
   smallCount: number;   // konbyen koli ki pase kòm "ti koli"
 }
@@ -153,7 +141,7 @@ export interface EstimateResult {
  * Business : TOUT pwa yo adisyone ANVAN, epi miltipliye pa pri/lb Business la.
  * Lòt kont: chak koli apa, pwa × pri/lb (ti koli yo tou : pa gen pri fiks
  *            bò kliyan, menm règ ak fakti a).
- * Nan toude ka: si pwa TOTAL ≥ 6.50 lb -> + 10 USD taxe fiks (yon sèl fwa).
+ * Okenn taks otomatik: se administratè a ki mete taks yo.
  *
  * Retounen null si vil kliyan an pa konfigire/aktif — nou pa devine okenn pri.
  */
@@ -182,11 +170,9 @@ export function estimateForPackages(
     subtotal = round2(subtotal);
   }
 
-  // Kont VIP pa janm peye taks fiks la.
-  const fixedTax = accountType === "VIP" ? 0 : fixedTaxForWeight(totalWeight);
   return {
-    count: ws.length, totalWeight, subtotal, fixedTax,
-    total: round2(subtotal + fixedTax), perLb, smallCount
+    count: ws.length, totalWeight, subtotal,
+    total: subtotal, perLb, smallCount
   };
 }
 

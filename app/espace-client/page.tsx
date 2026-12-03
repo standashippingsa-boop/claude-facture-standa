@@ -16,7 +16,7 @@
  *   • Koli ki poko fakti  -> ESTIMASYON GLOBAL sèlman, montre yon sèl fwa anlè lis la:
  *       Business : tout pwa yo adisyone ANVAN × pri/lb Business
  *       Lòt kont: ti koli 0.10–0.99 lb -> pri fiks (Paramètres) ; sinon pwa × pri/lb
- *       Nan toude ka: pwa total ≥ 6.50 lb -> + 10 USD taxe fiks (yon sèl fwa)
+ *       Okenn taks otomatik: sèlman taks STANDA mete sou koli a
  *     Nou PA mete yon pri sou chak kat koli ankò — sa te bay chif fo
  *     (li t ap ajoute frè fiks vil la sou CHAK koli).
  *
@@ -42,7 +42,7 @@ import { Client, Invoice, INTERNAL_STATUSES, Pkg, Retrait } from "@/lib/types";
 import { DEPOT } from "@/lib/depot";
 import { SUPPORT_PHONE } from "@/lib/branding";
 import {
-  DEFAULT_SMALL_PARCEL, SmallParcelConfig, TAX_FIXED_USD, TAX_THRESHOLD_LB,
+  DEFAULT_SMALL_PARCEL, SmallParcelConfig,
   estimateForPackages, isSmallParcel, round2, sumsWeights, villeForClient
 } from "@/lib/pricing";
 import { dateFr, htg, usd } from "@/lib/utils";
@@ -59,7 +59,7 @@ import AnnouncementCarousel, { AnnouncementMediaSlider } from "@/components/Anno
 import ChallengeView from "@/components/ChallengeView";
 import { useTheme, type Theme } from "@/components/ThemeToggle";
 import { Moon, Sun } from "@getpapillon/papicons";
-import { ManifestCard, ParcelCard, PickupPass, arrivalDateOf } from "@/components/ClientParcelUI";
+import { Gourdes, ManifestCard, ParcelCard, PickupPass, arrivalDateOf } from "@/components/ClientParcelUI";
 import { getChallengeMe, type ChallengeMe } from "@/lib/challenge";
 import AddressGuide from "@/components/site/AddressGuide";
 import { ClientLogisticsDashboard, ClientTrackingDetails } from "@/components/ClientLogisticsDashboard";
@@ -142,6 +142,12 @@ export default function EspaceClientPage() {
   const [invs, setInvs] = useState<Invoice[]>([]);
   const [retraits, setRetraits] = useState<Retrait[]>([]);
   const [agences, setAgences] = useState<Agence[]>([]);
+  /** Taux USD→HTG (0 = inconnu : aucun montant en gourdes affiché). */
+  const [taux, setTaux] = useState(0);
+  useEffect(() => {
+    fetch("/api/public/tarifs").then((res) => res.json())
+      .then((json) => { if (Number(json?.taux) > 0) setTaux(Number(json.taux)); }).catch(() => undefined);
+  }, []);
   const [smallCfg, setSmallCfg] = useState<SmallParcelConfig>(DEFAULT_SMALL_PARCEL);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
   const [authUserMetadata, setAuthUserMetadata] = useState<Record<string, unknown>>({});
@@ -519,8 +525,14 @@ export default function EspaceClientPage() {
     .sort((a, b) => progressRank(b.status) - progressRank(a.status));
 
   const poidsDe = (list: Pkg[]) => round2(list.reduce((s, p) => s + (Number(p.weight) || 0), 0));
-  const estimation = (list: Pkg[]) =>
-    estimateForPackages(list.map((p) => Number(p.weight) || 0), client.account_type, villeForClient(client), smallCfg);
+  const enGourdes = (value: number | null | undefined) => (taux > 0 && Number(value) > 0 ? round2(Number(value) * taux) : null);
+  /** Estimation + taxes posées par STANDA sur ces colis. */
+  const estimation = (list: Pkg[]) => {
+    const est = estimateForPackages(list.map((p) => Number(p.weight) || 0), client.account_type, villeForClient(client), smallCfg);
+    if (!est) return null;
+    const perPackage = round2(list.reduce((s, p) => s + (Number(p.tax_usd) || 0), 0));
+    return { ...est, taxes: perPackage, total: round2(est.total + perPackage) };
+  };
 
   const clientName = non || client.customer_code;
   const activePackage = autres.find((p) => ["En transit", "Arrivé en Haïti", "En route vers agence"].includes(p.status))
@@ -543,7 +555,7 @@ export default function EspaceClientPage() {
     if (!dispoEst || isSpecialPkg(pkg)) return null;
     const w = Number(pkg.weight) || 0;
     if (w <= 0) return null;
-    return round2(w * dispoEst.perLb);
+    return round2(w * dispoEst.perLb + (Number(pkg.tax_usd) || 0));
   };
   const trackQueryNorm = trackQuery.trim().toLowerCase();
   const trackMatches = trackQueryNorm.length < 2 ? [] : pkgs.filter((p) =>
@@ -553,6 +565,9 @@ export default function EspaceClientPage() {
   ).slice(0, 5);
   const outstandingBalanceUsd = round2(invs.reduce((total, invoice) => (
     hasSignificantInvoiceBalance(invoice) ? total + invoiceRemainingAmounts(invoice).remainingUsd : total
+  ), 0));
+  const outstandingBalanceHtg = round2(invs.reduce((total, invoice) => (
+    hasSignificantInvoiceBalance(invoice) ? total + invoiceRemainingAmounts(invoice).remainingHtg : total
   ), 0));
   // ── Sant notifikasyon (V13) ──────────────────────────────────────────────
   // Chak evènman VRE (yon fakti, yon demann retrait, yon koli ki disponib)
@@ -685,6 +700,7 @@ export default function EspaceClientPage() {
     const nonFacturedItems = reel ? [] : list.filter((p) => !isInvoiced(p));
     const totalFacture = round2(facturedItems.reduce((s, p) => s + (Number(p.total_usd) || 0), 0));
     const nonFacturedPriced = nonFacturedItems.filter((pkg) => !specialPackageInfo(pkg).isSpecial);
+    const totalFactureHtg = round2(facturedItems.reduce((s, p) => s + (Number(p.total_htg) || 0), 0));
     const est = nonFacturedPriced.length ? estimation(nonFacturedPriced) : null;
     return (
       <div className="rounded-3xl border border-sky-100 bg-white p-4 shadow-sm">
@@ -707,7 +723,7 @@ export default function EspaceClientPage() {
         {facturedItems.length > 0 && totalFacture > 0 && (
           <div className="mt-3 pt-3 border-t border-line flex items-center justify-between">
             <span className="text-[12px] text-mute">Total facturé{!reel ? ` (${facturedItems.length} colis)` : ""}</span>
-            <span className="text-xl font-extrabold text-navy">{usd(totalFacture)}</span>
+            <span className="text-xl font-extrabold text-navy text-right">{usd(totalFacture)}<Gourdes value={totalFactureHtg || enGourdes(totalFacture)} /></span>
           </div>
         )}
         {est && (
@@ -718,12 +734,12 @@ export default function EspaceClientPage() {
               <span className="font-semibold text-ink">{usd(est.subtotal)}</span>
             </div>
             <div className="flex items-center justify-between text-[13px]">
-              <span className="text-mute">Taxe fixe</span>
-              <span className="font-semibold text-ink">{est.fixedTax > 0 ? usd(est.fixedTax) : "·"}</span>
+              <span className="text-mute">Taxe</span>
+              <span className="font-semibold text-ink">{est.taxes > 0 ? usd(est.taxes) : "·"}</span>
             </div>
             <div className="flex items-center justify-between pt-1.5 border-t border-line">
               <span className="text-[13px] font-bold text-ink">Total estimé</span>
-              <span className="text-xl font-extrabold text-navy">{usd(est.total)}</span>
+              <span className="text-xl font-extrabold text-navy text-right">{usd(est.total)}<Gourdes value={enGourdes(est.total)} /></span>
             </div>
           </div>
         )}
@@ -823,7 +839,8 @@ export default function EspaceClientPage() {
     const special = specialPackageInfo(p).isSpecial;
     const specialPending = special && !facture;
     const selectable = !check || (p.status === "Disponible" && !specialPending);
-    return <ParcelCard p={p} conduce={p.conduce_id ? conduceNums[p.conduce_id] : null} onOpen={() => setDetail(p)} price={price} invoicedPrice={facture ? Number(p.total_usd) : null}
+    const shownHtg = facture ? (Number(p.total_htg) > 0 ? Number(p.total_htg) : enGourdes(Number(p.total_usd))) : enGourdes(price);
+    return <ParcelCard p={p} htg={shownHtg} conduce={p.conduce_id ? conduceNums[p.conduce_id] : null} onOpen={() => setDetail(p)} price={price} invoicedPrice={facture ? Number(p.total_usd) : null}
       special={special}
       selector={check ? { selected: sel.has(p.id), disabled: !selectable, title: selectable ? undefined : specialPending ? "Colis spécial · en attente du prix fixé par STANDA." : "Colis déjà facturé · réglez la facture pour le retirer.", onToggle: () => toggleSel(p.id) } : undefined} />;
   };
@@ -1125,8 +1142,8 @@ export default function EspaceClientPage() {
             {disponiblesOnly.length === 0 ? <AvailableEmpty /> : (
               <>
                 <PickupPass agency={client.pickup_location || client.ville?.name || client.city || "Votre agence"} code={client.customer_code}
-                  count={disponiblesOnly.length} weight={dispoWeight} total={dispoEst ? dispoEst.total : null}
-                  shipping={dispoEst ? dispoEst.subtotal : null} fixedTax={dispoEst ? dispoEst.fixedTax : null} specialCount={dispoSpecialCount}
+                  count={disponiblesOnly.length} weight={dispoWeight} total={dispoEst ? dispoEst.total : null} totalHtg={enGourdes(dispoEst?.total)}
+                  shipping={dispoEst ? dispoEst.subtotal : null} fixedTax={dispoEst ? dispoEst.taxes : null} specialCount={dispoSpecialCount}
                   footer={!dispoEst && dispoSpecialCount === 0 ? <p className="border-t border-line px-5 py-3 text-xs text-amber-700">Le tarif de votre ville n&apos;est pas encore configuré. Contactez STANDA sur WhatsApp.</p> : undefined} />
                 <div>
                   {disponiblesOnly.map((p) => <PkgCard key={p.id} p={p} check price={pkgEstimate(p)} />)}
@@ -1154,6 +1171,7 @@ export default function EspaceClientPage() {
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-amber-700">Solde de factures</p>
                   <p className="mt-1 text-xl font-black text-amber-800">{usd(outstandingBalanceUsd)}</p>
+                  <Gourdes value={outstandingBalanceHtg} />
                   <p className="mt-0.5 text-[11px] text-amber-700">Montant restant à régler</p>
                 </div>
               </div>
@@ -1391,7 +1409,7 @@ export default function EspaceClientPage() {
                 <li className="flex gap-2"><span className="text-navy">•</span>
                   <span>Pri a se <b>pwa koli a × pri vil ou a</b>{client.ville?.name ? <> ({client.ville.name})</> : null}.</span></li>
                 <li className="flex gap-2"><span className="text-navy">•</span>
-                  <span>Depi total la rive <b>{TAX_THRESHOLD_LB} lb</b>, gen yon taks fiks <b>{usd(TAX_FIXED_USD)}</b>.</span></li>
+                  <span>Kèk koli ka gen yon taks. STANDA mete l sou koli a oswa sou fakti w la.</span></li>
                 <li className="flex gap-2"><span className="text-navy">•</span>
                   <span>Kèk atik tankou telefòn, laptop ak kamera gen yon <b>pri fiks</b> : pwa a pa konte pou yo.</span></li>
                 <li className="flex gap-2"><span className="text-navy">•</span>
@@ -1540,21 +1558,14 @@ export default function EspaceClientPage() {
                     </span>
                     <span className="font-semibold text-ink">{usd(calcRes.subtotal)}</span>
                   </div>
-                  <div className="flex justify-between px-4 py-2.5 text-sm">
-                    <span className="text-mute">Taxe fixe</span>
-                    <span className="font-semibold text-ink">
-                      {calcRes.fixedTax > 0 ? usd(calcRes.fixedTax) : "·"}
-                    </span>
-                  </div>
                   <div className="flex justify-between px-4 py-3 bg-mist rounded-b-xl">
                     <span className="font-bold text-ink text-sm">Total estimé</span>
-                    <span className="font-extrabold text-navy text-lg">{usd(calcRes.total)}</span>
+                    <span className="font-extrabold text-navy text-lg text-right">{usd(calcRes.total)}<Gourdes value={enGourdes(calcRes.total)} /></span>
                   </div>
                 </div>
               )}
 
               <p className="text-[11px] text-mute">
-                Une taxe fixe de {usd(TAX_FIXED_USD)} s&apos;applique à partir de {TAX_THRESHOLD_LB} lb au total.
                 Il s&apos;agit d&apos;une <b>estimation</b> · le prix final est fixé après la pesée à l&apos;entrepôt.
               </p>
             </div>

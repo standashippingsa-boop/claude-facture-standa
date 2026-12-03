@@ -164,7 +164,7 @@ export async function GET(req: Request) {
       for (const row of unpriced) {
         const price = computePrice(Number(row.weight) || 0, accountType, tarifVille);
         if (!price || !(price.price > 0)) continue;
-        const patch = { price_usd: price.price, tax_usd: 0, price_htg: round2(price.price * rate), tax_htg: 0 };
+        const patch = { price_usd: price.price, price_htg: round2(price.price * rate) };
         const updated = await db.from("packages").update(patch).eq("id", row.id).select("id");
         if (!updated.error && (updated.data ?? []).length) { row.price_usd = patch.price_usd; row.price_htg = patch.price_htg; }
       }

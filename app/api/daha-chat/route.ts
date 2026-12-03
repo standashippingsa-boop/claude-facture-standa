@@ -41,7 +41,7 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 type ChatTurn = { role: "user" | "assistant"; content: string };
-type PkgRow = { tracking_number: string; tracking_manual: string | null; status: string; weight: number; content: string | null; created_date: string | null; invoice_id: string | null; archived: boolean | null };
+type PkgRow = { tracking_number: string; tracking_manual: string | null; status: string; weight: number; tax_usd?: number | null; content: string | null; created_date: string | null; invoice_id: string | null; archived: boolean | null };
 
 function bearerToken(req: Request, bodyToken: string) {
   if (bodyToken) return bodyToken;
@@ -149,7 +149,7 @@ export async function POST(req: Request) {
         : Promise.resolve({ data: null }),
       db.from("app_settings").select("key, value").in("key", ["small_parcel_min", "small_parcel_max", "small_parcel_price"]),
       customerCode
-        ? db.from("packages").select("tracking_number, tracking_manual, status, weight, content, created_date, invoice_id, archived")
+        ? db.from("packages").select("tracking_number, tracking_manual, status, weight, tax_usd, content, created_date, invoice_id, archived")
             .eq("customer_code", customerCode).order("created_date", { ascending: false }).limit(60)
         : Promise.resolve({ data: [] }),
       customerCode
@@ -200,6 +200,7 @@ export async function POST(req: Request) {
       const estimate = nonFacturesEnAttente.length
         ? estimateForPackages(nonFacturesEnAttente.map((p) => Number(p.weight) || 0), client.account_type, villeForClient({ account_type: client.account_type, vip_price_per_lb: client.vip_price_per_lb, ville }), smallCfg)
         : null;
+      if (estimate) estimate.total = money(estimate.total + nonFacturesEnAttente.reduce((sum, p) => sum + (Number(p.tax_usd) || 0), 0));
       const recentPkgLines = visiblePkgs.slice(0, 25).map((p) =>
         `  • ${p.tracking_manual || p.tracking_number} : ${STATUS_LABELS[p.status] ?? p.status} : ${Number(p.weight) || 0} lb${p.content ? ` · ${p.content}` : ""}`
       );

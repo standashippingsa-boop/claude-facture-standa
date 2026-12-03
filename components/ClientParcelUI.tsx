@@ -119,8 +119,14 @@ export function Barcode({ value, className = "", color = "currentColor" }: { val
   return <svg aria-hidden="true" viewBox={`0 0 ${x} 40`} preserveAspectRatio="none" className={className}>{rects}</svg>;
 }
 
-export function ParcelCard({ p, onOpen, price, invoicedPrice, special, selector, conduce }: {
-  p: Pkg; onOpen: () => void; price?: number | null; invoicedPrice?: number | null; special?: boolean;
+/** Équivalent en gourdes, en petit sous le prix USD. Rien si le taux n'est pas connu. */
+export function Gourdes({ value, className }: { value?: number | null; className?: string }) {
+  if (!(Number(value) > 0)) return null;
+  return <span className={cn("block text-[10.5px] font-medium tracking-normal text-navy/50", className)}>{Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} HTG</span>;
+}
+
+export function ParcelCard({ p, onOpen, price, invoicedPrice, htg, special, selector, conduce }: {
+  p: Pkg; onOpen: () => void; price?: number | null; invoicedPrice?: number | null; htg?: number | null; special?: boolean;
   /** Numéro de la Conduce du colis (si le colis en a déjà une). */
   conduce?: string | null;
   selector?: { selected: boolean; disabled: boolean; title?: string; onToggle: () => void };
@@ -161,7 +167,7 @@ export function ParcelCard({ p, onOpen, price, invoicedPrice, special, selector,
       <div className="flex h-[54px] items-center justify-between gap-3 px-4">
         <span className="min-w-0 truncate text-[12.5px] text-navy/55">{p.content || "Contenu non précisé"} · <span className="font-mono text-navy/70">{weight > 0 ? lb(weight) : "·"}</span></span>
         {shown != null
-          ? <span className={`shrink-0 text-[17px] font-semibold tracking-tight ${invoicedPrice != null ? "text-navy" : "text-[#E4650A]"}`}>{usd(shown)}</span>
+          ? <span className={`shrink-0 text-right text-[17px] font-semibold leading-tight tracking-tight ${invoicedPrice != null ? "text-navy" : "text-[#E4650A]"}`}>{usd(shown)}<Gourdes value={htg} /></span>
           : pricePending ? <span className="shrink-0 text-[11.5px] font-semibold text-amber-700">Prix en attente</span> : null}
       </div>
     </button>
@@ -201,8 +207,8 @@ export function ManifestCard({ list }: { list: Pkg[] }) {
 }
 
 /** Écran « Disponible » : pass de retrait (façon carte d'embarquement). */
-export function PickupPass({ agency, code, count, weight, total, shipping, fixedTax, specialCount, footer }: {
-  agency: string; code: string; count: number; weight: number; total: number | null; shipping: number | null; fixedTax: number | null; specialCount: number; footer?: ReactNode;
+export function PickupPass({ agency, code, count, weight, total, totalHtg, shipping, fixedTax, specialCount, footer }: {
+  agency: string; code: string; count: number; weight: number; total: number | null; totalHtg?: number | null; shipping: number | null; fixedTax: number | null; specialCount: number; footer?: ReactNode;
 }) {
   const Field = ({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) => <div className="min-w-0">
     <p className="text-[9.5px] font-medium tracking-[.16em] text-navy/40">{label}</p>
@@ -221,13 +227,14 @@ export function PickupPass({ agency, code, count, weight, total, shipping, fixed
       <Field label="COLIS" value={String(count).padStart(2, "0")} />
       <Field label="POIDS" value={`${weight.toFixed(2)}`} />
       <Field label="EXPÉDITION" value={shipping != null ? usd(shipping) : "·"} />
-      <Field label="TAXE FIXE" value={fixedTax ? usd(fixedTax) : "·"} />
+      <Field label="TAXE" value={fixedTax ? usd(fixedTax) : "·"} />
     </div>
     <div className="mx-3 border-t border-dashed border-navy/15" />
     <div className="flex h-[118px] items-center justify-between gap-4 px-5">
       <div>
         <p className="text-[9.5px] font-medium tracking-[.16em] text-navy/40">TOTAL ESTIMÉ</p>
         <p className="mt-1 text-[34px] font-semibold leading-none tracking-[-0.04em] text-[#E4650A]">{total != null ? usd(total) : "·"}</p>
+        <Gourdes value={totalHtg} className="mt-1 text-[12px]" />
         {specialCount > 0 && <p className="mt-2 text-[11.5px] font-medium text-amber-700">+ {specialCount} colis spécial{specialCount > 1 ? "aux" : ""} : prix sur la facture</p>}
       </div>
       <div className="w-[38%] shrink-0 text-right">

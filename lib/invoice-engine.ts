@@ -1,5 +1,5 @@
 import { AccountType, Client, Pkg, Ville, InvoiceKind } from "./types";
-import { round2, isSmallParcel, SmallParcelConfig, FixedPriceMap, TAX_THRESHOLD_LB, TAX_FIXED_USD,
+import { round2, isSmallParcel, SmallParcelConfig, FixedPriceMap,
          OrderFeeTier, orderServiceFee, orderFeeLabel, perLbFor, sumsWeights, villeForClient } from "./pricing";
 
 /**
@@ -32,8 +32,7 @@ import { round2, isSmallParcel, SmallParcelConfig, FixedPriceMap, TAX_THRESHOLD_
  *
  * TAXE FIKS:
  *  Motè a PA ajoute okenn taks pou kont li. Se ADMIN ki mete taks yo nan
- *  fenèt fakti a. Motè a jis SIGNALE lè pwa total la rive nan sèy la
- *  (fixedTaxSuggested), pou fenèt la ka pwopoze montan an davans.
+ *  fenèt fakti a oswa sou koli a. Pa gen okenn sijesyon dapre pwa.
  *
  * SERVICE ORDER — ACHA POU KLIYAN (V15):
  *  Lè `kind === "service_order"`, fakti a gen DE pati:
@@ -129,10 +128,6 @@ export interface InvoiceComputation {
   discount: number;
   totalUsd: number;
   totalHtg: number;
-  /** true si pwa total ≥ sèy la — fenèt fakti a pwopoze taks la (admin deside). */
-  taxThresholdReached: boolean;
-  /** Montan taks ki pwopoze (0 si sèy la pa rive). Se yon SIJESYON, pa yon obligasyon. */
-  fixedTaxSuggested: number;
 
   // ── SERVICE ORDER ─────────────────────────────────────────────────────
   /** Kalite fakti a. "shipping" = konpòtman istorik la. */
@@ -244,7 +239,6 @@ export function computeInvoice(input: InvoiceInput): InvoiceComputation {
       ok: false, errors, ville: ville?.name ?? "", zone: ville?.name ?? "",
       perLb: 0, accountType, lines: [], totalWeight: 0, subtotal: 0,
       taxeFixe: taxe, fraisDga: dga, discount: disc, totalUsd: 0, totalHtg: 0,
-      taxThresholdReached: false, fixedTaxSuggested: 0,
       kind, orderPurchase: purchase, orderServiceFee: serviceFee,
       orderFeeLabel: feeLabel, orderDeposit: deposit, balanceDue: 0
     };
@@ -308,11 +302,6 @@ export function computeInvoice(input: InvoiceInput): InvoiceComputation {
     subtotal = round2(lines.reduce((s, l) => s + l.amount, 0));
   }
 
-  // Siyal taks la — SIJESYON sèlman. Motè a PA ajoute anyen pou kont li.
-  // Kont VIP pa janm resevwa sijesyon taks fiks.
-  const taxThresholdReached = accountType !== "VIP" && totalWeight >= TAX_THRESHOLD_LB;
-  const fixedTaxSuggested = taxThresholdReached ? TAX_FIXED_USD : 0;
-
   // TOTAL. Sou yon fakti shipping, `purchase` ak `serviceFee` vo 0 —
   // fòmil la bay EGZAKTEMAN menm rezilta ak anvan.
   const totalUsd = round2(subtotal + purchase + serviceFee + taxe + dga - disc);
@@ -330,7 +319,7 @@ export function computeInvoice(input: InvoiceInput): InvoiceComputation {
       errors: [`Acompte ($${deposit.toFixed(2)}) supérieur au total de la facture ($${totalUsd.toFixed(2)}).`],
       ville: ville!.name, zone: ville!.name, perLb, accountType, lines: [],
       totalWeight, subtotal, taxeFixe: taxe, fraisDga: dga, discount: disc,
-      totalUsd: 0, totalHtg: 0, taxThresholdReached, fixedTaxSuggested,
+      totalUsd: 0, totalHtg: 0,
       kind, orderPurchase: purchase, orderServiceFee: serviceFee,
       orderFeeLabel: feeLabel, orderDeposit: deposit, balanceDue: 0
     };
@@ -341,7 +330,7 @@ export function computeInvoice(input: InvoiceInput): InvoiceComputation {
     ville: ville!.name, zone: ville!.name,
     perLb, accountType, lines,
     totalWeight, subtotal, taxeFixe: taxe, fraisDga: dga, discount: disc,
-    totalUsd, totalHtg, taxThresholdReached, fixedTaxSuggested,
+    totalUsd, totalHtg,
     kind, orderPurchase: purchase, orderServiceFee: serviceFee,
     orderFeeLabel: feeLabel, orderDeposit: deposit, balanceDue
   };

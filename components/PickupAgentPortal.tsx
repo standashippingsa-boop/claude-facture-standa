@@ -53,7 +53,8 @@ type BonParcel = { id: string; tracking_number: string; tracking_manual: string;
 type ClientCard = { customer_code: string; name: string; account_type: string; since: string; pickup_location: string; phone: string; whatsapp: string; id_type: string; id_number: string };
 type AgentPayment = { id: string; invoice_id: string; invoice_number: string; customer_code: string; customer_name: string; amount: number; currency: string; amount_usd: number; amount_htg: number; payment_method: string; payment_reference: string; created_at: string };
 type CustomerBalanceReport = { customer_code: string; customer_name: string; balance_usd: number; balance_htg: number; invoice_id: string; invoice_number: string; invoice_count: number };
-type PortalData = { agent: { id: string; name: string; username: string }; zone: { name: string }; clients?: ClientCard[]; packages: ZonePackage[]; invoices: ZoneInvoice[]; bons: ZoneBon[]; report: { agent_payments: AgentPayment[]; customer_balances: CustomerBalanceReport[] } };
+type Amount = { usd: number; htg: number };
+type PortalData = { ready_totals?: Record<string, Amount>; agent: { id: string; name: string; username: string }; zone: { name: string }; clients?: ClientCard[]; packages: ZonePackage[]; invoices: ZoneInvoice[]; bons: ZoneBon[]; report: { agent_payments: AgentPayment[]; customer_balances: CustomerBalanceReport[] } };
 type Tab = "home" | "clients" | "colis" | "bordereaux" | "caisse" | "settings";
 type ClientTab = "colis" | "factures" | "paiements" | "livraisons";
 type ClientFilter = "comptoir" | "solde" | "transit" | "tous";
@@ -223,6 +224,7 @@ export default function PickupAgentPortal() {
     for (const invoice of invoices) ensure(invoice.customer_code, invoice.customer_name, invoice.is_central_account).invoices.push(invoice);
     return byCode;
   }, [packages, invoices, data?.clients]);
+  const readyOf = (code: string): Amount => data?.ready_totals?.[code] ?? { usd: 0, htg: 0 };
   const balanceOf = (code: string) => {
     const file = files.get(code);
     const source = file?.invoices[0] ?? file?.packages[0];
@@ -442,14 +444,14 @@ export default function PickupAgentPortal() {
             {subPage === "payment" && paymentTarget && <ClientPaymentForm plain key={paymentTarget.customerCode + (paymentTarget.invoiceIds ?? []).join()} title="Encaissement" customerCode={paymentTarget.customerCode} customerName={files.get(paymentTarget.customerCode)?.name} invoices={paymentInvoicesFor(paymentTarget.customerCode)} initialSelected={paymentTarget.invoiceIds} busy={paymentBusy} onSubmit={(payload) => void recordPayment(payload)} onClose={goBack} />}
             {subPage === "invoice" && selectedInvoice && <InvoicePage invoice={selectedInvoice} packages={packages.filter((item) => item.invoice_id === selectedInvoice.id)} onOpenParcel={openParcel} onOpenClient={() => openClient(selectedInvoice.customer_code)} onPdf={() => void openDocument("invoice", selectedInvoice.id)} onPay={selectedInvoice.payment_status !== "Payé" && selectedInvoice.has_pdf ? () => startPayment(selectedInvoice.customer_code, [selectedInvoice.id]) : undefined} />}
             {subPage === "parcel" && openParcelRow && <ParcelPage item={openParcelRow} zoneName={data.zone.name} onOpenClient={() => openClient(openParcelRow.customer_code)} onOpenInvoice={openInvoice} onPay={() => startPayment(openParcelRow.customer_code, openParcelRow.invoice_id ? [openParcelRow.invoice_id] : undefined)} onRelease={() => void releasePackages([openParcelRow.id])} releasing={releasing} onTicket={() => setTicketPackageId(openParcelRow.id)} onCopy={copyText} />}
-            {subPage === "client" && openFile && <ClientPage file={openFile} zoneName={data.zone.name} balance={balanceOf(openFile.code)} activeTab={clientTab} onTab={setClientTab}
+            {subPage === "client" && openFile && <ClientPage file={openFile} zoneName={data.zone.name} balance={balanceOf(openFile.code)} ready={readyOf(openFile.code)} activeTab={clientTab} onTab={setClientTab}
               selectedPackageIds={selectedPackageIds} locked={releasing || Boolean(releasedInfo)} onToggle={togglePackageSelection} onSelectAll={selectAllFor}
               onOpenParcel={openParcel} onOpenInvoice={openInvoice} onPay={(ids) => startPayment(openFile.code, ids)} onTicket={setTicketPackageId}
               onOpenReceipt={(paymentId) => window.open(`/espace-remise/recu-paiement/${paymentId}`, "_blank", "noopener,noreferrer")} payments={report.agent_payments.filter((p) => p.customer_code === openFile.code)} />}
 
             {!subPage && tab === "home" && <HomeView search={search} onSearch={setSearch} onSubmit={runSearch} counts={{ counter: counter.length, transit: inTransit.length, today: delivered.filter((item) => isToday(item.delivered_at)).length }}
-              pendingBons={pendingBons} onOpenBon={setSelectedBonId} files={files} counter={counter} balanceOf={balanceOf} onOpenClient={openClient} cash={cash} paymentsCount={report.agent_payments.length} onCaisse={() => goTab("caisse")} onGo={goTab} />}
-            {!subPage && tab === "clients" && <ClientsView files={files} filter={clientFilter} onFilter={setClientFilter} search={search} onSearch={setSearch} balanceOf={balanceOf} onOpen={openClient} />}
+              pendingBons={pendingBons} onOpenBon={setSelectedBonId} files={files} counter={counter} balanceOf={balanceOf} readyOf={readyOf} onOpenClient={openClient} cash={cash} paymentsCount={report.agent_payments.length} onCaisse={() => goTab("caisse")} onGo={goTab} />}
+            {!subPage && tab === "clients" && <ClientsView files={files} filter={clientFilter} onFilter={setClientFilter} search={search} onSearch={setSearch} balanceOf={balanceOf} readyOf={readyOf} onOpen={openClient} />}
             {!subPage && tab === "colis" && <ParcelsView packages={packages} filter={parcelFilter} onFilter={setParcelFilter} search={search} onSearch={setSearch} onOpen={openParcel} onOpenClient={openClient} />}
             {!subPage && tab === "bordereaux" && <BordereauxView bons={bons} search={search} onSearch={setSearch} onPoint={setSelectedBonId} onPdf={(id) => void openDocument("bon-remise", id)} />}
             {!subPage && tab === "caisse" && <CaisseView zoneName={data.zone.name} agentName={data.agent.name} deliveries={delivered} payments={report.agent_payments} balances={report.customer_balances}
@@ -569,11 +571,21 @@ function BottomNavigation({ tab, counts, onGo }: { tab: Tab; counts: { colis: nu
 }
 
 /* ─────────────────────────── ACCUEIL ─────────────────────────── */
-function HomeView({ search, onSearch, onSubmit, counts, pendingBons, onOpenBon, files, counter, balanceOf, onOpenClient, cash, paymentsCount, onCaisse, onGo }: {
+/** Prix des colis disponibles (vert) et, à côté, le solde déjà dû (rouge). */
+function ClientAmounts({ ready, balance, paid = false }: { ready: Amount; balance: Amount; paid?: boolean }) {
+  const hasReady = ready.usd > 0.01, owes = balance.usd > 0.01;
+  if (!hasReady && !owes) return paid ? <span className="block text-[12px] font-bold text-emerald-700">Payé</span> : null;
+  return <span className="agent-mono flex flex-wrap items-baseline gap-x-2.5 text-[12.5px] font-semibold">
+    {hasReady && <span className="text-emerald-700">{fmtUsd(ready.usd)}</span>}
+    {owes && <span className="text-red-700">Solde {fmtUsd(balance.usd)}</span>}
+  </span>;
+}
+
+function HomeView({ search, onSearch, onSubmit, counts, pendingBons, onOpenBon, files, counter, balanceOf, readyOf, onOpenClient, cash, paymentsCount, onCaisse, onGo }: {
   search: string; onSearch: (value: string) => void; onSubmit: () => void;
   counts: { counter: number; transit: number; today: number };
   pendingBons: ZoneBon[]; onOpenBon: (id: string) => void;
-  files: Map<string, ClientFile>; counter: ZonePackage[]; balanceOf: (code: string) => { usd: number; htg: number };
+  files: Map<string, ClientFile>; counter: ZonePackage[]; balanceOf: (code: string) => Amount; readyOf: (code: string) => Amount;
   onOpenClient: (code: string) => void; cash: { usd: number; htg: number }; paymentsCount: number; onCaisse: () => void; onGo: (tab: Tab) => void;
 }) {
   const byClient = new Map<string, number>();
@@ -606,12 +618,10 @@ function HomeView({ search, onSearch, onSubmit, counts, pendingBons, onOpenBon, 
       <SectionTitle>Au comptoir · par client</SectionTitle>
       {rows.length ? <div className="border-y border-slate-200">{rows.slice(0, 30).map(([code, count]) => {
         const file = files.get(code);
-        const balance = balanceOf(code);
-        return <button key={code} type="button" onClick={() => onOpenClient(code)} className="grid w-full grid-cols-[88px_minmax(0,1fr)_34px_72px] items-center gap-2 border-b border-slate-100 px-1 py-2.5 text-left last:border-b-0 hover:bg-slate-50">
+        return <button key={code} type="button" onClick={() => onOpenClient(code)} className="grid w-full grid-cols-[88px_minmax(0,1fr)_34px] items-center gap-2 border-b border-slate-100 px-1 py-2.5 text-left last:border-b-0 hover:bg-slate-50">
           <CodeTag code={code} central={file?.central} />
-          <span className="truncate text-[14px] font-semibold">{file?.central ? "Compte central STANDA" : file?.name || "Client"}</span>
+          <span className="min-w-0"><span className="block truncate text-[14px] font-semibold">{file?.central ? "Compte central STANDA" : file?.name || "Client"}</span><ClientAmounts ready={readyOf(code)} balance={balanceOf(code)} paid={counter.filter((item) => item.customer_code === code).every((item) => item.invoice_payment_status === "Payé")} /></span>
           <span className="agent-mono text-right text-[13px]">×{count}</span>
-          <span className={cn("text-right text-[13px] font-bold", balance.usd > 0.01 ? "text-red-700" : "text-emerald-700")}>{balance.usd > 0.01 ? fmtUsd(balance.usd) : "Payé"}</span>
         </button>;
       })}</div> : <Empty text="Aucun colis au comptoir." />}
     </div>
@@ -624,9 +634,9 @@ function HomeView({ search, onSearch, onSubmit, counts, pendingBons, onOpenBon, 
 }
 
 /* ─────────────────────────── CLIENTS ─────────────────────────── */
-function ClientsView({ files, filter, onFilter, search, onSearch, balanceOf, onOpen }: {
+function ClientsView({ files, filter, onFilter, search, onSearch, balanceOf, readyOf, onOpen }: {
   files: Map<string, ClientFile>; filter: ClientFilter; onFilter: (value: ClientFilter) => void; search: string; onSearch: (value: string) => void;
-  balanceOf: (code: string) => { usd: number; htg: number }; onOpen: (code: string) => void;
+  balanceOf: (code: string) => Amount; readyOf: (code: string) => Amount; onOpen: (code: string) => void;
 }) {
   const all = Array.from(files.values());
   const counts = (file: ClientFile) => ({
@@ -648,14 +658,13 @@ function ClientsView({ files, filter, onFilter, search, onSearch, balanceOf, onO
     <SearchField value={search} onChange={onSearch} placeholder="Code, nom ou téléphone" />
     <Chips value={filter} onChange={onFilter} options={[["comptoir", "Au comptoir", all.filter(matches.comptoir).length], ["solde", "Solde dû", all.filter(matches.solde).length], ["transit", "En transit", all.filter(matches.transit).length], ["tous", "Tous", all.length]]} />
     {list.length ? <div className="border-y border-slate-200">
-      <div className="grid grid-cols-[88px_minmax(0,1fr)_64px_72px] gap-2 px-1 py-1.5"><FieldLabel>Code</FieldLabel><FieldLabel>Client</FieldLabel><FieldLabel className="text-right">Colis</FieldLabel><FieldLabel className="text-right">Solde</FieldLabel></div>
+      <div className="grid grid-cols-[88px_minmax(0,1fr)_64px] gap-2 px-1 py-1.5"><FieldLabel>Code</FieldLabel><FieldLabel>Client · prix / solde</FieldLabel><FieldLabel className="text-right">Colis</FieldLabel></div>
       {list.map((file) => {
-        const c = counts(file); const balance = balanceOf(file.code);
-        return <button key={file.code} type="button" onClick={() => onOpen(file.code)} className="grid w-full grid-cols-[88px_minmax(0,1fr)_64px_72px] items-center gap-2 border-t border-slate-100 px-1 py-2.5 text-left hover:bg-slate-50">
+        const c = counts(file);
+        return <button key={file.code} type="button" onClick={() => onOpen(file.code)} className="grid w-full grid-cols-[88px_minmax(0,1fr)_64px] items-center gap-2 border-t border-slate-100 px-1 py-2.5 text-left hover:bg-slate-50">
           <CodeTag code={file.code} central={file.central} />
-          <span className="min-w-0"><span className="block truncate text-[14px] font-semibold">{file.central ? "Compte central STANDA" : file.name || "Client"}</span>{file.card?.phone && <span className="agent-mono block truncate text-[11px] text-slate-500">{file.card.phone}</span>}</span>
+          <span className="min-w-0"><span className="block truncate text-[14px] font-semibold">{file.central ? "Compte central STANDA" : file.name || "Client"}</span>{file.card?.phone && <span className="agent-mono block truncate text-[11px] text-slate-500">{file.card.phone}</span>}<ClientAmounts ready={readyOf(file.code)} balance={balanceOf(file.code)} /></span>
           <span className="agent-mono text-right text-[12px]"><span className="font-semibold text-[#c2410c]">{c.counter}</span><span className="text-slate-400"> / {c.transit}</span></span>
-          <span className={cn("text-right text-[13px] font-bold", balance.usd > 0.01 ? "text-red-700" : "text-slate-400")}>{balance.usd > 0.01 ? fmtUsd(balance.usd) : "·"}</span>
         </button>;
       })}
     </div> : <Empty text="Aucun client ne correspond." />}
@@ -664,8 +673,8 @@ function ClientsView({ files, filter, onFilter, search, onSearch, balanceOf, onO
 }
 
 /* ─────────────────────────── FICHE CLIENT ─────────────────────────── */
-function ClientPage({ file, zoneName, balance, activeTab, onTab, selectedPackageIds, locked, onToggle, onSelectAll, onOpenParcel, onOpenInvoice, onPay, onTicket, onOpenReceipt, payments }: {
-  file: ClientFile; zoneName: string; balance: { usd: number; htg: number }; activeTab: ClientTab; onTab: (tab: ClientTab) => void;
+function ClientPage({ file, zoneName, balance, ready, activeTab, onTab, selectedPackageIds, locked, onToggle, onSelectAll, onOpenParcel, onOpenInvoice, onPay, onTicket, onOpenReceipt, payments }: {
+  file: ClientFile; zoneName: string; balance: Amount; ready: Amount; activeTab: ClientTab; onTab: (tab: ClientTab) => void;
   selectedPackageIds: string[]; locked: boolean; onToggle: (item: ZonePackage) => void; onSelectAll: (ids: string[]) => void;
   onOpenParcel: (id: string) => void; onOpenInvoice: (id: string) => void; onPay: (invoiceIds?: string[]) => void; onTicket: (packageId: string) => void;
   onOpenReceipt: (paymentId: string) => void; payments: AgentPayment[];
@@ -705,10 +714,13 @@ function ClientPage({ file, zoneName, balance, activeTab, onTab, selectedPackage
       </div>}
     </Box>
 
+    <div className={cn("grid gap-2", ready.usd > 0.01 && (owes || unpaid.length > 0) && "sm:grid-cols-2")}>
+    {ready.usd > 0.01 && <div className="rounded-lg border-[1.5px] border-emerald-300 bg-emerald-50 px-3 py-2.5"><FieldLabel className="text-emerald-700">Colis disponibles · prix</FieldLabel><p className="mt-0.5 text-[19px] font-extrabold tracking-tight text-emerald-800">{fmtUsd(ready.usd)} <span className="text-[13px] font-semibold text-slate-600">· {fmtHtg(ready.htg)}</span></p></div>}
     {(owes || unpaid.length > 0) && <div className="flex items-center gap-3 rounded-lg border-[1.5px] border-red-300 bg-red-50 px-3 py-2.5">
       <div className="min-w-0 flex-1"><FieldLabel className="text-red-700">Solde dû</FieldLabel><p className="mt-0.5 text-[19px] font-extrabold tracking-tight text-red-800">{fmtUsd(balance.usd)} <span className="text-[13px] font-semibold text-slate-600">· {fmtHtg(balance.htg)}</span></p></div>
       {unpaid.length > 0 && <button type="button" onClick={() => onPay(unpaid.map((invoice) => invoice.id))} className="h-11 shrink-0 rounded-md bg-[#e85e19] px-4 text-[14px] font-extrabold text-white hover:bg-[#d4530f]">Encaisser</button>}
     </div>}
+    </div>
 
     <Box className="grid grid-cols-4 text-center">
       {([["En transit", transitItems.length, "", "colis"], ["Au comptoir", counterItems.length, "text-[#c2410c] bg-orange-50", "colis"], ["Factures", file.invoices.length, "", "factures"], ["Livrés", deliveredItems.length, "text-emerald-700", "livraisons"]] as const).map(([label, value, tone, target], index) =>
@@ -805,7 +817,7 @@ function ParcelLine({ item, selectable = false, selected = false, onToggle, onOp
       {client}
       <span className="flex shrink-0 flex-col items-end gap-0.5">
         <StatusText status={item.status} />
-        {price.usd > 0 && <span className="agent-mono text-[12.5px] font-semibold text-slate-900">{fmtUsd(price.usd)}</span>}
+        {price.usd > 0 && <span className={cn("agent-mono text-[12.5px] font-semibold", item.status === "Disponible" ? "text-emerald-700" : "text-slate-900")}>{fmtUsd(price.usd)}</span>}
       </span>
       <ChevronRight size={15} className="shrink-0 text-slate-300" />
     </button>

@@ -565,7 +565,7 @@ export default function PackagesEngine({ conduceId, hideHeader = false, packageL
         if (specialPackageInfo(p).isSpecial) { speciaux++; continue; }
         const info = tarifMap.get(p.customer_code);
         const r = info ? computePrice(p.weight, info.account_type, info.ville) : null;
-        if (r) { await savePrice(p, r.price, 0); n++; } else sans++;
+        if (r) { await savePrice(p, r.price, Number(p.tax_usd) || 0); n++; } else sans++;
       }
       setNotice(
         `Tarification appliquée sur ${n} colis${selected.length ? " sélectionnés" : " disponibles"}.` +

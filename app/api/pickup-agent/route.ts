@@ -465,6 +465,43 @@ export async function GET(req: Request) {
 
     // Liste blanche stricte : ni adresse ni coûts internes ; le prix client du colis seulement une fois en agence.
     const PRICED_STATUSES = new Set(["Disponible", "Facturé", "Livré"]);
+    // Colis Disponible resté sans prix : même calcul qu'au pointage (affichage seulement, rien n'est écrit).
+    const isUnpriced = (parcel: Parcel) => code(parcel.status) === "Disponible" && !code(parcel.invoice_id) && !(Number(parcel.price_usd) > 0) && Number(parcel.weight) > 0;
+    const unpricedCodes = Array.from(new Set(parcels.filter(isUnpriced).map((parcel) => code(parcel.customer_code))));
+    const [rateRow, zoneVilleRow, unpricedClients] = await Promise.all([
+      db.from("exchange_rate").select("usd_rate").eq("id", 1).maybeSingle(),
+      unpricedCodes.length
+        ? db.from("villes").select("id, name, price_personal, price_business, tax_personal, tax_business, fixed_fee, active").eq("id", agent.pickup_ville_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+      unpricedCodes.length
+        ? db.from("clients").select("customer_code, account_type, vip_price_per_lb").in("customer_code", unpricedCodes)
+        : Promise.resolve({ data: [] })
+    ]);
+    const usdRate = Number(rateRow.data?.usd_rate) || 0;
+    const tarifByCode = new Map(((unpricedClients.data ?? []) as Array<{ customer_code: string; account_type: AccountType | null; vip_price_per_lb: number | null }>)
+      .map((row) => [code(row.customer_code), row] as const));
+    for (const parcel of parcels.filter(isUnpriced)) {
+      const row = tarifByCode.get(code(parcel.customer_code));
+      const accountType: AccountType = row?.account_type ?? "Personnel";
+      const price = computePrice(Number(parcel.weight) || 0, accountType, villeForClient({ account_type: accountType, vip_price_per_lb: row?.vip_price_per_lb ?? null, ville: zoneVilleRow.data as Ville | null }));
+      if (!price) continue;
+      parcel.price_usd = price.price;
+      parcel.price_htg = round2(price.price * usdRate);
+    }
+
+    // « À payer » par client : colis Disponible PAS encore facturés (un colis facturé
+    // est déjà dans le solde, il ne compte jamais deux fois). Colis spécial : son
+    // prix est fixé sur la facture, il n'entre pas dans ce total.
+    const readyTotals: Record<string, { usd: number; htg: number }> = {};
+    for (const parcel of parcels) {
+      if (code(parcel.status) !== "Disponible" || code(parcel.invoice_id) || specialPackageInfo(parcel).isSpecial) continue;
+      const key = code(parcel.customer_code);
+      const current = readyTotals[key] ?? { usd: 0, htg: 0 };
+      readyTotals[key] = {
+        usd: money(current.usd + (Number(parcel.price_usd) || 0) + (Number(parcel.tax_usd) || 0)),
+        htg: money(current.htg + (Number(parcel.price_htg) || 0) + (Number(parcel.tax_htg) || 0))
+      };
+    }
     const packageCards = parcels.map((parcel) => {
       const invoice = parcel.invoice_id ? invoiceMap.get(parcel.invoice_id) : undefined;
       const customer = customerByCode.get(code(parcel.customer_code));
@@ -556,7 +593,7 @@ export async function GET(req: Request) {
     }));
 
     return NextResponse.json({ ok: true, agent: { id: agent.id, name: agentName(agent), username: agent.username }, zone: { name: zoneName },
-      clients: clientCards, packages: packageCards, invoices: invoiceCards, bons: bonCards,
+      ready_totals: readyTotals, clients: clientCards, packages: packageCards, invoices: invoiceCards, bons: bonCards,
       report: { agent_payments: agentPayments, customer_balances: customerBalances } }, {
       headers: { "Cache-Control": "no-store, max-age=0" }
     });
@@ -647,8 +684,8 @@ export async function POST(req: Request) {
           // « reçu » alors que les colis n'étaient pas disponibles.
           const patch = {
             status: "Disponible",
-            price_usd: priceUsd, tax_usd: 0,
-            price_htg: round2(priceUsd * rate), tax_htg: 0
+            // La taxe posée par l'administrateur sur le colis est conservée.
+            price_usd: priceUsd, price_htg: round2(priceUsd * rate)
           };
           const result = await db.from("packages").update(patch).eq("id", parcel.id).select("id");
           if (!result.error && (result.data ?? []).length) updated++;

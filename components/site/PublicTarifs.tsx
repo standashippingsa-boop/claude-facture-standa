@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useState } from "react";
-import { TAX_FIXED_USD, TAX_THRESHOLD_LB } from "@/lib/pricing";
 
 type Tarif = { ville: string; prixLivre: number };
 type PetitColis = { min: number; max: number; price: number } | null;
@@ -29,7 +28,7 @@ export default function PublicTarifs() {
     <div className="space-y-3">
       <ul className="space-y-2 text-[14px] leading-relaxed text-slate-600">
         <li>• Pri a se <b>pwa koli a × pri vil ou a</b> (gade tablo ki anba a).</li>
-        <li>• Depi total la rive <b>{TAX_THRESHOLD_LB} lb</b>, gen yon taks fiks <b>{usd(TAX_FIXED_USD)}</b>.</li>
+        <li>• Kèk koli ka gen yon taks. STANDA mete l sou koli a oswa sou fakti w la.</li>
         <li>• Kèk atik tankou telefòn, laptop ak kamera gen yon <b>pri fiks</b> : pwa a pa konte pou yo.</li>
         <li>• Pri ou wè nan aplikasyon an se yon <b>estimasyon</b>. Pri final la fikse apre nou fin peze koli a nan depo a.</li>
       </ul>

@@ -445,8 +445,8 @@ export async function makeConducesAvailableForVille(
       status: "Disponible",
       // total_usd / total_htg sont calculés par PostgreSQL à partir des prix.
       // Ils ne doivent donc jamais être écrits manuellement.
-      price_usd: priceUsd, tax_usd: 0,
-      price_htg: round2(priceUsd * rate), tax_htg: 0,
+      // La taxe (posée par l'administrateur) n'est jamais touchée ici.
+      price_usd: priceUsd, price_htg: round2(priceUsd * rate),
     };
     const { error } = await supabase.from("packages").update(patch).eq("id", pkg.id);
     if (error) throw error;
@@ -525,8 +525,8 @@ export async function makeBonRemiseAvailable(bonId: string, who = ""): Promise<C
     if (!price) continue;
     const { error } = await supabase.from("packages").update({
       status: "Disponible",
-      price_usd: price.price, tax_usd: 0,
-      price_htg: round2(price.price * rate), tax_htg: 0,
+      // La taxe (posée par l'administrateur) n'est jamais touchée ici.
+      price_usd: price.price, price_htg: round2(price.price * rate),
     }).eq("id", pkg.id);
     if (error) throw error;
     if (pkg.status === "Disponible") alreadyAvailable++;
@@ -2954,7 +2954,7 @@ export async function clearJournal(): Promise<void> {
  * Retounen kantite koli ki chanje.
  */
 export async function reapplyTarifDisponible(): Promise<number> {
-  const [tarif, rate, flags] = await Promise.all([getClientTarifMap(), getUsdRate(), getInvoiceFlags()]);
+  const [tarif, rate] = await Promise.all([getClientTarifMap(), getUsdRate()]);
   const { data } = await supabase.from("packages")
     .select("*").eq("status", "Disponible");
   const pkgs = (data ?? []) as Pkg[];
@@ -2964,11 +2964,10 @@ export async function reapplyTarifDisponible(): Promise<number> {
     if (!info) continue;
     const r = computePrice(p.weight, info.account_type, info.ville);
     if (!r) continue;
-    const taxVal = flags.taxFix ? r.taxFix : 0;   // Tax Fix dekonekte pa defo
-    if (round2(p.price_usd) !== r.price || round2(p.tax_usd) !== taxVal) {
+    // Taks la se administratè a ki mete l sou koli a: tarif la pa touche l.
+    if (round2(p.price_usd) !== r.price) {
       await supabase.from("packages").update({
-        price_usd: r.price, tax_usd: taxVal,
-        price_htg: round2(r.price * rate), tax_htg: round2(taxVal * rate),
+        price_usd: r.price, price_htg: round2(r.price * rate),
       }).eq("id", p.id);
       n++;
     }
