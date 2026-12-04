@@ -7,6 +7,7 @@ import { invoiceRemainingAmounts, paymentStatusFromAmounts } from "@/lib/invoice
 import { SITE_URL, SUPPORT_PHONE } from "@/lib/branding";
 import { SITE } from "@/lib/site";
 import { computePrice, round2, villeForClient } from "@/lib/pricing";
+import { specialPackageInfo } from "@/lib/special-package";
 import type { AccountType, Ville } from "@/lib/types";
 import type { RemiseTicket } from "@/lib/remise-ticket";
 
@@ -27,14 +28,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const text = (value: unknown) => String(value ?? "").trim();
 const money = (value: unknown) => Math.round(Number(value ?? 0) * 100) / 100;
 const STAFF_ROLES = new Set(["admin", "employe", "agent_retrait"]);
-const PACKAGE_COLUMNS = "id, tracking_number, tracking_manual, customer_code, customer_name, quantity, content, weight, status, invoice_id, bon_remise_id, delivered_at, price_usd, price_htg";
+const PACKAGE_COLUMNS = "id, tracking_number, tracking_manual, customer_code, customer_name, quantity, content, weight, status, invoice_id, bon_remise_id, delivered_at, price_usd, price_htg, mcpack_data";
 
 type Staff = { role: string; prenom: string | null; nom: string | null; username: string | null; pickup_ville_id: string | null };
 type Parcel = {
   id: string; tracking_number: string | null; tracking_manual: string | null; customer_code: string; customer_name: string | null;
   quantity: number | null; content: string | null; weight: number | null; status: string; invoice_id: string | null;
   bon_remise_id: string | null; delivered_at: string | null; delivered_by?: string | null;
-  price_usd?: number | null; price_htg?: number | null;
+  price_usd?: number | null; price_htg?: number | null; mcpack_data?: Record<string, string> | null;
 };
 
 function bearerToken(req: Request) {
@@ -151,7 +152,8 @@ export async function GET(req: Request) {
     // Yon koli ki pa gen pri (tarifikasyon an te bliye, oswa koli a te antre san pri) epi ki
     // pa sou okenn fakti resevwa pri vil kliyan an AVAN ticket la fèt. Pri a ekri nan baz la,
     // konsa ticket la, istorik la ak rapò yo montre menm chif la.
-    const unpriced = parcels.filter((row) => !text(row.invoice_id) && !(Number(row.price_usd) > 0) && Number(row.weight) > 0);
+    // Un colis spécial n'est jamais tarifé au poids : son prix est fixé par l'administrateur.
+    const unpriced = parcels.filter((row) => !text(row.invoice_id) && !(Number(row.price_usd) > 0) && Number(row.weight) > 0 && !specialPackageInfo(row).isSpecial);
     if (unpriced.length) {
       const villeQuery = isCentral
         ? (point ? db.from("villes").select("*").ilike("name", text(point.split(", ")[0])).maybeSingle() : { data: null, error: null })

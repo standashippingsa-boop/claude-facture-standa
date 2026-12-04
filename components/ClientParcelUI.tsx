@@ -134,7 +134,7 @@ export function ParcelCard({ p, onOpen, price, invoicedPrice, htg, special, sele
   const weight = Number(p.weight) || 0;
   // Colis spécial : pas de tarif automatique. Tant que STANDA n'a pas fixé le prix
   // (facture), il reste « En attente » côté client, sans prix affiché.
-  const pricePending = !!special && invoicedPrice == null;
+  const pricePending = !!special && invoicedPrice == null && price == null;
   const shown = invoicedPrice ?? (pricePending ? null : price) ?? null;
   const shownStatus = pricePending && p.status === "Disponible" ? "En attente" : p.status;
   return <motion.article initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} whileTap={{ scale: 0.985 }} transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
@@ -207,8 +207,12 @@ export function ManifestCard({ list }: { list: Pkg[] }) {
 }
 
 /** Écran « Disponible » : pass de retrait (façon carte d'embarquement). */
-export function PickupPass({ agency, code, count, weight, total, totalHtg, shipping, fixedTax, specialCount, footer }: {
-  agency: string; code: string; count: number; weight: number; total: number | null; totalHtg?: number | null; shipping: number | null; fixedTax: number | null; specialCount: number; footer?: ReactNode;
+export function PickupPass({ agency, code, count, weight, total, totalHtg, shipping, fixedTax, normalTotal = null, specialCount, specialTotal = 0, specialPending = 0, footer }: {
+  agency: string; code: string; count: number; weight: number; total: number | null; totalHtg?: number | null; shipping: number | null; fixedTax: number | null;
+  /** Sous-total des colis normaux (expédition + taxe). */
+  normalTotal?: number | null;
+  /** Colis spéciaux : nombre, total des prix fixés, nombre encore sans prix. Leur poids n'est pas dans `weight`. */
+  specialCount: number; specialTotal?: number; specialPending?: number; footer?: ReactNode;
 }) {
   const Field = ({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) => <div className="min-w-0">
     <p className="text-[9.5px] font-medium tracking-[.16em] text-navy/40">{label}</p>
@@ -229,13 +233,18 @@ export function PickupPass({ agency, code, count, weight, total, totalHtg, shipp
       <Field label="EXPÉDITION" value={shipping != null ? usd(shipping) : "·"} />
       <Field label="TAXE" value={fixedTax ? usd(fixedTax) : "·"} />
     </div>
+    {specialCount > 0 && <div className="mx-5 mb-3 space-y-1.5 rounded-2xl bg-[#f6f8fc] px-4 py-3 text-[12.5px]">
+      <div className="flex items-center justify-between"><span className="text-navy/60">Colis normaux</span><span className="font-mono font-semibold text-navy">{normalTotal != null ? usd(normalTotal) : "·"}</span></div>
+      <div className="flex items-center justify-between"><span className="text-navy/60">Colis spéciaux · {specialCount}</span><span className="font-mono font-semibold text-navy">{specialTotal > 0 ? usd(specialTotal) : "·"}</span></div>
+      {specialPending > 0 && <p className="text-[11.5px] font-medium text-amber-700">{specialPending} colis spécial{specialPending > 1 ? "aux" : ""} : prix en attente de STANDA</p>}
+      <p className="text-[10.5px] text-navy/45">Le poids des colis spéciaux n&apos;est pas compté dans le poids total.</p>
+    </div>}
     <div className="mx-3 border-t border-dashed border-navy/15" />
     <div className="flex h-[118px] items-center justify-between gap-4 px-5">
       <div>
-        <p className="text-[9.5px] font-medium tracking-[.16em] text-navy/40">TOTAL ESTIMÉ</p>
+        <p className="text-[9.5px] font-medium tracking-[.16em] text-navy/40">{specialCount > 0 ? "GRAND TOTAL" : "TOTAL À PAYER"}</p>
         <p className="mt-1 text-[34px] font-semibold leading-none tracking-[-0.04em] text-[#E4650A]">{total != null ? usd(total) : "·"}</p>
         <Gourdes value={totalHtg} className="mt-1 text-[12px]" />
-        {specialCount > 0 && <p className="mt-2 text-[11.5px] font-medium text-amber-700">+ {specialCount} colis spécial{specialCount > 1 ? "aux" : ""} : prix sur la facture</p>}
       </div>
       <div className="w-[38%] shrink-0 text-right">
         <Barcode value={code} className="h-12 w-full text-navy" />

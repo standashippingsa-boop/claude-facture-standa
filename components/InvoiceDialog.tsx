@@ -15,7 +15,7 @@ import { generateUploadDownload } from "@/lib/pdf";
 import { sendInvoicePdfWhatsApp } from "@/lib/whatsapp";
 import { Client, Pkg } from "@/lib/types";
 import { htg, usd } from "@/lib/utils";
-import { specialPackageInfo } from "@/lib/special-package";
+import { specialPackageInfo, specialPriceOf } from "@/lib/special-package";
 import { Package } from "@/components/icons";
 import { ShoppingBag } from "@/components/icons";
 import { BusyButton } from "@/components/Loader";
@@ -194,6 +194,16 @@ export default function InvoiceDialog({
 
   const specialPackages = pkgs.map((pkg) => ({ pkg, info: specialPackageInfo(pkg) }))
     .filter(({ info }) => info.isSpecial);
+  // Prix déjà fixé par l'administrateur (fiche client) : repris d'office, modifiable ici.
+  useEffect(() => {
+    const preset: Record<string, string> = {};
+    for (const pkg of pkgs) {
+      const price = specialPriceOf(pkg);
+      if (price !== null && specialPackageInfo(pkg).isSpecial) preset[pkg.id] = price.toFixed(2);
+    }
+    if (Object.keys(preset).length) setSpecialPrices((previous) => ({ ...preset, ...previous }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pkgs]);
   const specialPackageIds = new Set(specialPackages.map(({ pkg }) => pkg.id));
   const specialPriceValue = (pkgId: string) => Number(String(specialPrices[pkgId] ?? "").replace(",", "."));
   const specialModeOf = (pkgId: string) => specialModes[pkgId] ?? "manual";

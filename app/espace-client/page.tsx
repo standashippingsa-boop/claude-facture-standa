@@ -43,8 +43,9 @@ import { DEPOT } from "@/lib/depot";
 import { SUPPORT_PHONE } from "@/lib/branding";
 import {
   DEFAULT_SMALL_PARCEL, SmallParcelConfig,
-  estimateForPackages, isSmallParcel, round2, sumsWeights, villeForClient
+  computePrice, estimateForPackages, isSmallParcel, round2, sumsWeights, villeForClient
 } from "@/lib/pricing";
+import { parcelPrice, summarizeParcels, type PricedParcel } from "@/lib/parcel-price";
 import { dateFr, htg, usd } from "@/lib/utils";
 import { specialPackageInfo } from "@/lib/special-package";
 import { hasSignificantInvoiceBalance, invoicePayableAmounts, invoiceRemainingAmounts, paymentStatusFromAmounts } from "@/lib/invoice-payable";
@@ -526,13 +527,12 @@ export default function EspaceClientPage() {
 
   const poidsDe = (list: Pkg[]) => round2(list.reduce((s, p) => s + (Number(p.weight) || 0), 0));
   const enGourdes = (value: number | null | undefined) => (taux > 0 && Number(value) > 0 ? round2(Number(value) * taux) : null);
-  /** Estimation + taxes posées par STANDA sur ces colis. */
-  const estimation = (list: Pkg[]) => {
-    const est = estimateForPackages(list.map((p) => Number(p.weight) || 0), client.account_type, villeForClient(client), smallCfg);
-    if (!est) return null;
-    const perPackage = round2(list.reduce((s, p) => s + (Number(p.tax_usd) || 0), 0));
-    return { ...est, taxes: perPackage, total: round2(est.total + perPackage) };
-  };
+  /**
+   * PRIX RÉELS (plus d'estimation) : prix enregistré sur chaque colis (tarif de
+   * la ville posé quand il devient Disponible) + taxe ; colis spécial = prix fixé
+   * par STANDA. `tarifVille` ne sert que si un colis n'a pas encore son prix enregistré.
+   */
+  const tarifVille = (pkg: PricedParcel) => computePrice(Number(pkg.weight) || 0, client.account_type ?? "Personnel", villeForClient(client))?.price ?? null;
 
   const clientName = non || client.customer_code;
   const activePackage = autres.find((p) => ["En transit", "Arrivé en Haïti", "En route vers agence"].includes(p.status))
@@ -546,17 +546,10 @@ export default function EspaceClientPage() {
   const facturesOnly = disponibles.filter((p) => p.status === "Facturé");
   const dispoCount = disponiblesOnly.length;
   const factureCount = facturesOnly.length;
-  const isSpecialPkg = (pkg: Pkg) => specialPackageInfo(pkg).isSpecial;
-  const dispoPriced = disponiblesOnly.filter((pkg) => !isSpecialPkg(pkg));
-  const dispoSpecialCount = disponiblesOnly.length - dispoPriced.length;
-  const dispoEst = dispoPriced.length ? estimation(dispoPriced) : null;
-  const dispoWeight = poidsDe(disponiblesOnly);
-  const pkgEstimate = (pkg: Pkg): number | null => {
-    if (!dispoEst || isSpecialPkg(pkg)) return null;
-    const w = Number(pkg.weight) || 0;
-    if (w <= 0) return null;
-    return round2(w * dispoEst.perLb + (Number(pkg.tax_usd) || 0));
-  };
+  const dispoSum = summarizeParcels(disponiblesOnly, tarifVille);
+  // Le poids des colis spéciaux ne compte pas dans le poids total.
+  const dispoWeight = dispoSum.normal.weight;
+  const pkgPrice = (pkg: Pkg): number | null => parcelPrice(pkg, tarifVille).amount;
   const trackQueryNorm = trackQuery.trim().toLowerCase();
   const trackMatches = trackQueryNorm.length < 2 ? [] : pkgs.filter((p) =>
     p.tracking_number?.toLowerCase().includes(trackQueryNorm)
@@ -689,69 +682,6 @@ export default function EspaceClientPage() {
     return <Route size={size} />;
   };
 
-  /** Rezime yon lis koli: kantite, pwa total, epi pri (reyèl oswa estimasyon). */
-  const Totaux = ({ list, reel }: { list: Pkg[]; reel?: boolean }) => {
-    const w = poidsDe(list);
-    // "Disponible" mélange désormais des colis déjà facturés (prix réel,
-    // fixé — jamais une estimation) et des colis pas encore facturés (prix
-    // seulement estimé). On sépare les deux pour ne jamais afficher un prix
-    // "estimé" sur un colis dont le montant est en réalité déjà arrêté.
-    const facturedItems = list.filter(isInvoiced);
-    const nonFacturedItems = reel ? [] : list.filter((p) => !isInvoiced(p));
-    const totalFacture = round2(facturedItems.reduce((s, p) => s + (Number(p.total_usd) || 0), 0));
-    const nonFacturedPriced = nonFacturedItems.filter((pkg) => !specialPackageInfo(pkg).isSpecial);
-    const totalFactureHtg = round2(facturedItems.reduce((s, p) => s + (Number(p.total_htg) || 0), 0));
-    const est = nonFacturedPriced.length ? estimation(nonFacturedPriced) : null;
-    return (
-      <div className="rounded-3xl border border-sky-100 bg-white p-4 shadow-sm">
-        <div className="grid grid-cols-2 gap-3">
-          <div className="flex items-start gap-2.5">
-            <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#eaf4ff] text-[#1466b8]"><PackageCheck size={17} /></span>
-            <div>
-            <p className="text-[10px] font-bold uppercase tracking-wide text-mute">Total des colis</p>
-            <p className="text-2xl font-extrabold text-ink leading-tight">{list.length}</p>
-            </div>
-          </div>
-          <div className="flex items-start justify-end gap-2.5 text-right">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-wide text-mute">Poids total</p>
-              <p className="text-2xl font-extrabold text-ink leading-tight">{w.toFixed(2)} <span className="text-sm">lb</span></p>
-            </div>
-            <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#eaf4ff] text-[#1466b8]"><Route size={17} /></span>
-          </div>
-        </div>
-        {facturedItems.length > 0 && totalFacture > 0 && (
-          <div className="mt-3 pt-3 border-t border-line flex items-center justify-between">
-            <span className="text-[12px] text-mute">Total facturé{!reel ? ` (${facturedItems.length} colis)` : ""}</span>
-            <span className="text-xl font-extrabold text-navy text-right">{usd(totalFacture)}<Gourdes value={totalFactureHtg || enGourdes(totalFacture)} /></span>
-          </div>
-        )}
-        {est && (
-          <div className="mt-3 pt-3 border-t border-line space-y-1.5">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-mute">Estimation · {nonFacturedItems.length} colis pas encore facturés</p>
-            <div className="flex items-center justify-between text-[13px]">
-              <span className="text-mute">Transport estimé</span>
-              <span className="font-semibold text-ink">{usd(est.subtotal)}</span>
-            </div>
-            <div className="flex items-center justify-between text-[13px]">
-              <span className="text-mute">Taxe</span>
-              <span className="font-semibold text-ink">{est.taxes > 0 ? usd(est.taxes) : "·"}</span>
-            </div>
-            <div className="flex items-center justify-between pt-1.5 border-t border-line">
-              <span className="text-[13px] font-bold text-ink">Total estimé</span>
-              <span className="text-xl font-extrabold text-navy text-right">{usd(est.total)}<Gourdes value={enGourdes(est.total)} /></span>
-            </div>
-          </div>
-        )}
-        {!est && !reel && !facturedItems.length && (
-          <p className="mt-3 pt-3 border-t border-line text-[11px] text-amber-700">
-            Le tarif de votre ville n&apos;est pas encore configuré. Contactez STANDA sur WhatsApp.
-          </p>
-        )}
-      </div>
-    );
-  };
-
   const AvailableEmpty = () => (
     <div className="relative overflow-hidden rounded-[28px] border border-sky-100 bg-gradient-to-b from-sky-50 to-white px-6 py-10 text-center shadow-sm">
       <div className="relative mx-auto grid h-20 w-20 place-items-center rounded-[26px] border border-white bg-white text-[#1466b8] shadow-[0_15px_28px_-16px_rgba(14,83,172,.45)]">
@@ -837,7 +767,7 @@ export default function EspaceClientPage() {
     // payé et retiré), mais ne peut pas entrer dans une NOUVELLE demande de retrait.
     // Un colis spécial attend son prix (fixé par STANDA sur la facture) avant de pouvoir être retiré.
     const special = specialPackageInfo(p).isSpecial;
-    const specialPending = special && !facture;
+    const specialPending = special && !facture && price == null;
     const selectable = !check || (p.status === "Disponible" && !specialPending);
     const shownHtg = facture ? (Number(p.total_htg) > 0 ? Number(p.total_htg) : enGourdes(Number(p.total_usd))) : enGourdes(price);
     return <ParcelCard p={p} htg={shownHtg} conduce={p.conduce_id ? conduceNums[p.conduce_id] : null} onOpen={() => setDetail(p)} price={price} invoicedPrice={facture ? Number(p.total_usd) : null}
@@ -1142,11 +1072,13 @@ export default function EspaceClientPage() {
             {disponiblesOnly.length === 0 ? <AvailableEmpty /> : (
               <>
                 <PickupPass agency={client.pickup_location || client.ville?.name || client.city || "Votre agence"} code={client.customer_code}
-                  count={disponiblesOnly.length} weight={dispoWeight} total={dispoEst ? dispoEst.total : null} totalHtg={enGourdes(dispoEst?.total)}
-                  shipping={dispoEst ? dispoEst.subtotal : null} fixedTax={dispoEst ? dispoEst.taxes : null} specialCount={dispoSpecialCount}
-                  footer={!dispoEst && dispoSpecialCount === 0 ? <p className="border-t border-line px-5 py-3 text-xs text-amber-700">Le tarif de votre ville n&apos;est pas encore configuré. Contactez STANDA sur WhatsApp.</p> : undefined} />
+                  count={disponiblesOnly.length} weight={dispoWeight}
+                  total={dispoSum.grandTotal > 0 ? dispoSum.grandTotal : null} totalHtg={enGourdes(dispoSum.grandTotal)}
+                  shipping={dispoSum.normal.count ? dispoSum.normal.shipping : null} fixedTax={dispoSum.normal.taxes}
+                  normalTotal={dispoSum.normal.total} specialCount={dispoSum.special.count} specialTotal={dispoSum.special.total} specialPending={dispoSum.special.pending}
+                  footer={dispoSum.normal.unpriced > 0 ? <p className="border-t border-line px-5 py-3 text-xs text-amber-700">Le tarif de votre ville n&apos;est pas encore configuré. Contactez STANDA sur WhatsApp.</p> : undefined} />
                 <div>
-                  {disponiblesOnly.map((p) => <PkgCard key={p.id} p={p} check price={pkgEstimate(p)} />)}
+                  {disponiblesOnly.map((p) => <PkgCard key={p.id} p={p} check price={pkgPrice(p)} />)}
                 </div>
               </>
             )}
@@ -1413,7 +1345,7 @@ export default function EspaceClientPage() {
                 <li className="flex gap-2"><span className="text-navy">•</span>
                   <span>Kèk atik tankou telefòn, laptop ak kamera gen yon <b>pri fiks</b> : pwa a pa konte pou yo.</span></li>
                 <li className="flex gap-2"><span className="text-navy">•</span>
-                  <span>Pri ou wè nan aplikasyon an se yon <b>estimasyon</b>. Pri final la fikse apre nou fin peze koli a nan depo a.</span></li>
+                  <span>Pri ou wè sou koli ou yo nan aplikasyon an se <b>vrè pri a</b>, kalkile sou pwa nou peze nan depo a. Se sèlman kalkilatè a ki bay yon estimasyon.</span></li>
               </ul>
               <button onClick={() => setView("calc")} className="btn btn-ghost border border-line w-full justify-center mt-3 !text-xs">
                 <Calculator size={14} /> Louvri kalkilatè a

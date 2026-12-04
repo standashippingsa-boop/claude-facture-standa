@@ -3,13 +3,17 @@ import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdminConfig } from "@/lib/supabase-server";
 import { clientIp, rateLimit, tooMany } from "@/lib/ratelimit";
 import { hasSignificantInvoiceBalance, invoicePayableAmounts, invoiceRemainingAmounts, paymentStatusFromAmounts } from "@/lib/invoice-payable";
-import { specialPackageInfo } from "@/lib/special-package";
-import { computePrice, round2, villeForClient } from "@/lib/pricing";
-import type { AccountType, Ville } from "@/lib/types";
+import { specialPackageInfo, specialPriceOf, tarifPriceFor } from "@/lib/special-package";
+import { computePrice, DEFAULT_SMALL_PARCEL, round2, villeForClient, type FixedPriceMap, type SmallParcelConfig } from "@/lib/pricing";
+import type { AccountType, Client, Invoice, InvoiceItem, Pkg, Ville } from "@/lib/types";
+import { computeInvoice } from "@/lib/invoice-engine";
+import { insertInvoiceRecord } from "@/lib/invoice-record";
+import { issueInvoicePdfServer } from "@/lib/invoice-pdf-server";
 import { sendPushToCustomer } from "@/lib/push-server";
 import { sendFcmToCustomer } from "@/lib/push-fcm-server";
 import { sendAgentReport } from "@/lib/agent-report-server";
 import { decryptPII } from "@/lib/pii-crypto";
+import { SITE_URL } from "@/lib/branding";
 import { commitPaymentAllocations, describePaymentLines, PAYMENT_INVOICE_COLUMNS, planPaymentLines, readInvoiceIds, readPaymentLines, type PaymentInvoice } from "@/lib/invoice-payment-server";
 
 /**
@@ -58,6 +62,15 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const money = (value: unknown) => Math.round(Number(value ?? 0) * 100) / 100;
 const code = (value: unknown) => String(value ?? "").trim();
 const paymentSourceLabel = (role: string | null) => code(role) === "admin" ? "Administrateur" : "Point de retrait";
+
+/** Origine sûre pour relire logo et polices publics (jamais un hôte arbitraire envoyé par la requête). */
+function assetOrigin(req: Request) {
+  try {
+    const url = new URL(req.url);
+    if (/^(www\.)?standacommercialsa\.com$|\.vercel\.app$|^localhost$|^127\.0\.0\.1$/i.test(url.hostname)) return url.origin;
+  } catch { /* adresse illisible : site officiel */ }
+  return SITE_URL;
+}
 
 function bearerToken(req: Request) {
   const value = req.headers.get("authorization") ?? "";
@@ -466,7 +479,8 @@ export async function GET(req: Request) {
     // Liste blanche stricte : ni adresse ni coûts internes ; le prix client du colis seulement une fois en agence.
     const PRICED_STATUSES = new Set(["Disponible", "Facturé", "Livré"]);
     // Colis Disponible resté sans prix : même calcul qu'au pointage (affichage seulement, rien n'est écrit).
-    const isUnpriced = (parcel: Parcel) => code(parcel.status) === "Disponible" && !code(parcel.invoice_id) && !(Number(parcel.price_usd) > 0) && Number(parcel.weight) > 0;
+    // Colis spécial : jamais de prix au poids (prix fixé par l'administrateur, sinon « en attente »).
+    const isUnpriced = (parcel: Parcel) => code(parcel.status) === "Disponible" && !code(parcel.invoice_id) && !(Number(parcel.price_usd) > 0) && Number(parcel.weight) > 0 && !specialPackageInfo(parcel).isSpecial;
     const unpricedCodes = Array.from(new Set(parcels.filter(isUnpriced).map((parcel) => code(parcel.customer_code))));
     const [rateRow, zoneVilleRow, unpricedClients] = await Promise.all([
       db.from("exchange_rate").select("usd_rate").eq("id", 1).maybeSingle(),
@@ -490,11 +504,12 @@ export async function GET(req: Request) {
     }
 
     // « À payer » par client : colis Disponible PAS encore facturés (un colis facturé
-    // est déjà dans le solde, il ne compte jamais deux fois). Colis spécial : son
-    // prix est fixé sur la facture, il n'entre pas dans ce total.
+    // est déjà dans le solde, il ne compte jamais deux fois). Colis spécial : compté
+    // dès que l'administrateur a fixé son prix ; sans prix, il reste hors du total.
     const readyTotals: Record<string, { usd: number; htg: number }> = {};
     for (const parcel of parcels) {
-      if (code(parcel.status) !== "Disponible" || code(parcel.invoice_id) || specialPackageInfo(parcel).isSpecial) continue;
+      if (code(parcel.status) !== "Disponible" || code(parcel.invoice_id)) continue;
+      if (specialPackageInfo(parcel).isSpecial && specialPriceOf(parcel) === null) continue;
       const key = code(parcel.customer_code);
       const current = readyTotals[key] ?? { usd: 0, htg: 0 };
       readyTotals[key] = {
@@ -519,6 +534,7 @@ export async function GET(req: Request) {
         customer_balance_htg: balance?.htg ?? 0, balance_invoice_id: balance?.invoiceId ?? "", balance_invoice_number: balance?.invoiceNumber ?? "",
         is_central_account: code(parcel.customer_code).toUpperCase() === centralCode,
         is_special: special.isSpecial, special_reason: special.reason,
+        special_price_pending: special.isSpecial && !invoice && specialPriceOf(parcel) === null,
         weight: Number(parcel.weight ?? 0) || 0, created_at: code(parcel.created_at), status_dates: parcel.status_dates ?? null,
         // Prix visible dès que le colis est en agence (Disponible, Facturé, Livré)
         // ou dès que sa facture est émise.
@@ -642,9 +658,9 @@ export async function POST(req: Request) {
       if (!selectedIds.length) return NextResponse.json({ ok: false, reason: "Pointez les colis reçus." }, { status: 400 });
 
       const parcelsResult = await db.from("packages")
-        .select("id, weight, customer_code, status").eq("bon_remise_id", bonId);
+        .select("id, weight, customer_code, status, content, mcpack_data").eq("bon_remise_id", bonId);
       if (parcelsResult.error) throw parcelsResult.error;
-      const allBonParcels = (parcelsResult.data ?? []) as Array<{ id: string; weight: number; customer_code: string; status: string }>;
+      const allBonParcels = (parcelsResult.data ?? []) as Array<{ id: string; weight: number; customer_code: string; status: string; content: string | null; mcpack_data: Record<string, string> | null }>;
       const parcels = allBonParcels.filter((p) => selectedIds.includes(code(p.id)));
       if (parcels.length !== selectedIds.length) {
         return NextResponse.json({ ok: false, reason: "Un colis sélectionné n'appartient pas à ce bordereau. Actualisez l'écran." }, { status: 409 });
@@ -678,7 +694,8 @@ export async function POST(req: Request) {
         const updates = await Promise.all(targets.map(async (parcel) => {
           const accountType: AccountType = accountByCode.get(code(parcel.customer_code)) ?? "Personnel";
           const price = computePrice(Number(parcel.weight) || 0, accountType, villeForClient({ account_type: accountType, vip_price_per_lb: vipByCode.get(code(parcel.customer_code)), ville }));
-          const priceUsd = price?.price ?? 0;
+          // Colis spécial : prix fixé par l'administrateur, jamais au poids.
+          const priceUsd = tarifPriceFor(parcel, price?.price ?? 0);
           // total_usd/total_htg sont des colonnes calculées dans PostgreSQL.
           // Les écrire provoquait une erreur silencieuse et marquait le Bon
           // « reçu » alors que les colis n'étaient pas disponibles.
@@ -754,6 +771,184 @@ export async function POST(req: Request) {
         ok: true, currency: lines[0].currency, payments: committed.payments,
         payment_status: last?.payment_status ?? "",
         overpayment_amount: committed.payments.reduce((total, payment) => total + payment.overpayment_amount, 0)
+      });
+    }
+
+    /*
+     * REMISE AU COMPTOIR SANS ATTENDRE LA FACTURE (« Livrer » / « Facturer »).
+     * Le client voit déjà le vrai prix de chaque colis dans son compte :
+     * l'agent peut donc remettre les colis tout de suite. Les colis encore
+     * sans facture sont facturés ici (même moteur et même PDF que
+     * l'administration), l'argent reçu est enregistré, et ce qui reste dû
+     * devient le solde du client. Un colis spécial sans prix reste bloqué.
+     */
+    if (body?.action === "counter_deliver") {
+      const mode = code(body?.mode) === "facturer" ? "facturer" : "livrer";
+      const rawIds: unknown[] = Array.isArray(body?.package_ids) ? body.package_ids as unknown[] : [];
+      const packageIds = Array.from(new Set(rawIds.map((id) => code(id)).filter((id) => uuid.test(id))));
+      if (!packageIds.length || packageIds.length !== rawIds.length || packageIds.length > 100) {
+        return NextResponse.json({ ok: false, reason: "Sélection de colis invalide." }, { status: 400 });
+      }
+      const hasLines = Array.isArray(body?.lines) && body.lines.length > 0;
+      const parsedLines = hasLines ? readPaymentLines(body) : { ok: true as const, lines: [] };
+      if (!parsedLines.ok) return NextResponse.json({ ok: false, reason: parsedLines.reason }, { status: 400 });
+      const lines = parsedLines.lines;
+
+      const parcelsResult = await db.from("packages").select("*").in("id", packageIds);
+      if (parcelsResult.error) throw parcelsResult.error;
+      const selected = (parcelsResult.data ?? []) as Array<Parcel & { weight: number | null }>;
+      if (selected.length !== packageIds.length) {
+        return NextResponse.json({ ok: false, reason: "Un ou plusieurs colis ne sont plus disponibles. Actualisez la liste." }, { status: 409 });
+      }
+      const customerCode = code(selected[0]?.customer_code);
+      if (!customerCode || selected.some((parcel) => code(parcel.customer_code) !== customerCode)) {
+        return NextResponse.json({ ok: false, reason: "Une remise doit concerner un seul client." }, { status: 400 });
+      }
+      const isCentralAccount = customerCode.toUpperCase() === centralCode;
+      const belongsToZone = isCentralAccount
+        ? await centralPackagesBelongToZone(db, centralCode, packageIds, zoneName)
+        : await customerBelongsToZone(db, customerCode, agent.pickup_ville_id!);
+      if (!belongsToZone) {
+        return NextResponse.json({ ok: false, reason: "Ces colis n'appartiennent pas à votre zone de retrait." }, { status: 403 });
+      }
+      if (selected.some((parcel) => parcel.archived || !["Disponible", "Facturé"].includes(code(parcel.status)))) {
+        return NextResponse.json({ ok: false, reason: "Tous les colis sélectionnés doivent être au comptoir." }, { status: 409 });
+      }
+      const toInvoice = selected.filter((parcel) => !code(parcel.invoice_id));
+      const pendingSpecial = toInvoice.filter((parcel) => specialPackageInfo(parcel).isSpecial && specialPriceOf(parcel) === null);
+      if (pendingSpecial.length) {
+        const refs = pendingSpecial.map((parcel) => code(parcel.tracking_manual || parcel.tracking_number)).slice(0, 3).join(", ");
+        return NextResponse.json({ ok: false, reason: `Colis spécial sans prix (${refs}). Attendez que l'administration fixe son prix.` }, { status: 409 });
+      }
+      if (toInvoice.length && isCentralAccount) {
+        return NextResponse.json({ ok: false, reason: "Les colis du compte central sont facturés par l'administration." }, { status: 409 });
+      }
+
+      // Factures déjà émises de ces colis : elles doivent exister et appartenir à la zone.
+      const existingIds = Array.from(new Set(selected.map((parcel) => code(parcel.invoice_id)).filter(Boolean)));
+      let existingInvoices: PaymentInvoice[] = [];
+      if (existingIds.length) {
+        const result = await db.from("invoices").select(PAYMENT_INVOICE_COLUMNS).in("id", existingIds);
+        if (result.error) throw result.error;
+        existingInvoices = (result.data ?? []) as PaymentInvoice[];
+        if (existingInvoices.length !== existingIds.length || existingInvoices.some((invoice) => !invoice.has_pdf)) {
+          return NextResponse.json({ ok: false, reason: "Une facture de ces colis n'est pas encore émise. Contactez l'administration." }, { status: 409 });
+        }
+        for (const invoice of existingInvoices) {
+          if (!(await invoiceBelongsToAgentZone(db, invoice.id, invoice.customer_code, agent.pickup_ville_id!, zoneName, centralCode))) {
+            return NextResponse.json({ ok: false, reason: `La facture ${invoice.invoice_number} n'appartient pas à votre zone.` }, { status: 403 });
+          }
+        }
+      }
+
+      // Facture automatique des colis encore sans facture (vrais prix, aucun frais ajouté).
+      let created: { id: string; invoice_number: string } | null = null;
+      const rollbackInvoice = async () => {
+        if (!created) return;
+        for (const parcel of toInvoice) {
+          await db.from("packages").update({
+            status: "Disponible", invoice_id: null,
+            price_usd: parcel.price_usd ?? 0, tax_usd: parcel.tax_usd ?? 0, price_htg: parcel.price_htg ?? 0, tax_htg: parcel.tax_htg ?? 0
+          }).eq("id", parcel.id).eq("invoice_id", created.id);
+        }
+        await db.from("invoice_items").delete().eq("invoice_id", created.id);
+        await db.from("invoices").delete().eq("id", created.id);
+      };
+      if (toInvoice.length) {
+        const [clientResult, rateResult, settingsResult] = await Promise.all([
+          db.from("clients").select("*, ville:villes(id,name,price_personal,price_business,tax_personal,tax_business,fixed_fee,active)").eq("customer_code", customerCode).maybeSingle(),
+          db.from("exchange_rate").select("usd_rate").eq("id", 1).maybeSingle(),
+          db.from("app_settings").select("key, value").in("key", ["small_parcel_min", "small_parcel_max", "small_parcel_price"]),
+        ]);
+        if (clientResult.error) throw clientResult.error;
+        const clientRow = clientResult.data as (Client & { whatsapp_encrypted?: string | null }) | null;
+        if (!clientRow) return NextResponse.json({ ok: false, reason: "Fiche client introuvable." }, { status: 404 });
+        let whatsapp = code(clientRow.whatsapp);
+        if (!whatsapp && clientRow.whatsapp_encrypted) { try { whatsapp = code(decryptPII(code(clientRow.whatsapp_encrypted))); } catch { whatsapp = ""; } }
+        const client = { ...clientRow, whatsapp } as Client;
+        const rate = Number(rateResult.data?.usd_rate) || 0;
+        if (rate <= 0) return NextResponse.json({ ok: false, reason: "Taux du dollar introuvable. Contactez l'administration." }, { status: 409 });
+        const settings = Object.fromEntries(((settingsResult.data ?? []) as Array<{ key: string; value: string }>).map((row) => [row.key, Number(row.value)]));
+        const smallCfg: SmallParcelConfig = {
+          min: Number.isFinite(settings.small_parcel_min) && settings.small_parcel_min >= 0 ? settings.small_parcel_min : DEFAULT_SMALL_PARCEL.min,
+          max: settings.small_parcel_max > 0 ? settings.small_parcel_max : DEFAULT_SMALL_PARCEL.max,
+          price: settings.small_parcel_price > 0 ? settings.small_parcel_price : DEFAULT_SMALL_PARCEL.price,
+        };
+        const fixedPrices: FixedPriceMap = {};
+        const packageTaxes: Record<string, number> = {};
+        for (const parcel of toInvoice) {
+          const info = specialPackageInfo(parcel);
+          if (info.isSpecial) fixedPrices[parcel.id] = { label: `Colis spécial${info.reason ? ` · ${info.reason}` : ""}`, price: specialPriceOf(parcel) ?? 0 };
+          const tax = money(parcel.tax_usd);
+          if (tax > 0) packageTaxes[parcel.id] = tax;
+        }
+        const comp = computeInvoice({
+          client, pkgs: toInvoice as unknown as Pkg[], rate, smallCfg, mode: "addition",
+          fixedPrices, packageTaxes, taxeFixe: 0, fraisDga: 0, discount: 0,
+        });
+        if (!comp.ok) return NextResponse.json({ ok: false, reason: "Facture impossible : " + comp.errors.join(" ") }, { status: 409 });
+        try {
+          const record = await insertInvoiceRecord(db, client, comp, rate, "addition");
+          created = { id: record.inv.id, invoice_number: record.invoice_number };
+          await issueInvoicePdfServer(db, assetOrigin(req), record.inv as Invoice, record.items as unknown as InvoiceItem[]);
+        } catch (error) {
+          await rollbackInvoice();
+          const reason = error instanceof Error ? error.message : "Facture impossible.";
+          return NextResponse.json({ ok: false, reason }, { status: 409 });
+        }
+        await writeAudit(db, req, agent, "Facture point de retrait", `${created.invoice_number} · ${comp.lines.length} colis · ${comp.totalUsd.toFixed(2)} USD · ${zoneName}`, created.invoice_number, customerCode);
+      }
+
+      // Argent reçu au comptoir : réparti sur les factures de ces colis (la plus ancienne d'abord).
+      let payments: Awaited<ReturnType<typeof commitPaymentAllocations>> | null = null;
+      if (lines.length) {
+        const ids = [...existingIds, ...(created ? [created.id] : [])];
+        const result = await db.from("invoices").select(PAYMENT_INVOICE_COLUMNS).in("id", ids).order("created_at", { ascending: true });
+        if (result.error) { await rollbackInvoice(); throw result.error; }
+        const plan = planPaymentLines((result.data ?? []) as PaymentInvoice[], lines);
+        if (!plan.ok) { await rollbackInvoice(); return NextResponse.json({ ok: false, reason: plan.reason }, { status: 409 }); }
+        payments = await commitPaymentAllocations(db, plan.allocations, {
+          recorder: { staffId: agent.id, staffName: agentName(agent), role: "agent_retrait" }
+        });
+        if (!payments.ok) { await rollbackInvoice(); return NextResponse.json({ ok: false, reason: payments.reason }, { status: payments.conflict ? 409 : 500 }); }
+        const numbers = Array.from(new Set(payments.payments.map((payment) => payment.invoice_number))).join(", ");
+        await writeAudit(db, req, agent, "Paiement client reçu", `${numbers} · ${describePaymentLines(lines)} · ${zoneName}`, numbers, customerCode);
+      }
+
+      // Remise des colis : le reste éventuel devient le solde (rouge) du client.
+      const deliveredAt = new Date().toISOString();
+      const update = await markDelivered((patch) => db.from("packages").update(patch)
+        .in("id", packageIds).in("status", ["Disponible", "Facturé"]).select("id"), deliveredAt, `${agentName(agent)} · Point de retrait`);
+      if (update.error) throw update.error;
+      const completedRetraits = await completePreparedRetraits(db, customerCode);
+      const references = selected.map((parcel) => code(parcel.tracking_manual || parcel.tracking_number)).filter(Boolean).slice(0, 5).join(", ");
+      await writeAudit(db, req, agent, mode === "facturer" ? "Remise avec facture" : "Remise au comptoir",
+        `${(update.data ?? []).length} colis remis au point de retrait ${zoneName}${created ? ` · facture ${created.invoice_number}` : ""}${completedRetraits ? ` · ${completedRetraits} demande(s) clôturée(s)` : ""}`, references, customerCode);
+
+      // Solde du client après l'opération (toutes ses factures émises).
+      let balanceUsd = 0, balanceHtg = 0;
+      if (!isCentralAccount) {
+        const balances = await db.from("invoices")
+          .select("grand_total, total_usd, total_htg, exchange_rate_used, order_deposit, balance_due, payment_paid_usd, payment_paid_htg")
+          .eq("customer_code", customerCode).eq("has_pdf", true);
+        for (const row of (balances.data ?? []) as ZoneInvoice[]) {
+          if (!hasSignificantInvoiceBalance(row)) continue;
+          const left = invoiceRemainingAmounts(row);
+          balanceUsd += left.remainingUsd; balanceHtg += left.remainingHtg;
+        }
+      }
+      const pushConfig = getSupabaseAdminConfig();
+      if (pushConfig) {
+        const copy = { title: "Colis remis", text: packageIds.length > 1 ? `${packageIds.length} colis vous ont été remis.` : "Votre colis vous a été remis." };
+        await Promise.allSettled([
+          sendPushToCustomer(pushConfig, customerCode, copy),
+          sendFcmToCustomer(pushConfig, customerCode, copy)
+        ]);
+      }
+      return NextResponse.json({
+        ok: true, mode, delivered: (update.data ?? []).length, delivered_at: deliveredAt,
+        invoice: created, payments: payments && payments.ok ? payments.payments : [],
+        balance_usd: money(balanceUsd), balance_htg: money(balanceHtg)
       });
     }
 

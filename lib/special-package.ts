@@ -157,3 +157,35 @@ export function specialPackageInfo(pkg: PackageLike): SpecialPackageInfo {
 
   return detectSpecialPackage(content, data);
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PRIX D'UN COLIS SPÉCIAL — fixé par l'administrateur (fiche client), gardé
+// dans mcpack_data (texte) et recopié dans packages.price_usd. Un colis spécial
+// n'est JAMAIS tarifé au poids : sans prix fixé, son prix reste 0 (« en attente »).
+// ═══════════════════════════════════════════════════════════════════════════
+export const SPECIAL_PACKAGE_PRICE = "__standa_special_price";
+
+/** Prix fixé par l'administrateur, ou null s'il n'a pas encore été saisi. */
+export function specialPriceOf(pkg: PackageLike): number | null {
+  const raw = String(pkg.mcpack_data?.[SPECIAL_PACKAGE_PRICE] ?? "").trim();
+  if (!raw) return null;
+  const n = Number(raw.replace(",", "."));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+}
+
+/** Métadonnées avec le prix du colis spécial (null = retirer le prix). */
+export function withSpecialPrice(fields: Record<string, string> | null | undefined, price: number | null): Record<string, string> {
+  const next = { ...(fields ?? {}) };
+  if (price === null) delete next[SPECIAL_PACKAGE_PRICE];
+  else next[SPECIAL_PACKAGE_PRICE] = (Math.round(price * 100) / 100).toFixed(2);
+  return next;
+}
+
+/**
+ * Prix transport à enregistrer quand on tarife un colis. Colis normal : le prix
+ * au poids calculé. Colis spécial : le prix fixé par l'administrateur, sinon 0.
+ */
+export function tarifPriceFor(pkg: PackageLike, weightPrice: number): number {
+  if (!specialPackageInfo(pkg).isSpecial) return weightPrice;
+  return specialPriceOf(pkg) ?? 0;
+}

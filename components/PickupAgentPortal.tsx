@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Bell, BellRing, Check, CheckCircle2, ChevronRight, Copy, FileDown, FileText, Home, LogOut, Package, RefreshCw, Search, Settings, Users, Wallet, X } from "@/components/icons";
+import { ArrowLeft, Bell, BellRing, Check, CheckCircle2, ChevronRight, Copy, FileDown, FileText, Home, LogOut, Package, RefreshCw, Search, Settings, ShieldCheck, Users, Wallet, X } from "@/components/icons";
 import { supabase } from "@/lib/supabase";
 import { autoEnablePush, getPushPermissionState, isPushSupported, pushFailureMessage, reportPushFailure, subscribeStaffToPush } from "@/lib/push";
 import { openSecureDocument } from "@/lib/secure-document";
@@ -10,7 +10,8 @@ import { sortPackagesAvailableFirst } from "@/lib/utils";
 import Loader, { Spinner } from "@/components/Loader";
 import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
 import ClientPaymentForm, { type ClientPaymentSubmit } from "@/components/ClientPaymentForm";
-import { invoiceStatusLines } from "@/lib/payment-allocation";
+import { invoiceStatusLines, PAYMENT_METHODS } from "@/lib/payment-allocation";
+import { parsePaymentAmount } from "@/lib/invoice-payable";
 import { notify } from "@/lib/notify";
 import type { PaymentInvoice } from "@/lib/payment-allocation";
 import { cn } from "@/lib/cn";
@@ -31,7 +32,7 @@ type ZonePackage = {
   quantity: number; content: string; created_date: string; received_at: string; delivered_at: string; status: string;
   invoice_id: string; invoice_number: string; invoice_payment_status: string; invoice_payment_details: string;
   is_central_account: boolean;
-  is_special: boolean; special_reason: string;
+  is_special: boolean; special_reason: string; special_price_pending?: boolean;
   weight?: number; created_at?: string; status_dates?: Record<string, string> | null;
   price_usd?: number; tax_usd?: number; price_htg?: number; tax_htg?: number;
   conduce_number?: string; conduce_date?: string; bon_number?: string; bon_received_at?: string; bon_received_by?: string;
@@ -61,6 +62,8 @@ type ClientFilter = "comptoir" | "solde" | "transit" | "tous";
 type ParcelFilter = "comptoir" | "transit" | "livres";
 type PaymentTarget = { customerCode: string; invoiceIds?: string[] };
 type PushPermission = NotificationPermission | "unsupported" | "checking";
+type DeliverMode = "livrer" | "facturer";
+type DeliverLine = { amount: number; currency: "USD" | "HTG"; method: string; reference: string };
 type ClientFile = { code: string; name: string; card?: ClientCard; packages: ZonePackage[]; invoices: ZoneInvoice[]; central: boolean };
 
 /** Colis d'un bordereau déjà à l'agence (plus à pointer). */
@@ -87,11 +90,16 @@ const shortStamp = (value: string) => {
 const packageReference = (item: ZonePackage) => item.tracking_number || item.tracking_manual || "Colis sans numéro";
 const isReadyForPickup = (item: ZonePackage) => READY_STATUSES.has(item.status) && Boolean(item.invoice_id);
 const atCounter = (item: ZonePackage) => READY_STATUSES.has(item.status);
-/** Un colis sort seulement quand sa facture est payée et que le client n'a aucun solde ouvert. */
-const canReleaseParcel = (item: ZonePackage) => isReadyForPickup(item) && item.invoice_payment_status === "Payé" && item.customer_balance_usd <= 0.01;
-const releaseBlockReason = (item: ZonePackage) => !item.invoice_id ? "En attente de facture"
-  : item.customer_balance_usd > 0.01 ? "Solde à régler avant retrait"
-    : item.invoice_payment_status !== "Payé" ? "Facture impayée" : "";
+/**
+ * Le client voit le vrai prix de chaque colis : l'agent remet sans attendre la
+ * facture (elle est créée à la remise). Bloqués : colis spécial dont le prix
+ * n'est pas encore fixé, et compte central (facturé par l'administration).
+ */
+const canReleaseParcel = (item: ZonePackage) => atCounter(item) && !item.special_price_pending
+  && (!item.is_central_account || (isReadyForPickup(item) && item.invoice_payment_status === "Payé"));
+const releaseBlockReason = (item: ZonePackage) => item.special_price_pending ? "Colis spécial : prix en attente de l'administration"
+  : item.is_central_account && !item.invoice_id ? "En attente de facture"
+    : item.is_central_account && item.invoice_payment_status !== "Payé" ? "Facture impayée" : "";
 const dateTimestamp = (value: string) => { const parsed = value ? Date.parse(value) : 0; return Number.isFinite(parsed) ? parsed : 0; };
 /** dd/mm/yyyy (« Creado » MCPACK) → ISO. */
 const mcpackDate = (value: string) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(value || "").trim()); return m ? `${m[3]}-${m[2]}-${m[1]}T12:00:00` : ""; };
@@ -122,11 +130,13 @@ export default function PickupAgentPortal() {
   const [parcelFilter, setParcelFilter] = useState<ParcelFilter>("comptoir");
   const [selectedPackageIds, setSelectedPackageIds] = useState<string[]>([]);
   const [releasing, setReleasing] = useState(false);
-  const [releasedInfo, setReleasedInfo] = useState<{ customerCode: string; count: number } | null>(null);
+  const [releasedInfo, setReleasedInfo] = useState<{ customerCode: string; count: number; balanceUsd?: number; balanceHtg?: number } | null>(null);
   const [selectedBonId, setSelectedBonId] = useState<string | null>(null);
   const [bonBusy, setBonBusy] = useState(false);
   const [paymentBusy, setPaymentBusy] = useState(false);
   const [remiseOffer, setRemiseOffer] = useState<{ customerCode: string; packageIds: string[]; paymentText: string } | null>(null);
+  /** Colis en cours de remise : ouvre la fenêtre de confirmation (Livrer / Facturer). */
+  const [deliverIds, setDeliverIds] = useState<string[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
   const [showPushBanner, setShowPushBanner] = useState(false);
@@ -322,23 +332,29 @@ export default function PickupAgentPortal() {
   const selectAllFor = (ids: string[]) => setSelectedPackageIds((current) => ids.length > 0 && ids.every((id) => current.includes(id)) ? [] : ids);
   const selectedCustomerCode = packages.find((item) => item.id === selectedPackageIds[0])?.customer_code ?? "";
 
-  const releasePackages = async (packageIds: string[]) => {
+  /** Remise au comptoir : facture automatique des colis non facturés, argent reçu, reste en solde. */
+  const counterDeliver = async (packageIds: string[], mode: DeliverMode, lines: DeliverLine[]) => {
     if (releasing || !packageIds.length) return;
     const customerCode = packages.find((item) => item.id === packageIds[0])?.customer_code ?? "";
     setReleasing(true);
     try {
-      const result = await call({ action: "release_many", package_ids: packageIds });
+      const result = await call({
+        action: "counter_deliver", mode, package_ids: packageIds,
+        lines: lines.map((line) => ({ amount: line.amount, currency: line.currency, payment_method: line.method, payment_reference: line.reference }))
+      });
       if (!result) return;
-      const confirmed: string[] = Array.isArray(result.package_ids) ? result.package_ids : packageIds;
-      setReleasedInfo({ customerCode, count: confirmed.length });
-      // Chaque retrait produit sa preuve de livraison : elle s'ouvre juste après la grande coche verte.
+      setDeliverIds(null);
+      const balance = Number(result.balance_usd) || 0;
+      setReleasedInfo({ customerCode, count: Number(result.delivered) || packageIds.length, balanceUsd: balance, balanceHtg: Number(result.balance_htg) || 0 });
+      const invoiceId: string = result.invoice?.id ?? "";
+      if (mode === "facturer" && invoiceId) void openDocument("invoice", invoiceId);
       window.setTimeout(() => {
         setReleasedInfo(null); setSelectedPackageIds([]);
-        if (confirmed[0]) setTicketPackageId(confirmed[0]);
+        if (mode === "livrer" && packageIds[0]) setTicketPackageId(packageIds[0]);
         void load(true);
-      }, 1_400);
+      }, balance > 0.01 ? 2_600 : 1_600);
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : "Retrait impossible.", { title: "Retrait refusé" });
+      notify.error(error instanceof Error ? error.message : "Remise impossible.", { title: "Remise refusée" });
     } finally {
       setReleasing(false);
     }
@@ -443,7 +459,7 @@ export default function PickupAgentPortal() {
 
             {subPage === "payment" && paymentTarget && <ClientPaymentForm plain key={paymentTarget.customerCode + (paymentTarget.invoiceIds ?? []).join()} title="Encaissement" customerCode={paymentTarget.customerCode} customerName={files.get(paymentTarget.customerCode)?.name} invoices={paymentInvoicesFor(paymentTarget.customerCode)} initialSelected={paymentTarget.invoiceIds} busy={paymentBusy} onSubmit={(payload) => void recordPayment(payload)} onClose={goBack} />}
             {subPage === "invoice" && selectedInvoice && <InvoicePage invoice={selectedInvoice} packages={packages.filter((item) => item.invoice_id === selectedInvoice.id)} onOpenParcel={openParcel} onOpenClient={() => openClient(selectedInvoice.customer_code)} onPdf={() => void openDocument("invoice", selectedInvoice.id)} onPay={selectedInvoice.payment_status !== "Payé" && selectedInvoice.has_pdf ? () => startPayment(selectedInvoice.customer_code, [selectedInvoice.id]) : undefined} />}
-            {subPage === "parcel" && openParcelRow && <ParcelPage item={openParcelRow} zoneName={data.zone.name} onOpenClient={() => openClient(openParcelRow.customer_code)} onOpenInvoice={openInvoice} onPay={() => startPayment(openParcelRow.customer_code, openParcelRow.invoice_id ? [openParcelRow.invoice_id] : undefined)} onRelease={() => void releasePackages([openParcelRow.id])} releasing={releasing} onTicket={() => setTicketPackageId(openParcelRow.id)} onCopy={copyText} />}
+            {subPage === "parcel" && openParcelRow && <ParcelPage item={openParcelRow} zoneName={data.zone.name} onOpenClient={() => openClient(openParcelRow.customer_code)} onOpenInvoice={openInvoice} onPay={() => startPayment(openParcelRow.customer_code, openParcelRow.invoice_id ? [openParcelRow.invoice_id] : undefined)} onRelease={() => setDeliverIds([openParcelRow.id])} releasing={releasing} onTicket={() => setTicketPackageId(openParcelRow.id)} onCopy={copyText} />}
             {subPage === "client" && openFile && <ClientPage file={openFile} zoneName={data.zone.name} balance={balanceOf(openFile.code)} ready={readyOf(openFile.code)} activeTab={clientTab} onTab={setClientTab}
               selectedPackageIds={selectedPackageIds} locked={releasing || Boolean(releasedInfo)} onToggle={togglePackageSelection} onSelectAll={selectAllFor}
               onOpenParcel={openParcel} onOpenInvoice={openInvoice} onPay={(ids) => startPayment(openFile.code, ids)} onTicket={setTicketPackageId}
@@ -464,10 +480,17 @@ export default function PickupAgentPortal() {
       </main>
 
       {data && <BottomNavigation tab={navTab} counts={{ colis: counter.length, bordereaux: pendingBons.length }} onGo={goTab} />}
-      {data && selectedPackageIds.length > 0 && !releasedInfo && (subPage === "client" || subPage === null) && <ReleaseBar customerCode={selectedCustomerCode} count={selectedPackageIds.length} busy={releasing} onConfirm={() => void releasePackages(selectedPackageIds)} onClear={() => setSelectedPackageIds([])} />}
+      {data && selectedPackageIds.length > 0 && !releasedInfo && (subPage === "client" || subPage === null) && <ReleaseBar customerCode={selectedCustomerCode} count={selectedPackageIds.length} busy={releasing} onConfirm={() => setDeliverIds(selectedPackageIds)} onClear={() => setSelectedPackageIds([])} />}
     </div>
-    {releasedInfo && <BigConfirmation title="Retrait validé" text={`${releasedInfo.count} colis${releasedInfo.customerCode ? " · " + releasedInfo.customerCode : ""}`} />}
-    {remiseOffer && <RemiseOffer offer={remiseOffer} busy={releasing} onRelease={() => { const ids = remiseOffer.packageIds; setRemiseOffer(null); void releasePackages(ids); }} onLater={() => setRemiseOffer(null)} />}
+    {releasedInfo && <BigConfirmation title="Colis remis" text={`${releasedInfo.count} colis${releasedInfo.customerCode ? " · " + releasedInfo.customerCode : ""}`}
+      alert={(releasedInfo.balanceUsd ?? 0) > 0.01 ? `Solde du client : ${fmtUsd(releasedInfo.balanceUsd ?? 0)} · ${fmtHtg(releasedInfo.balanceHtg ?? 0)}` : undefined} />}
+    {data && deliverIds && (() => {
+      const items = deliverIds.map((id) => packages.find((item) => item.id === id)).filter(Boolean) as ZonePackage[];
+      const file = items[0] ? files.get(items[0].customer_code) : undefined;
+      return items.length ? <DeliverSheet items={items} file={file} invoices={invoices} balance={balanceOf(items[0].customer_code)} busy={releasing}
+        onCancel={() => setDeliverIds(null)} onConfirm={(mode, lines) => void counterDeliver(items.map((item) => item.id), mode, lines)} /> : null;
+    })()}
+    {remiseOffer && <RemiseOffer offer={remiseOffer} busy={releasing} onRelease={() => { const ids = remiseOffer.packageIds; setRemiseOffer(null); setDeliverIds(ids); }} onLater={() => setRemiseOffer(null)} />}
     {data && selectedBonId && (() => { const bon = bons.find((b) => b.id === selectedBonId); return bon ? <PointageSheet key={bon.id} bon={bon} busy={bonBusy} onClose={() => setSelectedBonId(null)} onConfirm={(ids) => void confirmBon(bon.id, ids)} /> : null; })()}
     {/* Preuve de livraison : hors de l'échelle réduite, pour que l'impression garde la vraie largeur du papier. */}
     {data && ticketPackageId && <RemiseTicketOverlay packageId={ticketPackageId} onClose={goBack} />}
@@ -883,7 +906,7 @@ function ParcelPage({ item, zoneName, onOpenClient, onOpenInvoice, onPay, onRele
     <div className="grid grid-cols-2 gap-2 pt-1">
       {item.invoice_id && <button type="button" onClick={() => onOpenInvoice(item.invoice_id)} className="h-12 rounded-lg border-[1.5px] border-slate-900 bg-white text-[14px] font-bold">Voir la facture</button>}
       {item.status === DONE ? <button type="button" onClick={onTicket} className="h-12 rounded-lg text-[14px] font-extrabold text-white" style={{ background: NAVY }}>Preuve de livraison</button>
-        : releasable ? <button type="button" onClick={onRelease} disabled={releasing} className="flex h-12 items-center justify-center gap-2 rounded-lg bg-emerald-600 text-[14px] font-extrabold text-white disabled:opacity-60">{releasing && <Spinner size={16} />}Valider le retrait</button>
+        : releasable ? <button type="button" onClick={onRelease} disabled={releasing} className="flex h-12 items-center justify-center gap-2 rounded-lg bg-emerald-600 text-[14px] font-extrabold text-white disabled:opacity-60">{releasing && <Spinner size={16} />}Remettre le colis</button>
           : unpaid ? <button type="button" onClick={onPay} className="h-12 rounded-lg bg-[#e85e19] text-[14px] font-extrabold text-white">Encaisser</button> : null}
     </div>
   </div>;
@@ -1137,13 +1160,13 @@ function ReleaseBar({ customerCode, count, busy, onConfirm, onClear }: { custome
     <div className="flex items-center gap-2 rounded-lg border-[1.5px] border-slate-900 bg-white p-2 shadow-[0_10px_30px_rgba(15,23,42,0.18)]">
       <button type="button" onClick={onClear} disabled={busy} aria-label="Annuler la sélection" className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-slate-100 disabled:opacity-50"><X size={18} /></button>
       <div className="min-w-0 flex-1"><p className="agent-mono truncate text-[13px] font-semibold">{customerCode || "Client"}</p><p className="text-[12px] font-bold text-emerald-700">{count} colis sélectionné{count > 1 ? "s" : ""}</p></div>
-      <button type="button" onClick={onConfirm} disabled={busy} className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-[14px] font-extrabold text-white hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-70">{busy ? <RefreshCw size={18} className="animate-spin" /> : <CheckCircle2 size={18} />}Valider le retrait</button>
+      <button type="button" onClick={onConfirm} disabled={busy} className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-[14px] font-extrabold text-white hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-70">{busy ? <RefreshCw size={18} className="animate-spin" /> : <CheckCircle2 size={18} />}Remettre</button>
     </div>
   </div>;
 }
 
 /** Grande coche verte plein écran (grandes opérations). */
-function BigConfirmation({ title, text }: { title: string; text: string }) {
+function BigConfirmation({ title, text, alert }: { title: string; text: string; alert?: string }) {
   return <div role="status" aria-live="polite" className="agent-font fixed inset-0 z-[160] grid place-items-center bg-white px-6">
     <div className="text-center">
       <div className="sd-pop mx-auto grid h-28 w-28 place-items-center rounded-full bg-emerald-600 shadow-[0_18px_50px_rgba(16,185,129,0.4)]">
@@ -1151,6 +1174,7 @@ function BigConfirmation({ title, text }: { title: string; text: string }) {
       </div>
       <p className="mt-6 text-[26px] font-extrabold tracking-tight">{title}</p>
       <p className="agent-mono mt-1 text-[15px] text-slate-600">{text}</p>
+      {alert && <p className="mx-auto mt-5 max-w-sm rounded-lg border-[1.5px] border-red-300 bg-red-50 px-4 py-3 text-[15px] font-extrabold text-red-800">{alert}</p>}
     </div>
   </div>;
 }
@@ -1167,8 +1191,123 @@ function RemiseOffer({ offer, busy, onRelease, onLater }: { offer: { customerCod
       <p className="agent-mono mt-1 text-[14px] text-slate-500">{offer.customerCode}</p>
       <p className="mx-auto mt-3 whitespace-pre-line text-[15px] leading-relaxed text-slate-600">{offer.paymentText}</p>
       <p className="mx-auto mt-5 rounded-lg border border-dashed border-[#e85e19] bg-orange-50 px-4 py-3 text-[14px] font-bold text-[#9a3412]">{count} colis au comptoir</p>
-      <button type="button" autoFocus disabled={busy} onClick={onRelease} className="mx-auto mt-6 flex h-12 w-full max-w-xs items-center justify-center gap-2 rounded-lg bg-emerald-600 px-6 text-[15px] font-extrabold text-white disabled:opacity-60">{busy && <Spinner size={18} />}Valider le retrait</button>
+      <button type="button" autoFocus disabled={busy} onClick={onRelease} className="mx-auto mt-6 flex h-12 w-full max-w-xs items-center justify-center gap-2 rounded-lg bg-emerald-600 px-6 text-[15px] font-extrabold text-white disabled:opacity-60">{busy && <Spinner size={18} />}Remettre les colis</button>
       <button type="button" disabled={busy} onClick={onLater} className="mx-auto mt-3 flex h-11 w-full max-w-xs items-center justify-center rounded-lg border border-slate-300 text-[14px] font-bold text-slate-600">Plus tard</button>
+    </div>
+  </div>;
+}
+
+/* ─────────────────────── REMISE : FENÊTRE DE CONFIRMATION ───────────────────────
+ * Présentée comme un reçu de banque : montant en grand, détail ligne par ligne,
+ * puis le choix de l'agent — « Livrer » (facture créée en arrière-plan) ou
+ * « Facturer » (la facture PDF s'ouvre pour être remise au client). L'argent
+ * reçu est enregistré ; ce qui reste devient le solde du client. */
+function DeliverSheet({ items, file, invoices, balance, busy, onCancel, onConfirm }: {
+  items: ZonePackage[]; file?: ClientFile; invoices: ZoneInvoice[]; balance: Amount; busy: boolean;
+  onCancel: () => void; onConfirm: (mode: DeliverMode, lines: DeliverLine[]) => void;
+}) {
+  const [mode, setMode] = useState<DeliverMode>("livrer");
+  const [amountText, setAmountText] = useState("");
+  const [currency, setCurrency] = useState<"USD" | "HTG">("HTG");
+  const [method, setMethod] = useState<string>(PAYMENT_METHODS[0]);
+  const [reference, setReference] = useState("");
+  const sum = (list: ZonePackage[]) => list.reduce((total, item) => { const p = parcelPrice(item); return { usd: total.usd + p.usd, htg: total.htg + p.htg }; }, { usd: 0, htg: 0 });
+  const fresh = items.filter((item) => !item.invoice_id);
+  const normal = sum(fresh.filter((item) => !item.is_special));
+  const special = sum(fresh.filter((item) => item.is_special));
+  const specialCount = fresh.filter((item) => item.is_special).length;
+  const invoiceIds = Array.from(new Set(items.map((item) => item.invoice_id).filter(Boolean)));
+  const invoiced = invoiceIds.reduce((total, id) => {
+    const invoice = invoices.find((row) => row.id === id);
+    if (!invoice) return total;
+    return { usd: total.usd + Math.max(0, invoice.amount_due_usd - invoice.payment_paid_usd), htg: total.htg + Math.max(0, invoice.amount_due_htg - invoice.payment_paid_htg) };
+  }, { usd: 0, htg: 0 });
+  const due = { usd: normal.usd + special.usd + invoiced.usd, htg: normal.htg + special.htg + invoiced.htg };
+  const rate = due.usd > 0 && due.htg > 0 ? due.htg / due.usd : 0;
+  const amount = amountText.trim() ? parsePaymentAmount(amountText) : 0;
+  const amountOk = amount !== null && amount >= 0;
+  const paidUsd = !amountOk ? 0 : currency === "USD" ? amount! : rate ? amount! / rate : 0;
+  const leftUsd = Math.max(0, due.usd - paidUsd);
+  const leftHtg = Math.max(0, due.htg - (currency === "HTG" ? (amount || 0) : (amount || 0) * rate));
+  const tooMuch = amountOk && (currency === "USD" ? (amount || 0) > due.usd + 0.4 : (amount || 0) > due.htg + 50);
+  const priorBalance = Math.max(0, balance.usd - invoiced.usd);
+  const canConfirm = !busy && amountOk && !tooMuch && !(due.usd <= 0.009 && (amount || 0) > 0);
+  const now = new Date();
+  const opRef = `RT-${String(now.getFullYear()).slice(2)}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
+  const submit = () => {
+    if (!canConfirm) return;
+    onConfirm(mode, amount && amount > 0 ? [{ amount, currency, method, reference: reference.trim() }] : []);
+  };
+  const line = (label: ReactNode, value: ReactNode, tone = "") => <div className="flex items-baseline justify-between gap-3 border-b border-dotted border-slate-300 py-2 text-[13.5px] last:border-b-0">
+    <span className="text-slate-500">{label}</span><span className={cn("agent-mono text-right font-semibold", tone)}>{value}</span>
+  </div>;
+  const money2 = (a: Amount) => <>{fmtUsd(a.usd)}<span className="block text-[11.5px] font-normal text-slate-500">{fmtHtg(a.htg)}</span></>;
+
+  return <div role="dialog" aria-modal="true" aria-labelledby="deliver-title" className="agent-font fixed inset-0 z-[150] flex items-end justify-center bg-slate-900/60 backdrop-blur-[2px] sm:items-center sm:p-4">
+    <div className="sd-pop flex max-h-[96vh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-white shadow-[0_30px_80px_rgba(2,6,23,0.45)] sm:rounded-2xl">
+      <div className="relative shrink-0 px-5 pb-5 pt-4 text-white" style={{ background: `linear-gradient(135deg, ${NAVY} 0%, #123d7a 100%)` }}>
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-white/75"><ShieldCheck size={14} />Opération sécurisée</span>
+          <button type="button" onClick={onCancel} disabled={busy} aria-label="Fermer" className="grid h-9 w-9 place-items-center rounded-full text-white/80 hover:bg-white/10 disabled:opacity-40"><X size={18} /></button>
+        </div>
+        <p id="deliver-title" className="mt-2 text-[13px] font-semibold text-white/80">Confirmation de remise</p>
+        <p className="mt-0.5 text-[34px] font-extrabold leading-none tracking-tight">{fmtUsd(due.usd)}</p>
+        <p className="agent-mono mt-1 text-[13px] text-white/75">{fmtHtg(due.htg)}</p>
+        <p className="agent-mono mt-3 text-[11px] text-white/55">Réf. {opRef} · {now.toLocaleString("fr-CA", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</p>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+        {line("Bénéficiaire", <span className="font-sans">{file?.central ? "Compte central" : file?.name || "Client"}<span className="block text-[11.5px] font-normal text-slate-500">{items[0]?.customer_code}</span></span>)}
+        {line("Colis remis", `${items.length}`)}
+        {normal.usd > 0 && line(`Colis normaux · ${fresh.length - specialCount}`, money2(normal))}
+        {specialCount > 0 && line(`Colis spéciaux · ${specialCount}`, money2(special))}
+        {invoiced.usd > 0.009 && line(`Déjà facturé · ${invoiceIds.length}`, money2(invoiced))}
+        {invoiceIds.length > 0 && invoiced.usd <= 0.009 && line("Factures existantes", <span className="text-emerald-700">payées</span>)}
+        {priorBalance > 0.01 && line("Solde antérieur", fmtUsd(priorBalance), "text-red-700")}
+
+        <p className="mt-4 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">Que voulez-vous faire ?</p>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          {([["livrer", "Livrer", "Remise directe · facture enregistrée en arrière-plan"], ["facturer", "Facturer", "Remise + facture PDF à donner au client"]] as const).map(([id, title, hint]) =>
+            <button key={id} type="button" disabled={busy} onClick={() => setMode(id)} aria-pressed={mode === id}
+              className={cn("rounded-xl border-2 px-3 py-3 text-left transition", mode === id ? "border-[#0b2a5b] bg-[#0b2a5b] text-white shadow-md" : "border-slate-200 bg-white text-slate-900 hover:border-slate-400")}>
+              <span className="flex items-center gap-1.5 text-[15px] font-extrabold">{id === "livrer" ? <Package size={16} /> : <FileText size={16} />}{title}</span>
+              <span className={cn("mt-1 block text-[11.5px] leading-snug", mode === id ? "text-white/75" : "text-slate-500")}>{hint}</span>
+            </button>)}
+        </div>
+
+        {due.usd > 0.009 && <>
+          <p className="mt-4 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">Montant reçu du client</p>
+          <div className="mt-2 flex gap-2">
+            <input inputMode="decimal" value={amountText} disabled={busy} onChange={(event) => setAmountText(event.target.value)} placeholder="0" aria-label="Montant reçu"
+              className="agent-mono h-12 min-w-0 flex-1 rounded-lg border-[1.5px] border-slate-300 px-3 text-[18px] font-semibold outline-none focus:border-[#0b2a5b]" />
+            <div className="flex shrink-0 overflow-hidden rounded-lg border-[1.5px] border-slate-300">
+              {(["HTG", "USD"] as const).map((value) => <button key={value} type="button" disabled={busy} onClick={() => setCurrency(value)} className={cn("h-full px-3 text-[13px] font-extrabold", currency === value ? "bg-[#0b2a5b] text-white" : "bg-white text-slate-600")}>{value}</button>)}
+            </div>
+          </div>
+          <div className="mt-2 flex gap-2">
+            <select value={method} disabled={busy} onChange={(event) => setMethod(event.target.value)} aria-label="Moyen de paiement" className="h-11 flex-1 rounded-lg border-[1.5px] border-slate-300 bg-white px-2 text-[14px] font-semibold">{PAYMENT_METHODS.map((value) => <option key={value} value={value}>{value}</option>)}</select>
+            {method !== "Espèces" && <input value={reference} disabled={busy} onChange={(event) => setReference(event.target.value)} placeholder="Référence" aria-label="Référence du paiement" className="agent-mono h-11 min-w-0 flex-1 rounded-lg border-[1.5px] border-slate-300 px-2 text-[13px]" />}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <button type="button" disabled={busy} onClick={() => { setCurrency("HTG"); setAmountText(String(Math.round(due.htg * 100) / 100)); }} className="rounded-full border border-slate-300 px-3 py-1 text-[12px] font-bold text-slate-700 hover:bg-slate-50">Tout · {fmtHtg(due.htg)}</button>
+            <button type="button" disabled={busy} onClick={() => { setCurrency("USD"); setAmountText(due.usd.toFixed(2)); }} className="rounded-full border border-slate-300 px-3 py-1 text-[12px] font-bold text-slate-700 hover:bg-slate-50">Tout · {fmtUsd(due.usd)}</button>
+          </div>
+          {!amountOk && <p className="mt-2 text-[12.5px] font-bold text-red-700">Montant invalide.</p>}
+          {tooMuch && <p className="mt-2 text-[12.5px] font-bold text-red-700">Le montant dépasse le total dû.</p>}
+          <div className={cn("mt-3 rounded-xl px-4 py-3", leftUsd > 0.01 ? "border-[1.5px] border-red-300 bg-red-50" : "border-[1.5px] border-emerald-300 bg-emerald-50")}>
+            {leftUsd > 0.01
+              ? <><p className="text-[11px] font-bold uppercase tracking-[0.12em] text-red-700">Reste · ira au solde du client</p><p className="agent-mono mt-0.5 text-[20px] font-extrabold text-red-800">{fmtUsd(leftUsd)} <span className="text-[13px] font-semibold text-slate-600">· {fmtHtg(leftHtg)}</span></p></>
+              : <p className="flex items-center gap-2 text-[14px] font-extrabold text-emerald-800"><CheckCircle2 size={18} />Payé en totalité</p>}
+          </div>
+        </>}
+      </div>
+
+      <div className="shrink-0 border-t border-slate-200 bg-slate-50 px-5 pb-[calc(0.9rem+env(safe-area-inset-bottom))] pt-3">
+        <button type="button" autoFocus onClick={submit} disabled={!canConfirm} className="flex h-13 w-full items-center justify-center gap-2 rounded-xl py-3.5 text-[16px] font-extrabold text-white shadow-[0_10px_24px_rgba(11,42,91,0.28)] disabled:opacity-50" style={{ background: NAVY }}>
+          {busy ? <Spinner size={18} /> : <ShieldCheck size={18} />}{mode === "facturer" ? "Confirmer · remettre et facturer" : "Confirmer la remise"}
+        </button>
+        <button type="button" onClick={onCancel} disabled={busy} className="mt-2 h-11 w-full rounded-xl text-[14px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-50">Annuler</button>
+      </div>
     </div>
   </div>;
 }

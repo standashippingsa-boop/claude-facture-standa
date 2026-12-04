@@ -246,10 +246,11 @@ export function computeInvoice(input: InvoiceInput): InvoiceComputation {
 
   // ---- KALKIL (§5) — nan lòd egzak, Prix/LB pa touche (§6) ----
   const w = (p: Pkg) => (Number.isFinite(p.weight) && p.weight > 0 ? p.weight : 0);
-  const totalWeight = round2(pkgs.reduce((s, p) => s + w(p), 0));
-
   // Koli a FÒFÈ (atik a pri fiks) vs koli ki fakti PA LIV
   const isFix = (p: Pkg) => !!fixedPrices[p.id];
+  // Pwa total = koli fakti PA LIV sèlman : pwa yon koli a pri fiks (colis spécial) pa konte.
+  const totalWeight = round2(pkgs.filter((p) => !isFix(p)).reduce((s, p) => s + w(p), 0));
+
   const extraTaxOf = (p: Pkg) => p.id in packageTaxes ? round2(Math.max(0, Number(packageTaxes[p.id]) || 0)) : 0;
   const surchargeOf = (p: Pkg) => round2((!isFix(p) && p.id in surcharges ? round2(Math.max(0, Number(surcharges[p.id]) || 0)) : 0) + extraTaxOf(p));
   const totalSurcharges = round2(pkgs.reduce((s, p) => s + surchargeOf(p), 0));

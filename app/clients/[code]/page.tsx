@@ -23,7 +23,8 @@ import { bucketByMonth, peakIndex } from "@/lib/dashboard-charts";
 import { Client, INTERNAL_STATUSES, Invoice, Pkg } from "@/lib/types";
 import { dateFr, sortPackagesAvailableFirst, usd } from "@/lib/utils";
 import { returnToOr, useRememberListContext, withReturnTo } from "@/lib/list-context";
-import { specialPackageInfo } from "@/lib/special-package";
+import { specialPackageInfo, tarifPriceFor } from "@/lib/special-package";
+import SpecialPricesCard from "@/components/SpecialPricesCard";
 
 import { useNoticeToast } from "@/lib/notify";
 import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
@@ -151,7 +152,7 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
     try {
       for (const p of targets) {
         const r = computePrice(p.weight, client.account_type, villeForClient(client));
-        if (r) await updatePackagePrice(p.id, r.price, Number(p.tax_usd) || 0, rate);
+        if (r) await updatePackagePrice(p.id, tarifPriceFor(p, r.price), Number(p.tax_usd) || 0, rate);
       }
       setNotice(`Tarification aplike sou ${targets.length} colis.`);
       await load();
@@ -412,6 +413,8 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
             : <><b>Demande de retrait</b> · aucun colis de cette demande n&apos;est encore « Disponible » et non facturé.</>}
         </p>
       )}
+
+      {role === "admin" && <SpecialPricesCard pkgs={pkgs} onSaved={load} />}
 
       {/* ===== Operasyon sou koli yo ===== */}
       <div className="flex gap-2 flex-wrap items-center">
