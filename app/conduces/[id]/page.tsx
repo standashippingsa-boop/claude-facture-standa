@@ -14,6 +14,7 @@ import ConduceSummaryPanel from "@/components/ConduceSummaryPanel";
 import ConduceManualPaste from "@/components/ConduceManualPaste";
 import ConducePaymentControl from "@/components/ConducePaymentControl";
 import RefreshButton from "@/components/RefreshButton";
+import ConduceReportButton from "@/components/ConduceReportButton";
 import Loader from "@/components/Loader";
 import { getConduceById, getConduceStats } from "@/lib/db";
 import { dateFr, usd } from "@/lib/utils";
@@ -98,6 +99,7 @@ export default function ConduceDetail({ params }: { params: Promise<{ id: string
           </div>
           <div className="flex items-center gap-2">
             <RefreshButton onRefresh={load} />
+            {stats && stats.count > 0 && <ConduceReportButton conduceIds={[conduce.id]} />}
             <span className="pill pill-gray"><span className="pill-dot" />{conduce.status}</span>
             <ConducePaymentControl conduce={conduce} onChanged={setConduce} />
           </div>

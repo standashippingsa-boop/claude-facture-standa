@@ -32,6 +32,7 @@ import RefreshButton from "@/components/RefreshButton";
 import FilterConsole from "@/components/FilterConsole";
 import ConducePaymentControl from "@/components/ConducePaymentControl";
 import McpackInvoiceWorkspace from "@/components/McpackInvoiceWorkspace";
+import ConduceReportButton from "@/components/ConduceReportButton";
 import { useRole } from "@/lib/authx";
 import { createPendingConduces, deleteConduce, deriveConduceStatus, getBonRemiseConduceIds, getBonsRemiseForConduces, getConduces, getConduceStats, getMcpackInvoices, makeBonRemiseAvailable, setConduceStatus } from "@/lib/db";
 import { PROFIT_PER_LB, estimateProfit } from "@/lib/pricing";
@@ -629,7 +630,8 @@ function JourOuvert({ cl, sel, onSel, onOpenConduce, onDelete, onDeleteDay, onPa
               <span className="text-xs font-bold text-navy tabular-nums shrink-0">{pct}%</span>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+            <ConduceReportButton conduceIds={cl.rows.map((r) => r.id)} folder={{ label: cl.label, key: cl.key }} label="Rapport du dossier" />
             <button onClick={onMakeAvailable} disabled={!cl.count} title="Rendre disponibles les colis d'un Bon de remise de cette journée"
               className="btn btn-brand !px-2.5 !py-1.5 text-xs disabled:opacity-40">
               <MapPin size={14} /> Disponible
@@ -685,6 +687,7 @@ function JourOuvert({ cl, sel, onSel, onOpenConduce, onDelete, onDeleteDay, onPa
                   </div>
                 )}
               </div>
+              {!vide && <ConduceReportButton conduceIds={[r.id]} label="PDF" className="shrink-0" />}
               <button onClick={() => onDelete(r)} title={`Supprimer ${r.conduce_number}`}
                 className="shrink-0 text-slate-300 hover:text-red-600 p-1.5">
                 <Trash2 size={15} />
