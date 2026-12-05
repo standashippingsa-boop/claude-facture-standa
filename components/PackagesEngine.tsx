@@ -44,6 +44,7 @@ import { useRememberListContext, withReturnTo } from "@/lib/list-context";
 
 import { useNoticeToast } from "@/lib/notify";
 import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
+import AdminDeliverSheet from "@/components/AdminDeliverSheet";
 const PER_PAGE = 25;
 
 /** Sous MILTIP yon koli — yon koli ka gen plizyè (Extension + Caribe + Facture). */
@@ -100,6 +101,8 @@ export default function PackagesEngine({ conduceId, hideHeader = false, packageL
   /** Remises confirmées ici : un ticket imprimable par client. */
   const [remiseTickets, setRemiseTickets] = useState<{ code: string; packageId: string; count: number }[]>([]);
   const [ticketPackageId, setTicketPackageId] = useState<string | null>(null);
+  /** Remise d'un seul client par l'administrateur : fenêtre Livrer / Facturer. */
+  const [deliverPkgs, setDeliverPkgs] = useState<Pkg[] | null>(null);
   const [showWaQueue, setShowWaQueue] = useState(false);
   const [specialEditor, setSpecialEditor] = useState<Pkg | null>(null);
   const { role, staff } = useRole();
@@ -410,6 +413,12 @@ export default function PackagesEngine({ conduceId, hideHeader = false, packageL
     // Un colis « Facturé » ne peut que redevenir « Disponible » (correction) ou être remis (« Livré »).
     const targets = selectedAll.filter((p) => p.status !== "Facturé" || bulkStatus === "Livré");
     if (!targets.length) { setNotice("Koli Facturé yo ka sèlman pase « Disponible » oswa « Livré »."); return; }
+    // Un seul client + administrateur : même fenêtre de remise que le point de retrait
+    // (facture automatique, argent reçu, reste en solde). Plusieurs clients : correction de statut.
+    if (bulkStatus === "Livré" && role === "admin" && new Set(targets.map((p) => p.customer_code)).size === 1 && targets.every((p) => p.status === "Disponible" || p.status === "Facturé")) {
+      setDeliverPkgs(targets as Pkg[]);
+      return;
+    }
     setBusy(true);
     try {
       setRemiseTickets([]);
@@ -1158,6 +1167,18 @@ Les données restent dans la base. Il n'apparaîtra plus dans la liste active.`)
         );
       })()}
 
+      {deliverPkgs && deliverPkgs[0] && <AdminDeliverSheet customerCode={deliverPkgs[0].customer_code} customerName={deliverPkgs[0].customer_name || deliverPkgs[0].customer_code}
+        pkgs={deliverPkgs} onClose={() => setDeliverPkgs(null)}
+        onDone={async (result) => {
+          const first = deliverPkgs[0].id;
+          setDeliverPkgs(null);
+          setNotice(`${result.delivered} colis remis${result.invoice ? ` · facture ${result.invoice.invoice_number}` : ""}` +
+            (result.balance_usd > 0.01 ? ` · solde du client ${result.balance_usd.toFixed(2)} USD` : " · client à jour"));
+          await refresh();
+          if (confirm(`Remise enregistrée (${result.delivered} colis).
+
+Sortir le ticket de remise maintenant ?`)) setTicketPackageId(first);
+        }} />}
       {ticketPackageId && <RemiseTicketOverlay packageId={ticketPackageId} onClose={() => setTicketPackageId(null)} />}
       {remiseTickets.length > 0 && (
         <div className="card flex flex-wrap items-center gap-2 border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm">

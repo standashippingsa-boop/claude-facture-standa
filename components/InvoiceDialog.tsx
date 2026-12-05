@@ -2,11 +2,9 @@
 import { createBonRemiseNumber } from "@/lib/bonremise";
 import { useEffect, useState } from "react";
 import { AlertTriangle, X } from "@/components/icons";
-import { cancelInvoice, createBonRemiseRecord, createInvoiceFromComputation, getCentralAccountCode, getOrderFeeTiers, getSmallParcelConfig, getSpecialArticles, getUsdRate, getVilles, logAction, notifyEmail, saveInvoicePdfPath, setPackagesStatus } from "@/lib/db";
-import ClientPaymentForm, { PaymentModal, type ClientPaymentSubmit } from "@/components/ClientPaymentForm";
-import { invoiceStatusLines, type PaymentInvoice } from "@/lib/payment-allocation";
+import { cancelInvoice, createBonRemiseRecord, createInvoiceFromComputation, getCentralAccountCode, getOrderFeeTiers, getSmallParcelConfig, getSpecialArticles, getUsdRate, getVilles, notifyEmail, saveInvoicePdfPath } from "@/lib/db";
+import AdminDeliverSheet from "@/components/AdminDeliverSheet";
 import { useRole } from "@/lib/authx";
-import { supabase } from "@/lib/supabase";
 import { computeInvoice, invoiceLineContent, InvoiceComputation, verifyTotal } from "@/lib/invoice-engine";
 import { FixedPriceMap, OrderFeeTier, SpecialArticle } from "@/lib/pricing";
 import { Invoice, InvoiceItem, InvoiceKind, Ville } from "@/lib/types";
@@ -141,13 +139,11 @@ export default function InvoiceDialog({
   const [pending, setPending] = useState<{ inv: Invoice; items: InvoiceItem[] } | null>(null);
   /**
    * ÉTAPE 3 : après l'envoi du PDF, « Les colis sont-ils remis maintenant ? ».
-   * Remis = payé : on enregistre le paiement, puis, si la facture est soldée,
-   * les colis passent « Livré ». Sinon ils restent « Facturé » jusqu'au paiement.
+   * Oui : fenêtre de remise (AdminDeliverSheet) — argent reçu enregistré, colis
+   * « Livré », le reste devient le solde du client. Non : ils restent « Facturé ».
    */
   const [askDelivery, setAskDelivery] = useState<{ inv: Invoice; message: string } | null>(null);
   const [payOpen, setPayOpen] = useState(false);
-  const [payBusy, setPayBusy] = useState(false);
-  const [payError, setPayError] = useState<string | null>(null);
   const { role } = useRole();
   const isAdmin = role === "admin";
   useNoticeToast(err, setErr, { tone: "error", title: "Facture non enregistrée" });
@@ -369,39 +365,6 @@ export default function InvoiceDialog({
     onClose();
   };
 
-  /** Oui : paiement enregistré ; facture soldée = colis « Livré ». */
-  const payAndDeliver = async (payload: ClientPaymentSubmit) => {
-    if (!askDelivery || payBusy) return;
-    setPayBusy(true); setPayError(null);
-    try {
-      const { data } = await supabase.auth.getSession();
-      const token = data.session?.access_token ?? "";
-      const response = await fetch("/api/admin-invoice-payment", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ token, invoice_ids: payload.invoiceIds, lines: payload.lines.map((l) => ({ amount: l.amount, currency: l.currency, payment_method: l.method, payment_reference: l.reference })) }),
-      });
-      const result = await response.json().catch(() => ({ ok: false, reason: "Réponse du serveur illisible. Vérifiez la facture avant de réessayer." }));
-      if (!response.ok || !result.ok) throw new Error(result.reason || "Paiement impossible.");
-      const payments = (result.payments ?? []) as Array<{ invoice_number: string; payment_status: string }>;
-      const last = payments[payments.length - 1];
-      const paidInFull = !!last && /^pay[ée]$/i.test(String(last.payment_status).trim());
-      const statusText = invoiceStatusLines(payments as never);
-      if (!paidInFull) {
-        onDone(`${askDelivery.message} Paiement partiel enregistré (${payload.summary}). Les colis restent « Facturé » jusqu'au solde.\n${statusText}`);
-        onClose();
-        return;
-      }
-      const ids = pkgs.map((p) => p.id);
-      await setPackagesStatus(ids, "Livré");
-      await logAction("Remise colis", `${ids.length} colis remis au client à la facturation (${askDelivery.inv.invoice_number}, payée)`, pkgs[0]?.tracking_number ?? "", client.customer_code);
-      onDone(`${askDelivery.message} Paiement enregistré (${payload.summary}) · ${ids.length} colis → Livré.`);
-      onClose();
-    } catch (e: unknown) {
-      setPayError((e as Error)?.message ?? "Paiement impossible.");
-    } finally { setPayBusy(false); }
-  };
-
   /** Annule une facture PAS ENCORE imprimée — colis remis "Disponible". */
   const annulerFacture = async () => {
     if (!pending) return;
@@ -419,7 +382,7 @@ export default function InvoiceDialog({
 
   /** Ferme la fenêtre — demande confirmation si une facture est en attente d'impression. */
   const requestClose = () => {
-    if (busy || payBusy) return;
+    if (busy || payOpen) return;
     if (askDelivery) { keepFactured(); return; }
     if (pending && !confirm(
       `Fermer sans imprimer ?\n\nLa facture ${pending.inv.invoice_number} reste enregistrée ` +
@@ -453,23 +416,26 @@ export default function InvoiceDialog({
             <div className="rounded-xl border border-line p-4">
               <p className="text-[15px] font-bold text-navy">Les colis sont-ils remis au client maintenant ?</p>
               <p className="mt-1 text-[12.5px] leading-relaxed text-slate-600">
-                <b>Oui</b> : le client paie et repart avec ses colis. Le paiement est enregistré et les colis passent « Livré ».<br />
+                <b>Oui</b> : le client repart avec ses colis. L&apos;argent reçu est enregistré ; le reste devient son solde.<br />
                 <b>Non</b> : les colis restent « Facturé » tant que le client n&apos;a pas payé.
               </p>
               {!isAdmin && <p className="mt-2 text-[12px] text-amber-700">Seul l&apos;administrateur peut enregistrer le paiement. Les colis restent « Facturé ».</p>}
               <div className="mt-4 flex flex-wrap gap-2">
-                <button type="button" className="btn flex-1" disabled={!isAdmin || payBusy} onClick={() => { setPayError(null); setPayOpen(true); }}>Oui, remis et payé</button>
-                <button type="button" className="btn btn-ghost flex-1 border border-line" disabled={payBusy} onClick={keepFactured}>Non, garder en Facturé</button>
+                <button type="button" className="btn flex-1" disabled={!isAdmin} onClick={() => setPayOpen(true)}>Oui, remettre les colis</button>
+                <button type="button" className="btn btn-ghost flex-1 border border-line" onClick={keepFactured}>Non, garder en Facturé</button>
               </div>
             </div>
             {payOpen && (
-              <PaymentModal onClose={() => { if (!payBusy) setPayOpen(false); }}>
-                <ClientPaymentForm key={askDelivery.inv.id} customerCode={client.customer_code} customerName={clientName}
-                  invoices={[{ ...askDelivery.inv, has_pdf: true } as unknown as PaymentInvoice]} initialSelected={[askDelivery.inv.id]}
-                  title="Paiement à la remise" busy={payBusy} onSubmit={(payload) => void payAndDeliver(payload)}
-                  onClose={() => { if (!payBusy) setPayOpen(false); }} />
-                {payError && <p className="mx-4 mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{payError}</p>}
-              </PaymentModal>
+              <AdminDeliverSheet customerCode={client.customer_code} customerName={clientName} showModes={false}
+                title="Remise des colis" cancelLabel="Pas maintenant"
+                note={<>Facture <b>{askDelivery.inv.invoice_number}</b> envoyée. Ce qui n&apos;est pas payé maintenant devient le solde du client.</>}
+                pkgs={pkgs.map((p) => ({ ...p, invoice_id: askDelivery.inv.id, status: "Facturé" }))}
+                onClose={() => setPayOpen(false)}
+                onDone={(result) => {
+                  onDone(`${askDelivery.message} ${result.delivered} colis → Livré` +
+                    (result.balance_usd > 0.01 ? ` · solde du client ${result.balance_usd.toFixed(2)} USD.` : " · facture payée."));
+                  onClose();
+                }} />
             )}
           </div>
         )}

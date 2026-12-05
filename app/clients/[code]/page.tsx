@@ -25,6 +25,7 @@ import { dateFr, sortPackagesAvailableFirst, usd } from "@/lib/utils";
 import { returnToOr, useRememberListContext, withReturnTo } from "@/lib/list-context";
 import { specialPackageInfo, tarifPriceFor } from "@/lib/special-package";
 import SpecialPricesCard from "@/components/SpecialPricesCard";
+import AdminDeliverSheet from "@/components/AdminDeliverSheet";
 
 import { useNoticeToast } from "@/lib/notify";
 import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
@@ -64,6 +65,8 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
   });
   const [notice, setNotice] = useState<string | null>(null);
   const [ticketPackageId, setTicketPackageId] = useState<string | null>(null);
+  /** Colis en cours de remise (fenêtre Livrer / Facturer, administrateur). */
+  const [deliverPkgs, setDeliverPkgs] = useState<Pkg[] | null>(null);
   useNoticeToast(notice, setNotice);
   const [busy, setBusy] = useState(false);
   const { role } = useRole();
@@ -233,6 +236,12 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
     }
     const targets = selected.filter((p) => p.status !== "Facturé" || bulkStatus === "Livré");
     if (!targets.length) { setNotice("Chwazi koli."); return; }
+    // Administrateur : même fenêtre de remise que le point de retrait
+    // (facture automatique des colis non facturés, argent reçu, reste en solde).
+    if (bulkStatus === "Livré" && role === "admin" && targets.every((p) => p.status === "Disponible" || p.status === "Facturé")) {
+      setDeliverPkgs(targets as Pkg[]);
+      return;
+    }
     // Garde-fou : remettre un colis jamais facturé le fait sortir de la liste
     // à facturer. On demande une confirmation explicite.
     if (bulkStatus === "Livré") {
@@ -599,6 +608,19 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
         />
       )}
 
+      {deliverPkgs && client && <AdminDeliverSheet customerCode={client.customer_code} customerName={[client.fullname, client.surname].filter(Boolean).join(" ") || client.customer_code}
+        pkgs={deliverPkgs} onClose={() => setDeliverPkgs(null)}
+        onDone={async (result) => {
+          const ids = deliverPkgs.map((p) => p.id);
+          setDeliverPkgs(null);
+          sel.setMany(deliverPkgs.map(snap), false);
+          setNotice(`${result.delivered} colis remis${result.invoice ? ` · facture ${result.invoice.invoice_number}` : ""}` +
+            (result.balance_usd > 0.01 ? ` · solde du client ${result.balance_usd.toFixed(2)} USD` : " · client à jour"));
+          await load();
+          if (ids[0] && confirm(`Remise enregistrée (${result.delivered} colis).
+
+Sortir le ticket de remise maintenant ?`)) setTicketPackageId(ids[0]);
+        }} />}
       {ticketPackageId && <RemiseTicketOverlay packageId={ticketPackageId} onClose={() => setTicketPackageId(null)} />}
     </div>
   );
