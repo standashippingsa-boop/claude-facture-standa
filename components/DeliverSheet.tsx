@@ -41,6 +41,14 @@ export function summarizeDelivery(parcels: DeliverParcel[], invoiceRemaining: (i
   return { count: parcels.length, normal, special, invoiced, due: add(add(normal, special), invoiced) };
 }
 
+/** Pastille de chaque moyen de paiement (couleurs sobres, sans logo de marque). */
+const METHOD_LOOK: Record<string, { mark: string; tint: string; ink: string }> = {
+  "Espèces": { mark: "HTG", tint: "#dcfce7", ink: "#166534" },
+  "MonCash": { mark: "MC", tint: "#fee2e2", ink: "#b91c1c" },
+  "NatCash": { mark: "NC", tint: "#ffedd5", ink: "#c2410c" },
+  "Zelle": { mark: "Z", tint: "#ede9fe", ink: "#6d28d9" },
+  "Virement bancaire": { mark: "VB", tint: "#e0e7ff", ink: "#122B5C" },
+};
 const fmtUsd = (value: number) => "$" + Number(value || 0).toFixed(2);
 const fmtHtg = (value: number) => new Intl.NumberFormat("fr-CA", { maximumFractionDigits: 2 }).format(Number(value || 0)) + " HTG";
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "SC";
@@ -79,7 +87,7 @@ export default function DeliverSheet({ customerName, customerCode, summary, prio
           <button type="button" onClick={onCancel} disabled={busy} aria-label="Fermer" className="grid h-9 w-9 place-items-center rounded-full bg-[#e6e8ec] text-[#101318] disabled:opacity-40"><X size={16} /></button>
         </div>
         <div className="px-5 pt-2 text-center">
-          <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-gradient-to-br from-[#2f6bff] to-[#7aa2ff] text-[19px] font-extrabold text-white">{initials(customerName)}</div>
+          <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-gradient-to-br from-[#122B5C] to-[#1E4A8F] text-[19px] font-extrabold text-white">{initials(customerName)}</div>
           <p className="mt-2 font-bold">{customerName || "Client"}</p>
           <p className="text-[13px] text-[#6b7280]">{customerCode} · {summary.count} colis</p>
           <p className="mt-3 text-[44px] font-extrabold leading-none tracking-[-0.03em] tabular-nums">{fmtUsd(due.usd)}</p>
@@ -103,17 +111,28 @@ export default function DeliverSheet({ customerName, customerCode, summary, prio
         {note && <div className="mx-5 mt-3 rounded-[14px] bg-emerald-50 px-4 py-2.5 text-[12.5px] text-emerald-900">{note}</div>}
 
         {due.usd > 0.009 && <div className="px-5 pb-2">
-          <div className="mt-3 flex items-center gap-2 rounded-[18px] bg-white px-4 py-3">
+          <div className="mt-3 flex items-center gap-2 rounded-[18px] bg-white px-4 py-3 focus-within:ring-2 focus-within:ring-[#122B5C]/30">
             <input inputMode="decimal" value={amountText} disabled={busy} onChange={(event) => setAmountText(event.target.value)} placeholder="Montant reçu" aria-label="Montant reçu"
               className="w-0 flex-1 bg-transparent text-[22px] font-bold text-[#101318] outline-none placeholder:text-[16px] placeholder:font-semibold placeholder:text-[#9ca3af]" />
             <div className="flex rounded-[10px] bg-[#f0f1f3] p-[3px]">
-              {(["HTG", "USD"] as const).map((c) => <button key={c} type="button" disabled={busy} onClick={() => setCurrency(c)} className={cn("rounded-lg px-2.5 py-1.5 text-[13px] font-bold", currency === c ? "bg-[#101318] text-white" : "text-[#6b7280]")}>{c}</button>)}
+              {(["HTG", "USD"] as const).map((c) => <button key={c} type="button" disabled={busy} onClick={() => setCurrency(c)} className={cn("rounded-lg px-2.5 py-1.5 text-[13px] font-bold", currency === c ? "bg-[#122B5C] text-white" : "text-[#6b7280]")}>{c}</button>)}
             </div>
           </div>
-          <div className="mt-2 flex gap-2">
-            <select value={method} disabled={busy} onChange={(event) => setMethod(event.target.value)} aria-label="Moyen de paiement" className="h-11 flex-1 rounded-[14px] border-0 bg-white px-3 text-[14px] font-semibold text-[#101318]">{PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}</select>
-            {method !== "Espèces" && <input value={reference} disabled={busy} onChange={(event) => setReference(event.target.value)} placeholder="Référence" aria-label="Référence du paiement" className="h-11 w-0 flex-1 rounded-[14px] border-0 bg-white px-3 text-[14px] text-[#101318]" />}
+          <p className="mt-4 px-1 text-[12px] font-semibold text-[#6b7280]">Moyen de paiement</p>
+          <div className="mt-1.5 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Moyen de paiement">
+            {PAYMENT_METHODS.map((m) => {
+              const look = METHOD_LOOK[m] ?? { mark: m.slice(0, 2), tint: "#e5e7eb", ink: "#374151" };
+              const on = method === m;
+              return <button key={m} type="button" role="radio" aria-checked={on} disabled={busy} onClick={() => setMethod(m)}
+                className={cn("relative flex flex-col items-center gap-1.5 rounded-[14px] border-2 bg-white px-1 py-2.5 transition", on ? "border-[#122B5C] shadow-[0_4px_14px_-6px_rgba(18,43,92,0.45)]" : "border-transparent hover:border-[#d1d5db]")}>
+                {on && <span className="absolute right-1.5 top-1.5 grid h-4 w-4 place-items-center rounded-full bg-[#122B5C] text-white"><CheckCircle2 size={11} /></span>}
+                <span className="grid h-8 w-8 place-items-center rounded-full text-[11px] font-extrabold" style={{ background: look.tint, color: look.ink }}>{look.mark}</span>
+                <span className={cn("text-center text-[11.5px] font-bold leading-tight", on ? "text-[#122B5C]" : "text-[#374151]")}>{m === "Virement bancaire" ? "Virement" : m}</span>
+              </button>;
+            })}
           </div>
+          {method !== "Espèces" && <input value={reference} disabled={busy} onChange={(event) => setReference(event.target.value)} placeholder={`Référence ${method}`} aria-label="Référence du paiement"
+            className="mt-2 h-11 w-full rounded-[14px] border-0 bg-white px-4 text-[14px] text-[#101318] outline-none focus:ring-2 focus:ring-[#122B5C]/30" />}
           <div className="mt-2 flex flex-wrap justify-center gap-1.5">
             <button type="button" disabled={busy} onClick={() => { setCurrency("HTG"); setAmountText(String(Math.round(due.htg * 100) / 100)); }} className="rounded-full bg-white px-3 py-1.5 text-[12px] font-bold text-[#374151]">Tout · {fmtHtg(due.htg)}</button>
             <button type="button" disabled={busy} onClick={() => { setCurrency("USD"); setAmountText(due.usd.toFixed(2)); }} className="rounded-full bg-white px-3 py-1.5 text-[12px] font-bold text-[#374151]">Tout · {fmtUsd(due.usd)}</button>
@@ -128,7 +147,7 @@ export default function DeliverSheet({ customerName, customerCode, summary, prio
 
       <div className="shrink-0 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3">
         {error && <p role="alert" className="mb-2 rounded-[14px] bg-red-50 px-4 py-2.5 text-[13px] font-semibold text-red-700">{error}</p>}
-        <button type="button" onClick={submit} disabled={!canConfirm} className="flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#2f6bff] text-[16px] font-extrabold text-white shadow-[0_12px_24px_-8px_rgba(47,107,255,0.55)] transition hover:bg-[#2a5fe6] disabled:opacity-50">
+        <button type="button" onClick={submit} disabled={!canConfirm} className="flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#122B5C] text-[16px] font-extrabold text-white shadow-[0_12px_24px_-10px_rgba(18,43,92,0.6)] transition hover:bg-[#0C1F44] disabled:cursor-not-allowed disabled:bg-[#9aa6bf] disabled:shadow-none">
           {busy && <Spinner size={18} />}{showModes && mode === "facturer" ? "Remettre et facturer" : "Confirmer la remise"}
         </button>
         <button type="button" onClick={onCancel} disabled={busy} className="mt-1.5 h-11 w-full rounded-2xl text-[14px] font-bold text-[#6b7280] hover:bg-[#e6e8ec] disabled:opacity-50">{cancelLabel}</button>
