@@ -1268,7 +1268,7 @@ function SpecialPackageEditor({
         <label className="mt-3 block text-sm font-bold text-navy">
           Note explicative {kind === "Autre" && <span className="text-red-600">*</span>}
           <textarea className="input mt-1.5 min-h-24 w-full resize-y" value={note}
-            placeholder={kind === "Téléphone" ? "Ex. iPhone 15 Pro, 256 Go" : "Ex. description ou raison du tarif spécial"}
+            placeholder={kind === "Téléphone" ? "Ex. iPhone 15 Pro, 256 Go" : "Imprimé sur la facture du client"}
             onChange={(event) => setNote(event.target.value)} disabled={busy || isInvoiced} required={kind === "Autre" && !isInvoiced} />
         </label>
 

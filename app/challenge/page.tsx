@@ -182,7 +182,7 @@ export default function ChallengeAdminPage() {
           <p className="text-xs font-bold text-mute">Promouvoir un client en affilié</p>
           <div className="mt-2 flex gap-2">
             <input className="input max-w-xs font-mono" placeholder="MC-12345" value={promoteCode} onChange={(e) => setPromoteCode(e.target.value)} />
-            <button type="button" className="btn" disabled={busy || !promoteCode.trim()} onClick={() => { if (confirm(`Promouvoir ${promoteCode.trim()} en affilié ?`)) void run(async () => { const res = await promoteClientToAffiliate(promoteCode); setPromoteCode(""); notify.success(`Code affilié : ${res.code}`); }, "Client promu affilié."); }}><UserPlus size={14} /> Promouvoir</button>
+            <button type="button" className="btn" disabled={busy || !promoteCode.trim()} onClick={() => { if (confirm(`Promouvoir ${promoteCode.trim()} en affilié ? Il quitte le réseau de son parrain ; ses anciens crédits restent au parrain.`)) void run(async () => { const res = await promoteClientToAffiliate(promoteCode); setPromoteCode(""); notify.success(`Code affilié : ${res.code}`); }, "Client promu affilié."); }}><UserPlus size={14} /> Promouvoir</button>
           </div>
         </div>
         {affiliates.some((a) => !a.client_id) && (

@@ -127,7 +127,7 @@ export default function Dashboard() {
         <section className="flex flex-col rounded-[20px] bg-navy p-6 text-white sm:col-span-2 xl:row-span-2">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-sm text-[#b9c8e6]">Colis reçus · {current?.label ?? "·"}</p>
+              <p className="text-sm text-[#b9c8e6]">Colis reçus · {current?.label ?? "·"} (en cours)</p>
               <p className="mt-1.5 text-[44px] font-semibold leading-none tracking-tight">{charts ? (current?.value ?? 0).toLocaleString("fr-FR") : "·"}</p>
               {previous && <p className="mt-2 text-[13px] text-[#b9c8e6]">{previous.label} : {previous.value.toLocaleString("fr-FR")}</p>}
             </div>

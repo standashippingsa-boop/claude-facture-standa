@@ -378,10 +378,10 @@ export default function ConducesPage() {
           {([
             ["Journées", String(classeurs.length)],
             ["Colis à facturer", String(totalRete)],
-            ["Factures MCPACK à régler", String(totalMcpakAPayer)],
+            ["Manifestes facturés à payer", String(totalMcpakAPayer)],
             ["Poids total", `${totalPoids.toFixed(0)} lb`]
           ] as const).map(([label, val]) => {
-            const isPayment = label === "Factures MCPACK à régler";
+            const isPayment = label === "Manifestes facturés à payer";
             return (
             <div key={label} className={`card px-4 py-3.5 ${isPayment ? "!border-amber-200 bg-[#fff7f5]" : ""}`}>
               <p className={`text-sm ${isPayment ? "text-[#9a3412]" : "text-[#475467]"}`}>{label}</p>

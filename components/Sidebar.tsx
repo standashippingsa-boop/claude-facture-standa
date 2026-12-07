@@ -102,7 +102,7 @@ export default function Sidebar({ staff, open = false, onOpen, onClose }: { staf
           </button>
           <Link href="/dashboard" className="text-[17px] font-bold tracking-[.04em] text-navy">STANDA</Link>
 
-          <nav aria-label="Menu principal" className="hidden items-center gap-6 text-sm xl:flex">
+          <nav aria-label="Menu principal" className="hidden items-center gap-4 text-sm xl:flex 2xl:gap-6">
             {main.map((i) => {
               const active = isActive(path, i.href);
               return (
