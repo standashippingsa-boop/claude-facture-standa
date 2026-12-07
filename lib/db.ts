@@ -4,7 +4,7 @@ import { validateUpload, storagePath } from "./upload";
 import {
   AccountType, Client, Conduce, DashboardStats, ImportLog, Invoice, InvoiceItem, InvoicePaymentStatus,
   BonRemiseRecord, McpackInvoice, McpackInvoiceConduce, Pkg, Ville
-, Retrait, RetraitStatus, CONDUCE_ARRIVAL_STATUS, shouldPromoteOnConduce
+, Retrait, RetraitStatus, CONDUCE_ARRIVAL_STATUS, SCAN_ARRIVAL_STATUS, canAdvanceTo, shouldPromoteOnConduce
 , Affiliate, AffiliateApplication, AffiliateCommission } from "./types";
 import { McpackRow } from "./xlsx";
 import { pickupLabel, pickupLocationForCity } from "./pickup-location";
@@ -1395,7 +1395,7 @@ export async function importConduceExcelRows(
       const existingMetadata = (existing.mcpack_data ?? {}) as Record<string, string>;
       const isManualSpecial = existingMetadata[SPECIAL_PACKAGE_SOURCE] === "manual";
       if (existing.conduce_id !== conduceId) { patch.conduce_id = conduceId; linked++; }
-      // STATUT OTOMATIK -> "Arrivé en Haïti" (jamè an aryè)
+      // STATUT OTOMATIK -> CONDUCE_ARRIVAL_STATUS (jamè an aryè)
       if (shouldPromoteOnConduce(existing.status, existing.invoice_id)) {
         patch.status = CONDUCE_ARRIVAL_STATUS;
       }
@@ -1626,8 +1626,9 @@ export async function verifyPackageReception(
   if (!before) return { ok: false, status: "" };
   if (before.verified) return { ok: false, status: before.status };
 
-  const dejaPlusLoin = ["Disponible", "Livré", "Facturé"].includes(before.status);
-  const newStatus = dejaPlusLoin ? before.status : "En route vers agence";
+  // Scan physique = arrivée en Haïti ; c'est le manifeste qui met « En route vers agence ».
+  const advance = canAdvanceTo(SCAN_ARRIVAL_STATUS, before.status);
+  const newStatus = advance ? SCAN_ARRIVAL_STATUS : before.status;
   const now = new Date().toISOString();
 
   const patch: Record<string, unknown> = {
@@ -1635,7 +1636,7 @@ export async function verifyPackageReception(
     src_caribe: true, received_method: "Scanner Réception",
     received_at: before.received_at ?? now
   };
-  if (!dejaPlusLoin) patch.status = "En route vers agence";
+  if (advance) patch.status = SCAN_ARRIVAL_STATUS;
 
   const { error } = await supabase.from("packages").update(patch).eq("id", pkgId);
   if (error) return { ok: false, status: before.status };
@@ -1645,6 +1646,82 @@ export async function verifyPackageReception(
     before.tracking_number, before.customer_code);
   return { ok: true, status: newStatus };
 }
+
+// ============ ARRIVÉES EN HAÏTI + ÉTIQUETTES ============
+
+/** Colis vu par la page d'arrivée : de quoi l'afficher et imprimer son étiquette. */
+export interface ArrivalRow {
+  id: string; tracking_number: string; tracking_manual: string; customer_code: string; customer_name: string;
+  weight: number; status: string; invoice_id: string | null; city: string;
+}
+const ARRIVAL_COLUMNS = "id, tracking_number, tracking_manual, customer_code, customer_name, weight, status, invoice_id, archived";
+
+async function withClientCity(rows: Array<Record<string, any>>): Promise<ArrivalRow[]> {
+  const codes = Array.from(new Set(rows.map((r) => String(r.customer_code ?? "").trim()).filter(Boolean)));
+  const cityByCode = new Map<string, string>();
+  if (codes.length) {
+    const { data, error } = await supabase.from("clients").select("customer_code, city, ville:villes(name)").in("customer_code", codes);
+    if (error) throw error;
+    for (const c of (data ?? []) as Array<{ customer_code: string; city: string | null; ville: { name: string } | { name: string }[] | null }>) {
+      const ville = Array.isArray(c.ville) ? c.ville[0] : c.ville;
+      cityByCode.set(String(c.customer_code).trim(), String(ville?.name || c.city || "").trim());
+    }
+  }
+  return rows.map((r) => ({
+    id: String(r.id), tracking_number: String(r.tracking_number ?? ""), tracking_manual: String(r.tracking_manual ?? ""),
+    customer_code: String(r.customer_code ?? ""), customer_name: String(r.customer_name ?? ""),
+    weight: Number(r.weight) || 0, status: String(r.status ?? ""), invoice_id: r.invoice_id ?? null,
+    city: cityByCode.get(String(r.customer_code ?? "").trim()) ?? "",
+  }));
+}
+
+/** Recherche par code scanné : n° WR (Guía), puis n° de suivi du transporteur. */
+export async function findArrivalByScan(rawCode: string): Promise<ArrivalRow | null> {
+  const code = cleanTracking(rawCode);
+  if (!code) return null;
+  let { data, error } = await supabase.from("packages").select(ARRIVAL_COLUMNS).ilike("tracking_number", code).limit(1);
+  if (error) throw error;
+  if (!data?.length) {
+    ({ data, error } = await supabase.from("packages").select(ARRIVAL_COLUMNS).ilike("tracking_manual", code).limit(1));
+    if (error) throw error;
+  }
+  if (!data?.length) return null;
+  return (await withClientCity(data as Array<Record<string, any>>))[0];
+}
+
+/** Colis à réimprimer (étiquette) par identifiant. */
+export async function getArrivalRows(ids: string[]): Promise<ArrivalRow[]> {
+  if (!ids.length) return [];
+  const { data, error } = await supabase.from("packages").select(ARRIVAL_COLUMNS).in("id", ids);
+  if (error) throw error;
+  return withClientCity((data ?? []) as Array<Record<string, any>>);
+}
+
+/**
+ * Scan d'arrivée validé : les colis passent « Arrivé en Haïti ».
+ * Un colis déjà plus loin (en route, disponible, facturé, livré) n'est jamais touché.
+ */
+export async function markArrivedInHaiti(ids: string[], who = ""): Promise<{ updated: number; skipped: number }> {
+  const unique = Array.from(new Set(ids.filter(Boolean)));
+  if (!unique.length) return { updated: 0, skipped: 0 };
+  const { data, error } = await supabase.from("packages").select("id, status, invoice_id, received_at").in("id", unique);
+  if (error) throw error;
+  const now = new Date().toISOString();
+  const targets = (data ?? []).filter((p: any) => canAdvanceTo(SCAN_ARRIVAL_STATUS, p.status, p.invoice_id));
+  let updated = 0;
+  for (const p of targets as Array<{ id: string; received_at: string | null }>) {
+    const { data: rows, error: upError } = await supabase.from("packages").update({
+      status: SCAN_ARRIVAL_STATUS, verified: true, verified_at: now, verified_by: who,
+      src_caribe: true, received_at: p.received_at ?? now,
+    }).eq("id", p.id).select("id");
+    if (upError) throw upError;
+    if (rows?.length) updated++;
+  }
+  await logAction("Arrivée en Haïti (scan)",
+    `${updated} colis passés en "${SCAN_ARRIVAL_STATUS}", ${unique.length - updated} déjà plus loin · par ${who || "staff"}`, "", "");
+  return { updated, skipped: unique.length - updated };
+}
+
 export async function getClientPackages(code: string): Promise<Pkg[]> {
   const { data, error } = await supabase
     .from("packages").select("*").eq("customer_code", code)

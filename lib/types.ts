@@ -60,32 +60,37 @@ export const INTERNAL_STATUSES = [
 // ═══════════════════════════════════════════════════════════════════════════
 // CONDUCE -> STATUT OTOMATIK
 // ───────────────────────────────────────────────────────────────────────────
-// RÈG BIZNIS: yon nimewo Conduce se yon manifest Caribe Tours. Depi nou gen
-// nimewo a nan men nou, lo a DEJA RIVE AN AYITI (Ouanaminthe). Donk chak koli
-// ki antre nan yon conduce pase otomatikman nan "Arrivé en Haïti".
+// RÈG BIZNIS (depi desanm 2026):
+//   1. Scan koli yo lè yo rive (paj « Arrivées Haïti ») -> "Arrivé en Haïti".
+//   2. Antre Conduce (manifeste) la                      -> "En route vers agence".
+//   3. Ajans lan scanne etikèt la oswa pwente bòdwo a   -> "Disponible".
 //
 // GAD KRITIK — YON KOLI PA JANM RECULE:
-//   Si yon koli deja pi lwen ("En route vers agence", "Disponible", "Livré",
-//   "Facturé"), nou PA touche l. Fè yon koli disponib retounen "Arrivé en
-//   Haïti" ta twonpe kliyan an epi kase travay agans lan.
+//   Si yon koli deja pi lwen, nou PA touche l. Fè yon koli disponib retounen
+//   dèyè ta twonpe kliyan an epi kase travay ajans lan.
 //
 // Statut la viv nan YON SÈL kote: colonn `packages.status`. Chanje l isit la
 // epi li chanje PATOU otomatikman — admin, employé, app kliyan, imèl, PDF.
 // ═══════════════════════════════════════════════════════════════════════════
-export const CONDUCE_ARRIVAL_STATUS = "Arrivé en Haïti";
+export const CONDUCE_ARRIVAL_STATUS = "En route vers agence";
+/** Statut posé par le scan d'arrivée en Haïti. */
+export const SCAN_ARRIVAL_STATUS = "Arrivé en Haïti";
 
-/**
- * Èske nou dwe monte koli sa a nan "Arrivé en Haïti"?
- * true sèlman si statut aktyèl la pi ba pase "Arrivé en Haïti".
- */
-export function shouldPromoteOnConduce(current?: string | null, invoiceId?: string | null): boolean {
-  if (invoiceId) return false;                       // deja fakti — pa touche
+/** true sèlman si koli a ka AVANSE jiska `target` (pa janm fè bak, pa janm touche yon koli fakti). */
+export function canAdvanceTo(target: string, current?: string | null, invoiceId?: string | null): boolean {
+  if (invoiceId) return false;
   const st = String(current ?? "").trim();
   if (st === "Facturé") return false;
-  const cible = INTERNAL_STATUSES.indexOf(CONDUCE_ARRIVAL_STATUS as never);
+  const cible = INTERNAL_STATUSES.indexOf(target as never);
   const actuel = INTERNAL_STATUSES.indexOf(st as never);
+  if (cible < 0) return false;
   if (actuel < 0) return true;                       // statut vid/enkoni -> nou fikse l
   return actuel < cible;                             // sèlman si l ap AVANSE
+}
+
+/** Èske Conduce a dwe fè koli sa a avanse? */
+export function shouldPromoteOnConduce(current?: string | null, invoiceId?: string | null): boolean {
+  return canAdvanceTo(CONDUCE_ARRIVAL_STATUS, current, invoiceId);
 }
 
 /** Fakti MCPACK la separe ak fakti kliyan yo: se peman konpayi a bay MCPACK. */

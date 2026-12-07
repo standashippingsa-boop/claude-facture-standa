@@ -18,6 +18,7 @@ type NavItem = { href: string; label: string };
 const MAIN: NavItem[] = [
   { href: "/dashboard", label: "Tableau de bord" },
   { href: "/packages", label: "Expéditions" },
+  { href: "/arrivages", label: "Arrivées" },
   { href: "/conduces", label: "Manifestes" },
   { href: "/clients", label: "Clients" },
   { href: "/invoices", label: "Facturation" },

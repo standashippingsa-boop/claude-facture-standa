@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Bell, BellRing, Check, CheckCircle2, ChevronRight, Copy, FileDown, FileText, Home, LogOut, Package, RefreshCw, Search, Settings, Users, Wallet, X } from "@/components/icons";
+import { ArrowLeft, Bell, BellRing, Check, CheckCircle2, ChevronRight, Copy, FileDown, FileText, Home, LogOut, Package, RefreshCw, ScanLine, Search, Settings, Users, Wallet, X } from "@/components/icons";
+import ScanField from "@/components/ScanField";
 import { supabase } from "@/lib/supabase";
 import { autoEnablePush, getPushPermissionState, isPushSupported, pushFailureMessage, reportPushFailure, subscribeStaffToPush } from "@/lib/push";
 import { openSecureDocument } from "@/lib/secure-document";
@@ -56,7 +57,7 @@ type AgentPayment = { id: string; invoice_id: string; invoice_number: string; cu
 type CustomerBalanceReport = { customer_code: string; customer_name: string; balance_usd: number; balance_htg: number; invoice_id: string; invoice_number: string; invoice_count: number };
 type Amount = { usd: number; htg: number };
 type PortalData = { ready_totals?: Record<string, Amount>; agent: { id: string; name: string; username: string }; zone: { name: string }; clients?: ClientCard[]; packages: ZonePackage[]; invoices: ZoneInvoice[]; bons: ZoneBon[]; report: { agent_payments: AgentPayment[]; customer_balances: CustomerBalanceReport[] } };
-type Tab = "home" | "clients" | "colis" | "bordereaux" | "caisse" | "settings";
+type Tab = "home" | "scan" | "clients" | "colis" | "bordereaux" | "caisse" | "settings";
 type ClientTab = "colis" | "factures" | "paiements" | "livraisons";
 type ClientFilter = "comptoir" | "solde" | "transit" | "tous";
 type ParcelFilter = "comptoir" | "transit" | "livres";
@@ -377,6 +378,25 @@ export default function PickupAgentPortal() {
     }
   };
 
+  /** Colis scannés : un pointage par bordereau (l'API vérifie la zone et chaque colis). */
+  const receiveScanned = async (groups: Array<{ bonId: string; packageIds: string[] }>) => {
+    if (bonBusy || !groups.length) return;
+    setBonBusy(true);
+    let done = 0;
+    try {
+      for (const group of groups) {
+        const result = await call({ action: "confirm_bon_remise", bon_remise_id: group.bonId, package_ids: group.packageIds });
+        done += Number(result?.updated ?? 0);
+      }
+      notify.success(`${done} colis disponible${done > 1 ? "s" : ""} au comptoir.`, { title: "Réception enregistrée" });
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : "Réception impossible.", { title: done ? `${done} colis enregistrés, la suite a échoué` : "Réception refusée" });
+    } finally {
+      setBonBusy(false);
+      void load(true);
+    }
+  };
+
   const paymentInvoicesFor = (customerCode: string) => invoices
     .filter((invoice) => invoice.customer_code === customerCode && invoice.has_pdf && invoice.payment_status !== "Payé")
     .map(toPaymentInvoice);
@@ -419,7 +439,7 @@ export default function PickupAgentPortal() {
   const openParcelRow = parcelId ? packages.find((item) => item.id === parcelId) ?? null : null;
   const selectedInvoice = selectedInvoiceId ? invoices.find((invoice) => invoice.id === selectedInvoiceId) ?? null : null;
   const subPage: "payment" | "invoice" | "parcel" | "client" | null = paymentTarget ? "payment" : selectedInvoice ? "invoice" : openParcelRow ? "parcel" : openFile ? "client" : null;
-  const TAB_TITLES: Record<Tab, string> = { home: "Accueil", clients: "Clients", colis: "Colis", bordereaux: "Bordereaux", caisse: "Caisse", settings: "Paramètres" };
+  const TAB_TITLES: Record<Tab, string> = { home: "Accueil", scan: "Réception des colis", clients: "Clients", colis: "Colis", bordereaux: "Bordereaux", caisse: "Caisse", settings: "Paramètres" };
   const pageTitle = subPage === "payment" ? "Encaissement" : subPage === "invoice" ? "Facture" : subPage === "parcel" ? "Fiche colis" : subPage === "client" ? "Fiche client" : TAB_TITLES[tab];
   const headerCode = subPage === "client" ? openFile?.code : subPage === "payment" ? paymentTarget?.customerCode : subPage === "invoice" ? selectedInvoice?.customer_code : undefined;
   const showBack = Boolean(data) && (tab !== "home" || Boolean(subPage));
@@ -465,6 +485,7 @@ export default function PickupAgentPortal() {
 
             {!subPage && tab === "home" && <HomeView search={search} onSearch={setSearch} onSubmit={runSearch} counts={{ counter: counter.length, transit: inTransit.length, today: delivered.filter((item) => isToday(item.delivered_at)).length }}
               pendingBons={pendingBons} onOpenBon={setSelectedBonId} files={files} counter={counter} balanceOf={balanceOf} readyOf={readyOf} onOpenClient={openClient} cash={cash} paymentsCount={report.agent_payments.length} onCaisse={() => goTab("caisse")} onGo={goTab} />}
+            {!subPage && tab === "scan" && <ScanReceiveView bons={bons} packages={packages} busy={bonBusy} onConfirm={(groups) => void receiveScanned(groups)} />}
             {!subPage && tab === "clients" && <ClientsView files={files} filter={clientFilter} onFilter={setClientFilter} search={search} onSearch={setSearch} balanceOf={balanceOf} readyOf={readyOf} onOpen={openClient} />}
             {!subPage && tab === "colis" && <ParcelsView packages={packages} filter={parcelFilter} onFilter={setParcelFilter} search={search} onSearch={setSearch} onOpen={openParcel} onOpenClient={openClient} />}
             {!subPage && tab === "bordereaux" && <BordereauxView bons={bons} search={search} onSearch={setSearch} onPoint={setSelectedBonId} onPdf={(id) => void openDocument("bon-remise", id)} />}
@@ -567,6 +588,7 @@ function PushBanner({ busy, onActivate, onDismiss }: { busy: boolean; onActivate
 
 const NAV_ITEMS: Array<[Tab, string, ReactNode]> = [
   ["home", "Accueil", <Home key="h" size={20} />],
+  ["scan", "Scanner", <ScanLine key="s" size={20} />],
   ["clients", "Clients", <Users key="c" size={20} />],
   ["colis", "Colis", <Package key="p" size={20} />],
   ["bordereaux", "Bordereaux", <FileText key="b" size={20} />],
@@ -586,7 +608,7 @@ function SideNavigation({ tab, counts, onGo }: { tab: Tab; counts: { clients: nu
 
 function BottomNavigation({ tab, counts, onGo }: { tab: Tab; counts: { colis: number; bordereaux: number }; onGo: (tab: Tab) => void }) {
   return <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Navigation">
-    <div className="mx-auto grid max-w-xl grid-cols-5">{NAV_ITEMS.map(([id, label, icon]) => {
+    <div className="mx-auto grid max-w-xl grid-cols-6">{NAV_ITEMS.map(([id, label, icon]) => {
       const badge = id === "bordereaux" ? counts.bordereaux : 0;
       return <button key={id} type="button" onClick={() => onGo(id)} aria-current={tab === id ? "page" : undefined}
         className={cn("relative flex h-16 flex-col items-center justify-center gap-1 border-t-[2.5px] text-[11px] transition", tab === id ? "border-[#0b2a5b] font-extrabold text-[#0b2a5b]" : "border-transparent font-semibold text-slate-500")}>
@@ -970,6 +992,75 @@ function BordereauxView({ bons, search, onSearch, onPoint, onPdf }: { bons: Zone
           {bon.has_pdf && <FileDown size={17} className="shrink-0 text-slate-400" />}
         </button>)}</div> : <Empty text="Aucun bordereau pointé." />}
     </div>
+  </div>;
+}
+
+/* ─────────────────────────── SCANNER ─────────────────────────── */
+
+const normCode = (value: string) => value.replace(/\s+/g, "").toUpperCase();
+const SCAN_STORE = "standa:agence-scan:v1";
+
+/**
+ * Réception par scan : l'agent scanne l'étiquette STANDA (ou le n° de suivi).
+ * Le colis doit figurer sur un bordereau de sa zone ; la validation le rend
+ * disponible au comptoir (même règle que le pointage du bordereau).
+ */
+function ScanReceiveView({ bons, packages, busy, onConfirm }: {
+  bons: ZoneBon[]; packages: ZonePackage[]; busy: boolean;
+  onConfirm: (groups: Array<{ bonId: string; packageIds: string[] }>) => void;
+}) {
+  const [scanned, setScanned] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(SCAN_STORE) ?? "[]") as string[]; } catch { return []; }
+  });
+  const [rejects, setRejects] = useState<Array<{ code: string; reason: string }>>([]);
+  useEffect(() => { localStorage.setItem(SCAN_STORE, JSON.stringify(scanned)); }, [scanned]);
+
+  // Colis encore à recevoir, sur les bordereaux de la zone.
+  const open = useMemo(() => bons.flatMap((bon) => (bon.parcels ?? [])
+    .filter((p) => !BON_PARCEL_DONE.has(p.status)).map((p) => ({ ...p, bonId: bon.id, bonNumber: bon.bon_number }))), [bons]);
+  const list = open.filter((p) => scanned.includes(p.id));
+
+  const onScan = (raw: string) => {
+    const code = normCode(raw);
+    const hit = open.find((p) => [p.tracking_number, p.tracking_manual].some((v) => v && normCode(v) === code));
+    if (hit) {
+      setScanned((s) => (s.includes(hit.id) ? s : [hit.id, ...s]));
+      setRejects((r) => r.filter((x) => x.code !== raw));
+      return;
+    }
+    const known = packages.find((p) => [p.tracking_number, p.tracking_manual].some((v) => v && normCode(v) === code));
+    const reason = known && BON_PARCEL_DONE.has(known.status) ? `Déjà ${known.status.toLowerCase()}` : known ? "Pas encore sur un bordereau" : "Pas pour cette agence";
+    setRejects((r) => [{ code: raw, reason }, ...r.filter((x) => x.code !== raw)].slice(0, 20));
+  };
+
+  const validate = () => {
+    const byBon = new Map<string, string[]>();
+    for (const p of list) byBon.set(p.bonId, [...(byBon.get(p.bonId) ?? []), p.id]);
+    onConfirm(Array.from(byBon, ([bonId, packageIds]) => ({ bonId, packageIds })));
+  };
+
+  return <div className="space-y-4">
+    <section className="rounded-lg border border-slate-200 bg-white p-4">
+      <ScanField onScan={onScan} disabled={busy} placeholder="Scanner l'étiquette du colis" />
+    </section>
+    {rejects.length > 0 && <section className="rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-800">
+      {rejects.map((r) => <p key={r.code} className="flex justify-between gap-3 py-0.5"><span className="agent-mono break-all">{r.code}</span><span className="shrink-0 font-semibold">{r.reason}</span></p>)}
+    </section>}
+    <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+        <p className="text-[15px] font-bold">{list.length} colis scanné{list.length > 1 ? "s" : ""}</p>
+        {list.length > 0 && <button type="button" onClick={() => setScanned([])} disabled={busy} className="text-[13px] text-slate-500 underline">Vider</button>}
+      </div>
+      {list.length ? list.map((p) => <div key={p.id} className="flex items-center gap-3 border-b border-slate-100 px-4 py-2.5 last:border-0">
+        <span className="min-w-0 flex-1"><span className="agent-mono block break-all text-[13px] font-semibold">{p.tracking_number || p.tracking_manual}</span>
+          <span className="block truncate text-[12px] text-slate-500"><span className="agent-mono">{p.customer_code}</span> · {p.bonNumber}</span></span>
+        <button type="button" onClick={() => setScanned((s) => s.filter((id) => id !== p.id))} disabled={busy} aria-label="Retirer" className="grid h-9 w-9 place-items-center rounded-full text-slate-400 hover:bg-slate-50"><X size={16} /></button>
+      </div>) : <p className="px-4 py-10 text-center text-[14px] text-slate-500">Aucun colis scanné.</p>}
+    </section>
+    <button type="button" onClick={validate} disabled={busy || !list.length}
+      className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-md bg-[#0b2a5b] text-[15px] font-bold text-white disabled:bg-slate-300">
+      {busy ? <RefreshCw size={17} className="animate-spin" /> : <CheckCircle2 size={17} />}Rendre disponibles{list.length ? ` (${list.length})` : ""}
+    </button>
   </div>;
 }
 
