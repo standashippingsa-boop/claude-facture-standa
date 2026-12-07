@@ -121,19 +121,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     return <PortalHistoryBoundary realm="agent_reception" homePath="/reception"><main className="min-h-screen">{children}<ScrollToTopButton /></main></PortalHistoryBoundary>;
   }
 
-  // Staff: sidebar + kontni
+  // Personnel : barre de navigation en haut + contenu.
   return (
-    <PortalHistoryBoundary realm={role === "employe" ? "employe" : "admin"} homePath="/dashboard"><div className="flex min-h-screen">
-      <Sidebar staff={staff} open={menuOpen} onClose={closeMenu} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur lg:hidden">
-          <button type="button" onClick={openMenu} aria-label="Ouvrir le menu" className="grid h-10 w-10 place-items-center rounded-lg border border-line text-navy">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><line x1="4" y1="7" x2="20" y2="7" /><line x1="4" y1="12" x2="20" y2="12" /><line x1="4" y1="17" x2="20" y2="17" /></svg>
-          </button>
-          <span className="text-sm font-extrabold text-navy">STANDA</span>
-        </header>
-        <main className="min-w-0 flex-1 p-4 sm:p-5 lg:p-6">{children}<ScrollToTopButton /></main>
-      </div>
+    <PortalHistoryBoundary realm={role === "employe" ? "employe" : "admin"} homePath="/dashboard"><div className="staff-app min-h-screen">
+      <Sidebar staff={staff} open={menuOpen} onOpen={openMenu} onClose={closeMenu} />
+      <main className="staff-main mx-auto min-w-0 max-w-[1400px] px-4 pb-10 pt-6 sm:px-6 lg:px-7 lg:pt-8">{children}<ScrollToTopButton /></main>
     </div></PortalHistoryBoundary>
   );
 }

@@ -1,10 +1,11 @@
 "use client";
+import PageHeader from "@/components/PageHeader";
 import { useEffect, useState } from "react";
 import Loader, { BusyButton } from "@/components/Loader";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Trash2, Pencil, MapPin, Building2, BookOpen, ChevronRight, Check, Copy, ExternalLink, Link2, ArrowLeft, Calculator, Receipt, Mail, DollarSign, Users, Image, Store, Truck, Settings } from "@/components/icons";
+import { Plus, Trash2, Pencil, MapPin, BookOpen, Check, Copy, ExternalLink, Link2, ArrowLeft, Calculator, Receipt, Mail, DollarSign, Users, Image, Store, Truck, Settings } from "@/components/icons";
 import { SettingsGroup, SettingsRow, SwitchRow } from "@/components/SettingsUI";
 import Link from "next/link";
 import {
@@ -179,37 +180,37 @@ export default function SettingsPage() {
           <button type="button" aria-label="Retour" onClick={() => go(null)} className="-ml-2 grid h-11 w-11 place-items-center rounded-full text-ink transition hover:bg-mist">
             <ArrowLeft size={22} />
           </button>
-          <h1 className="text-xl font-bold text-ink">{current.title}</h1>
+          <h1 className="h-page">{current.title}</h1>
         </div>
       ) : (
-        <h1 className="text-2xl font-bold text-ink">Paramètres</h1>
+        <PageHeader title="Paramètres" />
       )}
 
       {!current && (
         <>
           <SettingsGroup title="Tarifs et factures">
-            <SettingsRow icon={<Calculator size={19} />} title="Tarifs" sub="Prix par ville, taux de change, compte central, articles à prix fixe" onClick={() => go("tarifs")} />
-            <SettingsRow icon={<Receipt size={19} />} title="Factures et calcul des prix" sub="Taxes, petits colis, pied de page, patente et conseils" onClick={() => go("factures")} />
+            <SettingsRow icon={<Calculator size={19} />} title="Tarifs" onClick={() => go("tarifs")} />
+            <SettingsRow icon={<Receipt size={19} />} title="Factures et calcul des prix" onClick={() => go("factures")} />
           </SettingsGroup>
 
           <SettingsGroup title="Clients">
-            <SettingsRow icon={<Mail size={19} />} title="Notifications clients" sub="Courriels, notifications téléphone et suivi des envois" onClick={() => go("notifications")} />
-            <SettingsRow icon={<DollarSign size={19} />} title="Programme d’affiliation" sub="Commissions et conditions des affiliés" onClick={() => go("affiliation")} />
+            <SettingsRow icon={<Mail size={19} />} title="Notifications clients" onClick={() => go("notifications")} />
+            <SettingsRow icon={<DollarSign size={19} />} title="Programme d’affiliation" onClick={() => go("affiliation")} />
           </SettingsGroup>
 
           <SettingsGroup title="Équipe">
-            <SettingsRow icon={<Users size={19} />} title="Personnel et agents de remise" sub="Comptes, rôles et points de retrait" onClick={() => go("personnel")} />
-            <SettingsRow icon={<BookOpen size={19} />} title="Guides et liens" sub="Manuels par rôle et liens des plateformes" onClick={() => go("guides")} />
+            <SettingsRow icon={<Users size={19} />} title="Personnel et agents de remise" onClick={() => go("personnel")} />
+            <SettingsRow icon={<BookOpen size={19} />} title="Guides et liens" onClick={() => go("guides")} />
           </SettingsGroup>
 
           <SettingsGroup title="Site public">
-            <SettingsRow icon={<Image size={19} />} title="Images du site" sub="Changer les photos du site public" href="/settings/site-images" />
-            <SettingsRow icon={<Store size={19} />} title="Agences et points de retrait" sub="Liste affichée sur la page /agences" href="/settings/agences" />
+            <SettingsRow icon={<Image size={19} />} title="Images du site" href="/settings/site-images" />
+            <SettingsRow icon={<Store size={19} />} title="Agences et points de retrait" href="/settings/agences" />
           </SettingsGroup>
 
           <SettingsGroup title="Système">
-            <SettingsRow icon={<Truck size={19} />} title="MCPACK et intégrations" sub="MCPACK, Ergens, extension Chrome et jetons API" onClick={() => go("integrations")} />
-            <SettingsRow icon={<Settings size={19} />} title="Maintenance" sub="Correction des colonnes Tracking" onClick={() => go("maintenance")} />
+            <SettingsRow icon={<Truck size={19} />} title="MCPACK et intégrations" onClick={() => go("integrations")} />
+            <SettingsRow icon={<Settings size={19} />} title="Maintenance" onClick={() => go("maintenance")} />
           </SettingsGroup>
         </>
       )}
@@ -217,8 +218,8 @@ export default function SettingsPage() {
       {panel === "guides" && (
         <>
       <section className="card p-5">
-        <div className="flex items-start gap-3"><div><h2 className="text-sm font-bold text-navy">Guides d’utilisation</h2><p className="mt-1 text-xs text-slate-500">Ouvrez le manuel adapté à chaque rôle avant de commencer les opérations.</p></div></div>
-        <div className="mt-4 grid gap-2 sm:grid-cols-3"><Link href="/guide" className="rounded-xl border border-line bg-mist px-3 py-3 text-sm font-bold text-navy transition hover:border-brand/40 hover:bg-brand/5">Guide administrateur</Link><Link href="/guide/employe" className="rounded-xl border border-line bg-mist px-3 py-3 text-sm font-bold text-navy transition hover:border-brand/40 hover:bg-brand/5">Guide employé</Link><Link href="/guide/agent-retrait" className="rounded-xl border border-line bg-mist px-3 py-3 text-sm font-bold text-navy transition hover:border-brand/40 hover:bg-brand/5">Guide point de retrait</Link></div>
+        <div className="flex items-start gap-3"><div><h2 className="text-sm font-bold text-navy">Guides d’utilisation</h2></div></div>
+        <div className="mt-4 grid gap-2 sm:grid-cols-3"><Link href="/guide" className="rounded-xl border border-line bg-mist px-3 py-3 text-sm font-bold text-navy transition hover:border-brand/40 hover:bg-brand/5">Guide administrateur</Link><Link href="/guide/employe" className="rounded-xl border border-line bg-mist px-3 py-3 text-sm font-bold text-navy transition hover:border-brand/40 hover:bg-brand/5">Guide employé</Link><Link href="/guide/agent-retrait" className="rounded-xl border border-line bg-mist px-3 py-3 text-sm font-bold text-navy transition hover:border-brand/40 hover:bg-brand/5">Guide agence</Link></div>
       </section>
 
       <PlatformLinksSection />
@@ -235,10 +236,6 @@ export default function SettingsPage() {
           </h2>
           <button className="btn" onClick={openNew}><Plus size={15} /> Ajouter une ville</button>
         </div>
-        <p className="text-xs text-slate-500">
-          Tout tarif yo an <b>USD</b>. Pri = Pwa × Prix/lb + Frais fixe.
-          Tax = Pwa × Tax/lb. Chak kliyan lye ak yon vil ak yon tip kont · lè w chanje tarif yon vil, tout <b>nouvo</b> fakti itilize nouvo tarif la otomatikman.
-        </p>
         <p className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2">
           <b>Petits colis 0,10 à 0,99 lb :</b> yo kalkile <b>Pwa × Prix/lb</b> vil la,
           menm jan ak tout lòt koli. Ex: 3.99 USD/lb × 0.60 lb = 2.39 USD.
@@ -312,9 +309,6 @@ export default function SettingsPage() {
       {/* ===== Taux de change ===== */}
       <section className="card p-5 space-y-3">
         <h2 className="text-[15px] font-bold text-ink">Taux de change</h2>
-        <p className="text-xs text-slate-500">
-          Tout <b>nouvo</b> fakti itilize taux sa a. Ansyen fakti yo pa chanje · taux ki te itilize lè yo te kreye a rete anrejistre nan bazdone a.
-        </p>
         <div className="flex items-center gap-3">
           <span className="text-sm font-semibold text-navy">1 USD =</span>
           <input className="input !w-32 text-right" type="number" step="0.01" value={rate}
@@ -334,7 +328,7 @@ export default function SettingsPage() {
         <h2 className="text-[15px] font-bold text-ink">Compte central business</h2>
         <p className="text-xs text-slate-500 bg-mist rounded-lg px-3 py-2 leading-relaxed">
           Kliyan biznis ki <b>poko gen pwòp kont yo</b> pase sou kont sa a. Li pa mare ak yon
-          sèl vil: li parèt nan <b>nenpòt Bon de Remise</b>, epi lè w ap fakti, ou chwazi vil
+          sèl vil: li parèt nan <b>nenpòt Bordereau de livraison</b>, epi lè w ap fakti, ou chwazi vil
           destinasyon an · se tarif vil sa a ki aplike.
         </p>
         <label className="block">
@@ -432,12 +426,12 @@ export default function SettingsPage() {
         </label>
         <label className="block">
           <span className="text-xs font-medium text-slate-500">
-            Lien direct MCPACK pour une Conduce · <code>{"{num}"}</code> = numéro
+            Lien direct MCPACK pour un manifeste · <code>{"{num}"}</code> = numéro
           </span>
           <input className="input mt-1 font-mono text-xs" placeholder="https://mcpack.exemple.com/conduce/{num}"
             value={mcpackConduceUrl} onChange={(e) => setMcpackConduceUrl(e.target.value)} />
           <span className="text-[11px] text-mute">
-            Permet d&apos;ouvrir directement la conduce sur MCPACK depuis Synchronisation → Importer des Conduces.
+            Permet d&apos;ouvrir directement le manifeste sur MCPACK depuis Synchronisation → Importer des Manifestes.
           </span>
         </label>
         <div className="-mx-5 border-y border-line">
@@ -445,10 +439,6 @@ export default function SettingsPage() {
         </div>
         <div className="border-t border-line pt-3 space-y-2">
           <p className="text-[13px] font-semibold text-ink">Composition des factures</p>
-          <p className="text-[11px] text-slate-500">
-            Kolòn <b>Prix USD / HTG</b> yo montre <b>sèlman pri transpò a</b>. Tax yo rete anrejistre
-            nan sistèm nan, men yo antre nan kalkil fakti a SÈLMAN si w aktive yo isit la.
-          </p>
           <div className="-mx-5 divide-y divide-line border-y border-line">
             <SwitchRow title="Taxe fixe" sub="Inclure la taxe fixe dans les factures" checked={taxFixOn} onChange={setTaxFixOn} />
             <SwitchRow title="Taxe DGA" sub="Inclure la taxe DGA dans les factures" checked={taxDgaOn} onChange={setTaxDgaOn} />
@@ -456,10 +446,6 @@ export default function SettingsPage() {
         </div>
         <div className="border-t border-line pt-3 space-y-2">
           <p className="text-[13px] font-semibold text-ink">Tarification des petits colis</p>
-          <p className="text-[11px] text-slate-500">
-            Lè administratè a chwazi mòd <b>Contrôle des petits colis</b> sou yon fakti, tout koli ki nan
-            entèval sa a pran pri fiks la.
-          </p>
           <div className="grid grid-cols-3 gap-3">
             <label className="block">
               <span className="text-xs text-slate-600">Poids min. (lb)</span>
@@ -508,11 +494,6 @@ export default function SettingsPage() {
       {/* ===== MAINTENANCE (V8.5) ===== */}
       <section className="card p-6 space-y-3">
         <h2 className="text-[15px] font-bold text-ink">Maintenance</h2>
-        <p className="text-xs text-slate-500">
-          <b>Tracking ID</b> se tout kòd ki kòmanse ak <b>WR</b>.
-          Tout lòt kòd se <b>Tracking Number</b>. Bouton sa a analize tout
-          bazdone a epi korije koli kote de kolòn sa yo melanje.
-        </p>
         <button className="btn btn-ghost border border-line" onClick={corrigerTracking}>
           Corriger les colonnes Tracking
         </button>
@@ -617,7 +598,6 @@ function McpackErgensSection({ onNotice }: { onNotice: (s: string) => void }) {
     <section className="space-y-3">
       <h2 className="text-[15px] font-bold text-ink">MCPACK & Ergens</h2>
       <div className="card p-5 space-y-4">
-        <p className="text-xs text-mute">Utilisé par le graphique « À payer à MCPACK » du tableau de bord. Les comptes Dokasav et Blic Express sont aussi reconnus par leur nom.</p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <label className="block"><span className="text-xs font-medium text-slate-500">Tarif MCPACK (USD par livre)</span>
             <input className="input mt-1" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} disabled={!ready} /></label>
@@ -630,12 +610,10 @@ function McpackErgensSection({ onNotice }: { onNotice: (s: string) => void }) {
             <img src={DOKASAV_LOGO} alt={DOKASAV_NAME} className="h-10 w-auto rounded" />
             <div>
               <p className="text-sm font-bold text-navy">{DOKASAV_NAME}</p>
-              <p className="text-xs text-mute">Partenaire. Ses clients, et Blic Express (client de Dokasav), reçoivent la facture au modèle Dokasav.</p>
             </div>
           </div>
           <label className="block"><span className="text-xs font-medium text-slate-500">Codes des clients Dokasav ({dokasavCount}) · un code par ligne ou séparés par des virgules</span>
             <textarea className="input mt-1 min-h-28 font-mono" value={dokasav} onChange={(e) => setDokasav(e.target.value)} placeholder={"MC-36578\nMC-40001\nMC-40002"} disabled={!ready} /></label>
-          <p className="text-xs text-mute">Ces codes comptent pour Dokasav dans « À payer à MCPACK ». Le compte Dokasav lui même est reconnu par son nom. Chaque client Dokasav doit être en compte VIP avec son prix par livre (fiche client, crayon).</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <label className="block"><span className="text-xs font-medium text-slate-500">Téléphone et WhatsApp Dokasav</span>
               <input className="input mt-1" value={brand.phone} onChange={setB("phone")} disabled={!ready} /></label>
@@ -815,7 +793,7 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
                 <option value="agent_reception">Agent de réception</option>
                 <option value="admin">Administrateur</option>
               </select></label>
-            {f.role === "agent_retrait" && <label className="block"><span className="text-xs font-medium text-slate-500">Zone / point de retrait *</span>
+            {f.role === "agent_retrait" && <label className="block"><span className="text-xs font-medium text-slate-500">Zone / agence *</span>
               <select className="input mt-1" value={f.pickup_ville_id} onChange={set("pickup_ville_id")}>
                 <option value="">Choisir une zone</option>
                 {zones.filter((v) => v.active).map((v) => <option key={v.id} value={v.id ?? ""}>{v.name}</option>)}
@@ -865,7 +843,7 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
               <input className="input mt-1" value={ef.phone} onChange={setE("phone")} /></label>
             <label className="block"><span className="text-xs font-medium text-slate-500">No Passeport / Carte d&apos;identité</span>
               <input className="input mt-1" value={ef.id_number} onChange={setE("id_number")} /></label>
-            {editing.role === "agent_retrait" && <label className="block"><span className="text-xs font-medium text-slate-500">Zone / point de retrait *</span>
+            {editing.role === "agent_retrait" && <label className="block"><span className="text-xs font-medium text-slate-500">Zone / agence *</span>
               <select className="input mt-1" value={ef.pickup_ville_id} onChange={setE("pickup_ville_id")}>
                 <option value="">Choisir une zone</option>
                 {zones.filter((v) => v.active || v.id === ef.pickup_ville_id).map((v) => <option key={v.id} value={v.id ?? ""}>{v.name}</option>)}
@@ -988,11 +966,6 @@ function AffiliateSettingsSection({ onNotice }: { onNotice: (s: string) => void 
   return (
     <section className="card p-6 space-y-3">
       <h2 className="text-[15px] font-bold text-ink">Programme d’affiliation</h2>
-      <p className="text-xs text-slate-500">
-        Montant versé à un affilié pour chaque facture générée par un client qu&apos;il a
-        parrainé, pendant la durée de son contrat · et le contrat PDF joint
-        automatiquement à le courriel d&apos;approbation.
-      </p>
       <label className="block max-w-xs">
         <span className="text-xs text-slate-600">Commission par facture qualifiée (USD)</span>
         <input className="input mt-1" type="number" step="0.01" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} />
@@ -1044,7 +1017,6 @@ function InvoiceAdviceSection({ onNotice }: { onNotice: (s: string) => void }) {
         <input className="input mt-1" value={patent} onChange={(e) => setPatent(e.target.value)} disabled={!loaded} placeholder="Numéro de patente" />
         <span className="mt-1 block text-[11px] text-slate-400">Laissé vide, aucune ligne Patente n'apparaît sur les factures.</span>
       </label>
-      <p className="text-xs text-slate-500">Conseils en kreyòl, imprimés en bas de chaque facture. Un conseil par ligne. Ils sont imprimés sur chaque facture PDF, sans jamais être coupés (un conseil trop long passe en entier sur la page suivante). 20 conseils maximum.</p>
       <textarea className="input min-h-[220px] font-normal leading-relaxed" value={text} onChange={(e) => setText(e.target.value)} disabled={!loaded} />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn" disabled={busy || !loaded} onClick={() => void save()}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
@@ -1107,10 +1079,6 @@ function EmailNotificationsSection() {
   return (
     <section className="card p-6 space-y-3">
       <h2 className="text-[15px] font-bold text-ink">Notifications courriel</h2>
-      <p className="text-xs text-slate-500">
-        Lè yon koli pase <b>« Reçu à Miami »</b> oswa <b>« Disponible »</b>, kliyan an resevwa yon imèl
-        otomatik. Sèvi ak tès sa a pou verifye ke sa mache <b>vre</b> · non sèlman sou papye.
-      </p>
 
       {diag && (
         <div className="text-xs bg-mist rounded-lg px-3 py-2 space-y-1">
@@ -1154,7 +1122,6 @@ function EmailNotificationsSection() {
       </div>
       <div className="rounded-lg border border-line p-3">
         <p className="text-xs font-semibold text-navy">Voir le courriel que reçoivent les clients</p>
-        <p className="mt-0.5 text-[11px] text-slate-500">Envoie le vrai modèle (exemple « MC-XXXXX », 2 colis) à l&apos;adresse plus haut.</p>
         <div className="mt-2 flex flex-wrap gap-2">
           <button type="button" className="btn btn-ghost border border-line" disabled={busy || !testTo.trim()} onClick={() => void sendSample("recu_miami")}>Exemple « Reçu à Miami »</button>
           <button type="button" className="btn btn-ghost border border-line" disabled={busy || !testTo.trim()} onClick={() => void sendSample("disponible")}>Exemple « Disponible »</button>
@@ -1233,10 +1200,7 @@ function NotificationQueueSection() {
   return (
     <section className="card p-6 space-y-3">
       <h2 className="text-[15px] font-bold text-ink">Suivi des notifications clients</h2>
-      <p className="text-xs text-slate-500">
-        Chaque colis qui passe <b>« Reçu à Miami »</b> ou <b>« Disponible »</b> entre dans une file d&apos;attente, quel que soit le bouton utilisé.
-        Toutes les minutes, le serveur envoie le courriel et la notification téléphone, et réessaie automatiquement en cas d&apos;échec. 7 derniers jours :
-      </p>
+      <p className="text-sm text-[#475467]">7 derniers jours</p>
       {lines === null ? <Loader inline /> : lines.length === 0 && !lastRun ? (
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Aucune notification enregistrée pour l&apos;instant. Si des colis ont changé de statut, vérifiez que le SQL de la file d&apos;attente a bien été exécuté dans Supabase.</p>
       ) : (
@@ -1337,11 +1301,6 @@ function ApiTokensSection({ onNotice }: { onNotice: (s: string) => void }) {
   return (
     <section className="card p-6 space-y-3">
       <h2 className="text-[15px] font-bold text-ink">API · Extension Chrome</h2>
-      <p className="text-xs text-slate-500">
-        Kreye yon token pou konekte ekstansyon Chrome MCPACK la. Kopye token an yon sèl fwa
-        epi kole l nan konfigirasyon ekstansyon an. Chak koli ki soti nan ekstansyon an
-        antre ak <b>Tracking ID</b> ak <b>Tracking Number</b> byen separe.
-      </p>
 
       <div className="flex gap-2 items-end flex-wrap">
         <label className="block">

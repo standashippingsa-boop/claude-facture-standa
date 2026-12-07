@@ -1,7 +1,8 @@
 "use client";
+import PageHeader from "@/components/PageHeader";
 import { useEffect, useMemo, useState } from "react";
 import Loader from "@/components/Loader";
-import { History, Trash2, Eye } from "@/components/icons";
+import { Trash2, Eye } from "@/components/icons";
 import RefreshButton from "@/components/RefreshButton";
 import Pagination from "@/components/Pagination";
 import FilterConsole from "@/components/FilterConsole";
@@ -105,17 +106,14 @@ export default function JournalPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3 flex-wrap">
-        <h1 className="text-xl font-extrabold text-navy flex items-center gap-2"><History size={20} /> Journal des modifications</h1>
-        <span className="badge bg-slate-100 text-slate-600">{filtered.length}</span>
-        <div className="flex-1" />
+      <PageHeader title="Journal des opérations" count={filtered.length}>
         <RefreshButton onRefresh={load} />
         {role === "admin" && (
-          <button className="btn btn-ghost border border-line text-red-600" onClick={clear}>
+          <button className="btn btn-ghost text-red-700" onClick={clear}>
             <Trash2 size={15} /> Effacer le journal
           </button>
         )}
-      </div>
+      </PageHeader>
 
       <FilterConsole query={search} onQueryChange={setSearch} queryPlaceholder="Utilisateur, détail, code, colis…"
         resultCount={filtered.length} onClear={clearFilters}

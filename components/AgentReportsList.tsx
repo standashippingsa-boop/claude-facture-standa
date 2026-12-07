@@ -29,7 +29,7 @@ export default function AgentReportsList() {
   };
   return <section id="rapports" className="card scroll-mt-20 overflow-hidden">
     <div className="flex items-start justify-between gap-3 border-b border-line p-4">
-      <div><h2 className="h-sec">Rapports des agences</h2><p className="mt-1 text-xs text-mute">Rapports PDF envoyés par les points de retrait après leurs remises (caisse, moyens de paiement, colis remis, soldes).</p></div>
+      <div><h2 className="h-sec">Rapports des agences</h2></div>
       <button type="button" onClick={() => void load()} aria-label="Actualiser" className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"><RefreshCw size={15} /></button>
     </div>
     {rows === null ? <div className="h-24 animate-pulse bg-slate-50" /> : rows.length ? <div className="max-h-96 divide-y divide-line overflow-auto">{rows.map((row) => {

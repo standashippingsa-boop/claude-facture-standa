@@ -5,8 +5,9 @@
  * client → affilié. Les règles (crédits, réservations, droits) sont dans la
  * base ; cet écran ne fait qu'appeler les fonctions sécurisées.
  */
+import PageHeader from "@/components/PageHeader";
 import { useEffect, useState } from "react";
-import { Download, Plus, Trophy, UserPlus } from "@/components/icons";
+import { Download, Plus, UserPlus } from "@/components/icons";
 import Loader, { BusyButton } from "@/components/Loader";
 import RefreshButton from "@/components/RefreshButton";
 import { supabase } from "@/lib/supabase";
@@ -78,10 +79,7 @@ export default function ChallengeAdminPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="h-page flex items-center gap-2"><Trophy size={22} /> CHALLENGE DE NOËL</h1>
-        <RefreshButton onRefresh={load} />
-      </div>
+      <PageHeader title="Challenge de Noël"><RefreshButton onRefresh={load} /></PageHeader>
 
       {/* Campagne */}
       <section className="card space-y-3 p-5">
@@ -97,7 +95,6 @@ export default function ChallengeAdminPage() {
           <label className="block text-xs font-bold text-mute">Fin (vide = sans fin)<input type="datetime-local" className="input mt-1" value={toLocal(campaign.end_at)} onChange={(e) => setCampaign({ ...campaign, end_at: fromLocal(e.target.value) })} /></label>
         </div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={campaign.allow_repeat_wins} onChange={(e) => setCampaign({ ...campaign, allow_repeat_wins: e.target.checked })} /> Un participant peut gagner plusieurs récompenses</label>
-        <p className="text-xs text-mute">Seuls les colis passés à « Livré » (payés et remis) pendant la période sont crédités. En brouillon, rien n&apos;est visible ni crédité.</p>
         <BusyButton className="btn btn-brand" onClick={saveCampaignForm} busy={busy}>Enregistrer la campagne</BusyButton>
       </section>
 
@@ -163,8 +160,7 @@ export default function ChallengeAdminPage() {
 
       {/* Participation des affiliés : seuls les affiliés validés cumulent les livres de leurs filleuls */}
       <section className="card space-y-3 p-5">
-        <div><h2 className="h-sec">Participation des affiliés{enrollments ? ` · ${enrollments.filter((a) => a.enrollment === "approved").length} validé(s)` : ""}</h2>
-          <p className="text-[11px] text-slate-500">Un affilié non validé participe comme un client : ses propres livres comptent pour lui, celles de ses filleuls restent à chaque filleul. La validation compte pour les colis livrés à partir de maintenant.</p></div>
+        <div><h2 className="h-sec">Participation des affiliés{enrollments ? ` · ${enrollments.filter((a) => a.enrollment === "approved").length} validé(s)` : ""}</h2></div>
         {enrollments === null
           ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Migration à exécuter dans Supabase : supabase/20261022_challenge_affiliate_enrollment.sql</p>
           : enrollments.length === 0 ? <p className="text-sm text-mute">Aucun affilié actif.</p>
@@ -184,7 +180,6 @@ export default function ChallengeAdminPage() {
         <h2 className="h-sec">Affiliés</h2>
         <div>
           <p className="text-xs font-bold text-mute">Promouvoir un client en affilié</p>
-          <p className="text-[11px] text-slate-500">Il quitte le réseau de son parrain maintenant ; ses anciens crédits restent au parrain. Il reçoit un lien et un code.</p>
           <div className="mt-2 flex gap-2">
             <input className="input max-w-xs font-mono" placeholder="MC-12345" value={promoteCode} onChange={(e) => setPromoteCode(e.target.value)} />
             <button type="button" className="btn" disabled={busy || !promoteCode.trim()} onClick={() => { if (confirm(`Promouvoir ${promoteCode.trim()} en affilié ?`)) void run(async () => { const res = await promoteClientToAffiliate(promoteCode); setPromoteCode(""); notify.success(`Code affilié : ${res.code}`); }, "Client promu affilié."); }}><UserPlus size={14} /> Promouvoir</button>
@@ -193,7 +188,6 @@ export default function ChallengeAdminPage() {
         {affiliates.some((a) => !a.client_id) && (
           <div>
             <p className="text-xs font-bold text-mute">Affiliés existants à relier à leur compte client</p>
-            <p className="text-[11px] text-slate-500">Une fois relié, l&apos;affilié voit son challenge et son réseau dans son espace client.</p>
             <div className="mt-2 space-y-2">{affiliates.filter((a) => !a.client_id).map((a) => (
               <div key={a.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="min-w-[180px] font-semibold">{a.fullname} <span className="text-xs text-mute">· {a.code}</span></span>

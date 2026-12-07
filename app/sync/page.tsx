@@ -1,6 +1,7 @@
 "use client";
+import PageHeader from "@/components/PageHeader";
 import { useEffect, useRef, useState } from "react";
-import { Upload, CheckCircle2, RefreshCw, FileText, X, Image } from "@/components/icons";
+import { Upload, CheckCircle2, RefreshCw, FileText, Image } from "@/components/icons";
 import { BusyButton } from "@/components/Loader";
 import { parseMcpackWorkbook } from "@/lib/xlsx";
 import { validateUpload } from "@/lib/upload";
@@ -300,17 +301,13 @@ export default function SyncPage() {
 
   return (
     <div className="space-y-4 max-w-4xl">
-      <h1 className="text-xl font-extrabold text-navy">Synchronisation MCPACK</h1>
+      <PageHeader title="Synchronisation MCPACK" />
 
       <ReceptionScanner />
 
       <ImportConduces />
 
       <div className="card p-6">
-        <p className="text-sm text-slate-600 mb-4">
-          1. Sou MCPACK, klike <b>Exportar XLS</b>. &nbsp;2. Chwazi fichye a isit la. &nbsp;
-          3. Verifye rezime a epi <b>Valider l'importation</b>. Doublon yo p ap janm ajoute 2 fwa.
-        </p>
         <label className="flex flex-col items-center justify-center gap-3 border-2 border-dashed border-line rounded-xl py-10 cursor-pointer hover:border-navy-light transition-colors">
           <Upload className="text-navy-light" />
           <span className="text-sm font-semibold text-navy">Synchroniser MCPACK · chwazi fichye Excel la</span>

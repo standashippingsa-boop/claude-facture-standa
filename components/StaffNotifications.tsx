@@ -14,7 +14,7 @@ type StaffNotification = {
   created_at: string;
   read_at: string | null;
 };
-type Variant = "sidebar" | "icon" | "section";
+type Variant = "sidebar" | "icon" | "section" | "bar";
 
 const formatDate = (value: string) => new Intl.DateTimeFormat("fr-CA", {
   day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
@@ -93,7 +93,7 @@ export default function StaffNotifications({ variant = "icon" }: { variant?: Var
     if (!loading && !unread.length) return null;
     return <section className="card overflow-hidden border border-blue-100">
       <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-        <div className="flex items-center gap-2"><BellRing size={17} className="text-brand" /><div><h2 className="h-sec">Notifications d&apos;opérations</h2><p className="mt-0.5 text-xs text-mute">Paiements reçus en agence, Bons de remise à traiter et changements des affiliés.</p></div></div>
+        <div className="flex items-center gap-2"><BellRing size={17} className="text-brand" /><h2 className="h-sec">Notifications</h2></div>
         {unread.length > 0 && <button type="button" disabled={updating} onClick={() => void markRead()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 text-xs font-bold text-navy hover:bg-slate-50 disabled:opacity-50">{updating ? <LoaderCircle size={15} className="animate-spin" /> : <CheckCheck size={15} />}Tout lire</button>}
       </div>
       {loading ? <div className="grid min-h-24 place-items-center"><LoaderCircle size={20} className="animate-spin text-slate-400" /></div> : <div className="divide-y divide-line">{unread.slice(0, 6).map((item) => <NotificationRow key={item.id} item={item} icon={<Icon kind={item.kind} />} onOpen={openNotification} />)}</div>}
@@ -105,6 +105,8 @@ export default function StaffNotifications({ variant = "icon" }: { variant?: Var
     : <Bell size={20} />;
   const triggerClass = variant === "sidebar"
     ? "flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-white/85 transition hover:bg-white/10 hover:text-white"
+    : variant === "bar"
+    ? "relative grid h-10 w-10 place-items-center rounded-[10px] text-[#475467] transition hover:bg-[#f4f6fa] hover:text-ink"
     : "relative grid h-10 w-10 place-items-center rounded-xl text-white/90 transition hover:bg-white/10 hover:text-white";
   return <div className="relative">
     <button type="button" onClick={() => setOpen((value) => !value)} aria-label="Notifications" aria-expanded={open} className={triggerClass}>

@@ -1,7 +1,8 @@
 "use client";
 
+import PageHeader from "@/components/PageHeader";
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, MessageSquareText, Star } from "@/components/icons";
+import { Eye, EyeOff, Star } from "@/components/icons";
 import Loader, { Spinner } from "@/components/Loader";
 import RefreshButton from "@/components/RefreshButton";
 import { supabase } from "@/lib/supabase";
@@ -73,13 +74,7 @@ export default function ReviewsAdminPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="h-page flex items-center gap-2"><MessageSquareText size={22} /> Commentaires</h1>
-          <p className="mt-0.5 text-sm text-mute">Modérez les avis publiés sur le site public.</p>
-        </div>
-        <RefreshButton onRefresh={load} />
-      </div>
+      <PageHeader title="Avis clients"><RefreshButton onRefresh={load} /></PageHeader>
 
 
       {reviews === null ? <Loader inline /> : <>

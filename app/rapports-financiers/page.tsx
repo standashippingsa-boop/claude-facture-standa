@@ -1,8 +1,9 @@
 "use client";
 
+import PageHeader from "@/components/PageHeader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Banknote, BarChart3, CalendarDays, ChevronDown, CheckCircle2, CircleDollarSign, Download, FileText, History, Landmark, RefreshCw, Scale, UsersRound, WalletCards } from "@/components/icons";
+import { ArrowLeft, CalendarDays, ChevronDown, CheckCircle2, CircleDollarSign, Download, FileText, History, RefreshCw, UsersRound, WalletCards } from "@/components/icons";
 import Loader, { Spinner } from "@/components/Loader";
 import ClientPaymentForm, { PaymentModal, type ClientPaymentSubmit } from "@/components/ClientPaymentForm";
 import { invoiceStatusLines } from "@/lib/payment-allocation";
@@ -34,6 +35,14 @@ const htg = (value: unknown) => `${new Intl.NumberFormat("fr-HT", { maximumFract
 const dateText = (value: string) => value ? new Date(value).toLocaleDateString("fr-CA", { day: "numeric", month: "short", year: "numeric" }) : "·";
 const dateInput = (value: Date) => value.toISOString().slice(0, 10);
 const PAYMENT_METHODS = ["Espèces", "MonCash", "NatCash", "Zelle", "Virement bancaire"];
+const ROLE_LABEL: Record<string, string> = { admin: "Administration", employe: "Employé", agent_retrait: "Agence", agent_reception: "Réception" };
+const roleLabel = (role: string | null | undefined) => ROLE_LABEL[role ?? ""] ?? "Non précisé";
+/** Argent réellement reçu, dans la devise donnée par le client. */
+const cashOf = (rows: Array<{ currency: string; amount: number }>) => rows.reduce((total, row) => ({
+  usd: total.usd + (row.currency === "USD" ? money(row.amount) : 0),
+  htg: total.htg + (row.currency === "HTG" ? money(row.amount) : 0)
+}), { usd: 0, htg: 0 });
+const cashText = (cash: { usd: number; htg: number }) => [cash.usd ? `${usd(cash.usd)} reçus en dollars` : "", cash.htg ? `${htg(cash.htg)} reçus en gourdes` : ""].filter(Boolean).join(" · ") || "Aucun encaissement";
 
 function csvCell(value: unknown) {
   return `"${String(value ?? "").replaceAll('"', '""')}"`;
@@ -126,8 +135,13 @@ export default function RapportsFinanciersPage() {
 
   const zoneInvoices = useMemo(() => (data?.invoices ?? []).filter((invoice) => customerMatchesCity(invoice.customer_code)), [customerMatchesCity, data?.invoices]);
   const receivedUsd = useMemo(() => payments.reduce((total, payment) => total + money(payment.amount_usd), 0), [payments]);
-  const receivedHtg = useMemo(() => payments.reduce((total, payment) => total + money(payment.amount_htg), 0), [payments]);
-  const paidInvoices = useMemo(() => zoneInvoices.filter((invoice) => paymentStatusFromAmounts(invoice) === "Payé" && invoice.has_pdf).length, [zoneInvoices]);
+  const cash = useMemo(() => cashOf(payments), [payments]);
+  // Factures émises dans la période et entièrement réglées.
+  const periodInvoices = useMemo(() => zoneInvoices.filter((invoice) => {
+    const day = String(invoice.created_at ?? "").slice(0, 10);
+    return invoice.has_pdf && (!from || day >= from) && (!to || day <= to);
+  }), [from, to, zoneInvoices]);
+  const paidInvoices = useMemo(() => periodInvoices.filter((invoice) => paymentStatusFromAmounts(invoice) === "Payé").length, [periodInvoices]);
 
   const balances = useMemo(() => {
     const rows = new Map<string, BalanceRow>();
@@ -157,18 +171,19 @@ export default function RapportsFinanciersPage() {
   const totalBalanceHtg = useMemo(() => balances.reduce((total, row) => total + row.htg, 0), [balances]);
   const byMethod = useMemo(() => PAYMENT_METHODS.map((method) => {
     const rows = payments.filter((payment) => payment.payment_method === method);
-    return { method, count: rows.length, usd: rows.reduce((total, row) => total + money(row.amount_usd), 0), htg: rows.reduce((total, row) => total + money(row.amount_htg), 0) };
+    return { method, count: rows.length, usd: rows.reduce((total, row) => total + money(row.amount_usd), 0), cash: cashOf(rows) };
   }).filter((row) => row.count), [payments]);
   const byCollector = useMemo(() => {
-    const rows = new Map<string, { name: string; source: string; count: number; usd: number; htg: number }>();
+    const rows = new Map<string, { name: string; source: string; count: number; usd: number; cash: { usd: number; htg: number } }>();
     for (const payment of payments) {
       const name = payment.received_by_name || "Non précisé";
       const key = `${name}::${payment.recorded_by_role || ""}`;
-      const current = rows.get(key) ?? { name, source: payment.recorded_by_role === "admin" ? "Administrateur" : "Point de retrait", count: 0, usd: 0, htg: 0 };
-      current.count += 1; current.usd = money(current.usd + money(payment.amount_usd)); current.htg = money(current.htg + money(payment.amount_htg));
+      const current = rows.get(key) ?? { name, source: roleLabel(payment.recorded_by_role), count: 0, usd: 0, cash: { usd: 0, htg: 0 } };
+      current.count += 1; current.usd = money(current.usd + money(payment.amount_usd));
+      current.cash = { usd: money(current.cash.usd + (payment.currency === "USD" ? money(payment.amount) : 0)), htg: money(current.cash.htg + (payment.currency === "HTG" ? money(payment.amount) : 0)) };
       rows.set(key, current);
     }
-    return Array.from(rows.values()).sort((left, right) => right.usd - left.usd || right.htg - left.htg || left.name.localeCompare(right.name));
+    return Array.from(rows.values()).sort((left, right) => right.usd - left.usd || left.name.localeCompare(right.name));
   }, [payments]);
 
   const customerHistory = useMemo(() => {
@@ -258,7 +273,7 @@ export default function RapportsFinanciersPage() {
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.reason || "Clôture impossible.");
       setSettleConfirm(false);
-      setSettleNotice({ type: "ok", text: `Rapport de ${cityName} clôturé : ${result.settled} paiement(s), ${usd(result.total_usd)} et ${htg(result.total_htg)}. Les clients avec un solde restent dans la liste.` });
+      setSettleNotice({ type: "ok", text: `Caisse ${cityName} clôturée : ${result.settled} paiement(s), ${usd(result.total_usd)} et ${htg(result.total_htg)}.` });
       await load();
     } catch (error) {
       setSettleNotice({ type: "error", text: error instanceof Error ? error.message : "Clôture impossible." });
@@ -282,28 +297,28 @@ export default function RapportsFinanciersPage() {
   };
 
   return <div className="space-y-5 pb-10">
-    <div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="h-page flex items-center gap-2"><BarChart3 size={23} /> Rapports financiers</h1><p className="mt-1 text-sm text-mute">Encaissements, soldes et reçus confirmés dans une seule vue.</p></div><div className="flex gap-2"><button type="button" onClick={() => window.location.reload()} className="btn btn-ghost inline-flex items-center gap-2"><RefreshCw size={16} /> Actualiser</button><button type="button" disabled={!payments.length} onClick={exportPayments} className="btn btn-primary inline-flex items-center gap-2 disabled:opacity-50"><Download size={16} /> Exporter</button></div></div>
-    <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Budget">{([["standa", "Budget STANDA"], ["ergens", "Ergens (Dokasav, Blic)"]] as const).map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={business === key} onClick={() => setBusiness(key)} className={`rounded-lg px-4 py-2 text-sm font-bold transition ${business === key ? "bg-navy text-white" : "border border-line bg-white text-navy hover:border-navy/40"}`}>{label}</button>)}<span className="text-xs text-mute">{business === "ergens" ? "Argent des clients Ergens, suivi à part : il ne compte pas dans le budget STANDA." : "Clients STANDA seulement : l’argent des clients Ergens est à part."}</span></div>
+    <PageHeader title="Encaissements"><div className="flex gap-2"><button type="button" onClick={() => window.location.reload()} className="btn btn-ghost inline-flex items-center gap-2"><RefreshCw size={16} /> Actualiser</button><button type="button" disabled={!payments.length} onClick={exportPayments} className="btn btn-primary inline-flex items-center gap-2 disabled:opacity-50"><Download size={16} /> Exporter</button></div></PageHeader>
+    <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Budget">{([["standa", "Budget STANDA"], ["ergens", "Ergens (Dokasav, Blic)"]] as const).map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={business === key} onClick={() => setBusiness(key)} className={`min-h-10 rounded-[10px] px-4 text-sm transition ${business === key ? "bg-navy font-semibold text-white" : "border border-[#d0d5dd] bg-white text-ink hover:border-navy"}`}>{label}</button>)}</div>
     <section className="card grid gap-3 p-4 md:grid-cols-4"><label><span className="text-xs font-bold uppercase tracking-wide text-slate-500">Ville</span><select className="input mt-1" value={villeId} onChange={(event) => setVilleId(event.target.value)}><option value="">Toutes les villes</option>{(data?.villes ?? []).filter((city) => city.active).map((city) => <option value={city.id} key={city.id}>{city.name}</option>)}</select></label><label><span className="text-xs font-bold uppercase tracking-wide text-slate-500">Du</span><input className="input mt-1" type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></label><label><span className="text-xs font-bold uppercase tracking-wide text-slate-500">Au</span><input className="input mt-1" type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></label><label className="flex items-end gap-2 pb-2.5 text-sm font-semibold text-slate-600"><input type="checkbox" className="h-4 w-4" checked={showSettled} onChange={(event) => setShowSettled(event.target.checked)} />Inclure les paiements clôturés</label></section>
     {loading ? <div className="card py-16"><Loader inline size={56} /></div> : <>
-      {data && !data.settlement_ready && <p className="card border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">Clôture du rapport indisponible : exécutez supabase/20260920_report_settlement.sql dans Supabase SQL Editor, puis actualisez.</p>}
+      {data && !data.settlement_ready && <p className="card border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">Clôture de caisse indisponible.</p>}
       {data?.settlement_ready && <SettlementPanel cityName={cityName} count={settleCandidates.length} totalUsd={settleTotals.usd} totalHtg={settleTotals.htg} confirming={settleConfirm} busy={settleBusy} onAsk={() => { setSettleNotice(null); setSettleConfirm(true); }} onCancel={() => setSettleConfirm(false)} onConfirm={() => void settleReport()} />}
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Metric icon={<Banknote size={20} />} label="Encaissements de la période" value={usd(receivedUsd)} hint={htg(receivedHtg)} tone="bg-emerald-50 text-emerald-700" /><Metric icon={<WalletCards size={20} />} label="Transactions enregistrées" value={payments.length} hint="Chaque paiement conserve son reçu" tone="bg-blue-50 text-blue-700" /><Metric icon={<Landmark size={20} />} label="Factures réglées" value={paidInvoices} hint="Dans la ville sélectionnée" tone="bg-indigo-50 text-indigo-700" /><Metric icon={<UsersRound size={20} />} label="Soldes à recevoir" value={usd(totalBalanceUsd)} hint={`${htg(totalBalanceHtg)} · ${balances.length} client(s)`} tone="bg-amber-50 text-amber-700" /></section>
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><Metric navy label="Encaissé · équivalent USD" value={usd(receivedUsd)} hint={cashText(cash)} /><Metric label="Paiements" value={payments.length} /><Metric label="Factures soldées" value={`${paidInvoices} / ${periodInvoices.length}`} hint="Émises sur la période" /><Metric warn label="Créances clients" value={usd(totalBalanceUsd)} hint={`${htg(totalBalanceHtg)} · ${balances.length} compte${balances.length > 1 ? "s" : ""}`} /></section>
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <ReportSection id="methods" openId={openSection} onOpen={setOpenSection} icon={<WalletCards size={20} />} tone="bg-blue-50 text-blue-700" title="Par moyen de paiement" summary={`${byMethod.length} moyen${byMethod.length > 1 ? "s" : ""} · ${usd(receivedUsd)}`}>
-          <BreakdownRows rows={byMethod.map((row) => ({ label: row.method, sublabel: `${row.count} transaction${row.count > 1 ? "s" : ""}`, usd: row.usd, htg: row.htg }))} empty="Aucun encaissement dans cette période." />
+          <BreakdownRows rows={byMethod.map((row) => ({ label: row.method, sublabel: `${row.count} paiement${row.count > 1 ? "s" : ""}`, usd: row.usd, cash: row.cash }))} empty="Aucun encaissement dans cette période." />
         </ReportSection>
-        <ReportSection id="collectors" openId={openSection} onOpen={setOpenSection} icon={<UsersRound size={20} />} tone="bg-indigo-50 text-indigo-700" title="Par personne qui a encaissé" summary={`${byCollector.length} personne${byCollector.length > 1 ? "s" : ""}`}>
-          <BreakdownRows rows={byCollector.map((row) => ({ label: row.name, sublabel: `${row.source} · ${row.count} transaction${row.count > 1 ? "s" : ""}`, usd: row.usd, htg: row.htg }))} empty="Aucun encaissement dans cette période." />
+        <ReportSection id="collectors" openId={openSection} onOpen={setOpenSection} icon={<UsersRound size={20} />} tone="bg-indigo-50 text-indigo-700" title="Par encaisseur" summary={`${byCollector.length} personne${byCollector.length > 1 ? "s" : ""}`}>
+          <BreakdownRows rows={byCollector.map((row) => ({ label: row.name, sublabel: `${row.source} · ${row.count} paiement${row.count > 1 ? "s" : ""}`, usd: row.usd, cash: row.cash }))} empty="Aucun encaissement dans cette période." />
         </ReportSection>
-        <ReportSection id="payments" openId={openSection} onOpen={setOpenSection} icon={<FileText size={20} />} tone="bg-emerald-50 text-emerald-700" title="Derniers paiements et reçus" summary={`${payments.length} paiement${payments.length > 1 ? "s" : ""} · reçus imprimables`}>
-          <div className="max-h-[500px] overflow-auto"><table className="w-full min-w-[850px] text-sm"><thead><tr>{["Date", "Facture", "Client", "Montant", "Moyen", "Reçu par", "Reçu"].map((title) => <th className="th" key={title}>{title}</th>)}</tr></thead><tbody>{payments.length ? payments.map((payment, index) => { const invoice = invoiceById.get(payment.invoice_id); const customer = invoice ? customerByCode.get(invoice.customer_code) : undefined; return <tr className={index % 2 ? "bg-mist" : ""} key={payment.id}><td className="td whitespace-nowrap">{dateText(payment.created_at)}</td><td className="td font-bold text-navy">{invoice?.invoice_number ?? "·"}</td><td className="td"><b>{invoice?.customer_code ?? "·"}</b>{customer && <span className="mt-0.5 block text-xs text-slate-500">{[customer.fullname, customer.surname].filter(Boolean).join(" ") || "·"}</span>}</td><td className="td text-right font-bold">{payment.currency === "USD" ? usd(payment.amount) : htg(payment.amount)}</td><td className="td">{payment.payment_method || "Espèces"}{payment.payment_reference && <span className="mt-0.5 block text-xs text-slate-500">{payment.payment_reference}</span>}</td><td className="td">{payment.received_by_name || "·"}<span className="mt-0.5 block text-xs text-slate-500">{payment.recorded_by_role === "admin" ? "Admin direct" : "Point de retrait"}</span>{payment.settled_at && <span className="mt-1 inline-block rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800">Clôturé le {dateText(payment.settled_at)}</span>}</td><td className="td"><Link className="inline-flex items-center gap-1 text-xs font-bold text-navy underline" href={`/rapports-financiers/recu/${payment.id}`}><FileText size={14} /> Reçu</Link></td></tr>; }) : <tr><td colSpan={7} className="py-10 text-center text-slate-400">Aucun paiement dans cette période.</td></tr>}</tbody></table></div>
+        <ReportSection id="payments" openId={openSection} onOpen={setOpenSection} icon={<FileText size={20} />} tone="bg-emerald-50 text-emerald-700" title="Paiements" summary={`${payments.length} paiement${payments.length > 1 ? "s" : ""}`}>
+          <div className="max-h-[500px] overflow-auto"><table className="w-full min-w-[850px] text-sm"><thead><tr>{["Date", "Facture", "Client", "Montant", "Moyen", "Reçu par", "Reçu"].map((title) => <th className="th" key={title}>{title}</th>)}</tr></thead><tbody>{payments.length ? payments.map((payment, index) => { const invoice = invoiceById.get(payment.invoice_id); const customer = invoice ? customerByCode.get(invoice.customer_code) : undefined; return <tr className={index % 2 ? "bg-mist" : ""} key={payment.id}><td className="td whitespace-nowrap">{dateText(payment.created_at)}</td><td className="td font-bold text-navy">{invoice?.invoice_number ?? "·"}</td><td className="td"><b>{invoice?.customer_code ?? "·"}</b>{customer && <span className="mt-0.5 block text-xs text-slate-500">{[customer.fullname, customer.surname].filter(Boolean).join(" ") || "·"}</span>}</td><td className="td text-right font-bold">{payment.currency === "USD" ? usd(payment.amount) : htg(payment.amount)}</td><td className="td">{payment.payment_method || "Espèces"}{payment.payment_reference && <span className="mt-0.5 block text-xs text-slate-500">{payment.payment_reference}</span>}</td><td className="td">{payment.received_by_name || "·"}<span className="mt-0.5 block text-xs text-slate-500">{roleLabel(payment.recorded_by_role)}</span>{payment.settled_at && <span className="mt-1 inline-block rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800">Clôturé le {dateText(payment.settled_at)}</span>}</td><td className="td"><Link className="inline-flex items-center gap-1 text-xs font-bold text-navy underline" href={`/rapports-financiers/recu/${payment.id}`}><FileText size={14} /> Reçu</Link></td></tr>; }) : <tr><td colSpan={7} className="py-10 text-center text-slate-400">Aucun paiement dans cette période.</td></tr>}</tbody></table></div>
         </ReportSection>
-        <ReportSection id="balances" openId={openSection} onOpen={setOpenSection} icon={<CalendarDays size={20} />} tone="bg-amber-50 text-amber-700" title="Clients avec un solde à régler" summary={`${balances.length} client${balances.length > 1 ? "s" : ""} · ${usd(totalBalanceUsd)}`} note="Seuls les soldes d'au moins 50 HTG sont retenus. Les petites différences sont réglées automatiquement.">
+        <ReportSection id="balances" openId={openSection} onOpen={setOpenSection} icon={<CalendarDays size={20} />} tone="bg-amber-50 text-amber-700" title="Créances clients" summary={`${balances.length} client${balances.length > 1 ? "s" : ""} · ${usd(totalBalanceUsd)}`}>
           <div className="max-h-[430px] overflow-auto"><table className="w-full min-w-[760px] text-sm"><thead><tr>{["Client", "Ville", "Factures", "Solde USD", "Solde HTG", "Dernière facture", "Action"].map((title) => <th className="th" key={title}>{title}</th>)}</tr></thead><tbody>{balances.length ? balances.map((row, index) => { const customer = customerByCode.get(row.customerCode); return <tr key={row.customerCode} className={index % 2 ? "bg-mist" : ""}><td className="td"><b className="text-navy">{row.customerCode}</b>{row.customerName && <span className="mt-0.5 block text-xs text-slate-500">{row.customerName}</span>}</td><td className="td">{cityById.get(customer?.ville_id ?? "") ?? "·"}</td><td className="td">{row.invoiceCount}<span className="mt-0.5 block text-[11px] text-slate-500">À partir de {row.oldestInvoiceNumber}</span></td><td className="td text-right font-bold text-amber-800">{usd(row.usd)}</td><td className="td text-right font-bold text-amber-800">{htg(row.htg)}</td><td className="td whitespace-nowrap">{dateText(row.latestAt)}</td><td className="td"><button type="button" onClick={() => { setPaymentCustomer(row.customerCode); setPaymentError(null); }} className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-navy px-3 text-xs font-bold text-white hover:bg-navy-light"><CircleDollarSign size={14} /> Encaisser</button></td></tr>; }) : <tr><td colSpan={7} className="py-10 text-center text-slate-400">Aucun solde à recevoir pour cette sélection.</td></tr>}</tbody></table></div>
         </ReportSection>
-        <ReportSection id="history" openId={openSection} onOpen={setOpenSection} icon={<History size={20} />} tone="bg-slate-100 text-slate-700" title="Historique financier des clients" summary={`${customerHistory.length} client${customerHistory.length > 1 ? "s" : ""}`} note="Toutes les factures et tous les paiements enregistrés, par client. « Solde restant » reste visible tant qu'un acompte ou un paiement partiel n'a pas couvert toute la facture.">
-          <div className="max-h-[430px] overflow-auto"><table className="w-full min-w-[920px] text-sm"><thead><tr>{["Client", "Ville", "Factures", "Total payé USD", "Total payé HTG", "Solde restant", "Dernière activité"].map((title) => <th className="th" key={title}>{title}</th>)}</tr></thead><tbody>{customerHistory.length ? customerHistory.map((row, index) => { const owes = row.balanceUsd > 0.009 || row.balanceHtg > 0.009; return <tr key={row.code} className={index % 2 ? "bg-mist" : ""}><td className="td"><b className="text-navy">{row.code}</b>{row.name && <span className="mt-0.5 block text-xs text-slate-500">{row.name}</span>}</td><td className="td">{row.city || "·"}</td><td className="td">{row.invoiceCount}</td><td className="td text-right font-bold">{usd(row.paidUsd)}</td><td className="td text-right font-bold">{htg(row.paidHtg)}</td><td className="td text-right">{owes ? <span className="font-bold text-amber-800">{usd(row.balanceUsd)} <span className="block text-[11px] font-semibold">{htg(row.balanceHtg)}</span></span> : <span className="badge bg-emerald-100 text-emerald-700">Payé</span>}</td><td className="td whitespace-nowrap">{dateText(row.lastPaymentAt || row.lastInvoiceAt)}</td></tr>; }) : <tr><td colSpan={7} className="py-10 text-center text-slate-400">Aucun historique pour cette sélection.</td></tr>}</tbody></table></div>
+        <ReportSection id="history" openId={openSection} onOpen={setOpenSection} icon={<History size={20} />} tone="bg-slate-100 text-slate-700" title="Historique des clients" summary={`${customerHistory.length} client${customerHistory.length > 1 ? "s" : ""}`}>
+          <div className="max-h-[430px] overflow-auto"><table className="w-full min-w-[920px] text-sm"><thead><tr>{["Client", "Ville", "Factures", "Total payé (équiv. USD)", "Solde restant", "Dernière activité"].map((title) => <th className="th" key={title}>{title}</th>)}</tr></thead><tbody>{customerHistory.length ? customerHistory.map((row, index) => { const owes = row.balanceUsd > 0.009 || row.balanceHtg > 0.009; return <tr key={row.code} className={index % 2 ? "bg-mist" : ""}><td className="td"><b className="text-navy">{row.code}</b>{row.name && <span className="mt-0.5 block text-xs text-slate-500">{row.name}</span>}</td><td className="td">{row.city || "·"}</td><td className="td">{row.invoiceCount}</td><td className="td text-right font-semibold">{usd(row.paidUsd)}</td><td className="td text-right">{owes ? <span className="font-bold text-amber-800">{usd(row.balanceUsd)} <span className="block text-[11px] font-semibold">{htg(row.balanceHtg)}</span></span> : <span className="badge bg-emerald-100 text-emerald-700">Soldé</span>}</td><td className="td whitespace-nowrap">{dateText(row.lastPaymentAt || row.lastInvoiceAt)}</td></tr>; }) : <tr><td colSpan={6} className="py-10 text-center text-slate-400">Aucun historique pour cette sélection.</td></tr>}</tbody></table></div>
         </ReportSection>
       </section>
       {paymentCustomer && <PaymentModal onClose={() => { if (!paymentBusy) { setPaymentCustomer(null); setPaymentError(null); } }}>
@@ -322,20 +337,21 @@ function SettlementPanel({ cityName, count, totalUsd, totalHtg, confirming, busy
   cityName: string; count: number; totalUsd: number; totalHtg: number; confirming: boolean; busy: boolean;
   onAsk: () => void; onCancel: () => void; onConfirm: () => void;
 }) {
-  if (!cityName) return <p className="card px-4 py-3 text-xs text-slate-500">Choisissez une ville pour clôturer le rapport de son point de retrait.</p>;
-  return <section className="card border border-emerald-200 p-4">
+  if (!cityName) return null;
+  return <section className="card p-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 className="h-sec flex items-center gap-2"><Scale size={19} /> Clôture du rapport · {cityName}</h2><p className="mt-1 max-w-2xl text-xs text-mute">À faire quand les agents ont remis l&apos;argent des clients. Les paiements encaissés au point de retrait quittent le rapport ; ils ne sont pas supprimés et leurs reçus restent ouverts. Les clients avec un solde restent dans la liste des soldes.</p></div>
-      <div className="text-right"><p className="text-xs font-semibold text-slate-500">Caisse à clôturer</p><p className="text-lg font-black text-navy">{usd(totalUsd)} · {htg(totalHtg)}</p><p className="text-xs text-slate-500">{count} paiement{count > 1 ? "s" : ""}</p></div>
+      <h2 className="h-sec">Clôture de caisse · {cityName}</h2>
+      <div className="text-right"><p className="text-[13px] text-[#667085]">Caisse non clôturée</p><p className="text-lg font-semibold text-ink">{usd(totalUsd)} · {htg(totalHtg)}</p><p className="text-xs text-slate-500">{count} paiement{count > 1 ? "s" : ""}</p></div>
     </div>
-    {confirming ? <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="text-sm font-bold text-amber-900">Confirmer la clôture de {count} paiement{count > 1 ? "s" : ""} · {usd(totalUsd)} et {htg(totalHtg)} · pour {cityName} ?</p><p className="mt-1 text-xs text-amber-800">Ils disparaissent du rapport de l&apos;agent et de ce rapport. Vous pourrez les revoir avec « Inclure les paiements clôturés ».</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={onConfirm} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white disabled:opacity-60">{busy ? <Spinner size={16} /> : <CheckCircle2 size={17} />}{busy ? "Clôture…" : "Oui, clôturer le rapport"}</button><button type="button" disabled={busy} onClick={onCancel} className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700">Annuler</button></div></div>
-      : <button type="button" disabled={!count} onClick={onAsk} className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl bg-navy px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"><Scale size={17} />Clôturer le rapport</button>}
-    {!count && <p className="mt-2 text-xs text-slate-500">Aucun paiement de point de retrait en attente de clôture pour cette ville.</p>}
+    {confirming ? <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="text-sm font-bold text-amber-900">Confirmer la clôture de {count} paiement{count > 1 ? "s" : ""} · {usd(totalUsd)} et {htg(totalHtg)} · pour {cityName} ?</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={onConfirm} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white disabled:opacity-60">{busy ? <Spinner size={16} /> : <CheckCircle2 size={17} />}{busy ? "Clôture…" : "Clôturer la caisse"}</button><button type="button" disabled={busy} onClick={onCancel} className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700">Annuler</button></div></div>
+      : <button type="button" disabled={!count} onClick={onAsk} className="btn mt-3">Clôturer la caisse</button>}
   </section>;
 }
 
-function Metric({ icon, label, value, hint, tone }: { icon: React.ReactNode; label: string; value: string | number; hint: string; tone: string }) {
-  return <article className="card p-4"><div className={`mb-3 grid h-10 w-10 place-items-center rounded-xl ${tone}`}>{icon}</div><p className="text-xs font-semibold text-slate-500">{label}</p><p className="mt-0.5 text-2xl font-black text-navy">{value}</p><p className="mt-1 text-xs text-slate-500">{hint}</p></article>;
+function Metric({ label, value, hint, navy, warn }: { label: string; value: string | number; hint?: string; navy?: boolean; warn?: boolean }) {
+  const box = navy ? "!border-navy bg-navy text-white" : warn ? "!border-[#f6d5cc] bg-[#fff7f5] text-[#9a3412]" : "";
+  const sub = navy ? "text-[#b9c8e6]" : warn ? "text-[#9a3412]" : "text-[#475467]";
+  return <article className={`card p-[18px] ${box}`}><p className={`text-sm ${sub}`}>{label}</p><p className="mt-2 text-[28px] font-semibold leading-tight">{value}</p>{hint && <p className={`mt-1 text-[13px] ${sub}`}>{hint}</p>}</article>;
 }
 
 /**
@@ -364,16 +380,14 @@ function ReportSection({ id, openId, onOpen, icon, tone, title, summary, note, c
   useEffect(() => { if (open) ref.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [open]);
 
   if (!open) return <button type="button" aria-expanded={false} onClick={() => onOpen(id)} className="card group flex min-h-[88px] items-center gap-3 p-4 text-left transition hover:-translate-y-0.5 hover:shadow-lift">
-    <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${tone}`}>{icon}</span>
-    <span className="min-w-0 flex-1"><span className="block font-bold text-navy">{title}</span><span className="mt-0.5 block truncate text-xs text-slate-500">{summary}</span></span>
+    <span className="min-w-0 flex-1"><span className="block font-semibold text-ink">{title}</span><span className="mt-1 block truncate text-[13px] text-[#667085]">{summary}</span></span>
     <ChevronDown size={18} className="shrink-0 text-slate-400 transition group-hover:text-navy" />
   </button>;
 
   return <section ref={ref} className="card overflow-hidden ring-2 ring-navy/15 sm:col-span-2 xl:col-span-3">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">
       <button type="button" aria-expanded onClick={() => onOpen(null)} className="flex min-w-0 items-center gap-3 text-left">
-        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${tone}`}>{icon}</span>
-        <span className="min-w-0"><span className="h-sec block">{title}</span><span className="mt-0.5 block text-xs text-mute">{note ?? summary}</span></span>
+        <span className="min-w-0"><span className="h-sec block">{title}</span><span className="mt-0.5 block text-[13px] text-[#667085]">{summary}</span></span>
       </button>
       <button type="button" onClick={() => onOpen(null)} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line bg-white px-3 text-sm font-bold text-navy hover:bg-mist"><ArrowLeft size={16} /> Retour</button>
     </div>
@@ -382,6 +396,7 @@ function ReportSection({ id, openId, onOpen, icon, tone, title, summary, note, c
   </section>;
 }
 
-function BreakdownRows({ rows, empty }: { rows: Array<{ label: string; sublabel: string; usd: number; htg: number }>; empty: string }) {
-  return <div className="divide-y divide-line">{rows.length ? rows.map((row) => <div className="flex items-center justify-between gap-3 p-4" key={row.label}><div><p className="font-bold text-navy">{row.label}</p><p className="mt-0.5 text-xs text-slate-500">{row.sublabel}</p></div><div className="text-right"><p className="font-black text-navy">{usd(row.usd)}</p><p className="text-xs text-slate-500">{htg(row.htg)}</p></div></div>) : <p className="p-6 text-center text-sm text-slate-400">{empty}</p>}</div>;
+function BreakdownRows({ rows, empty }: { rows: Array<{ label: string; sublabel: string; usd: number; cash: { usd: number; htg: number } }>; empty: string }) {
+  const max = Math.max(1, ...rows.map((row) => row.usd));
+  return <div className="divide-y divide-[#f2f4f7]">{rows.length ? rows.map((row, index) => <div className="p-4" key={row.label}><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="font-semibold text-ink">{row.label}</p><p className="mt-0.5 text-[13px] text-[#667085]">{row.sublabel}</p></div><div className="text-right"><p className="font-semibold text-ink">{usd(row.usd)}</p><p className="text-[13px] text-[#667085]">{cashText(row.cash)}</p></div></div><div className="mt-2.5 h-2 overflow-hidden rounded-full bg-[#eef0f4]"><div className="dash-grow h-full rounded-full bg-navy" style={{ width: `${(row.usd / max) * 100}%`, animationDelay: `${0.1 + index * 0.06}s` }} /></div></div>) : <p className="p-6 text-center text-sm text-slate-400">{empty}</p>}</div>;
 }

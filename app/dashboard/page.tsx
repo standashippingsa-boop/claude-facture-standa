@@ -12,15 +12,15 @@
 import { useEffect, useMemo, useState } from "react";
 import Loader from "@/components/Loader";
 import Link from "next/link";
-import { Users, Package, FileText, DollarSign, RefreshCw, CheckCircle2, Bell, Inbox, UserPlus, TrendingUp, UserCheck } from "@/components/icons";
 import { ChartsData, getChartsData, getClients, getRetraits, getStats } from "@/lib/db";
 import { Client, DashboardStats, Retrait } from "@/lib/types";
 import RefreshButton from "@/components/RefreshButton";
+import PageHeader from "@/components/PageHeader";
 import StaffNotifications from "@/components/StaffNotifications";
 import TimeSeriesBarChart from "@/components/TimeSeriesBarChart";
 import StatusStackedBar from "@/components/StatusStackedBar";
 import McpackPayableCard from "@/components/McpackPayableCard";
-import { bucketByDay, bucketByMonth, peakIndex, splitClientActivity } from "@/lib/dashboard-charts";
+import { bucketByDay, bucketByMonth, splitClientActivity } from "@/lib/dashboard-charts";
 import { dateFr, usd } from "@/lib/utils";
 
 import { useNoticeToast } from "@/lib/notify";
@@ -99,10 +99,6 @@ export default function Dashboard() {
       ? bucketByMonth(charts.packageDates, 12)
       : bucketByDay(charts.packageDates, 30);
   }, [charts, pkgGranularity]);
-  const pkgPeak = useMemo(() => {
-    const i = peakIndex(pkgSeries);
-    return i >= 0 ? pkgSeries[i] : null;
-  }, [pkgSeries]);
   const clientSeries = useMemo(
     () => (charts ? bucketByMonth(charts.clientSignups.map((c) => c.created_at), 12) : []),
     [charts]
@@ -112,166 +108,136 @@ export default function Dashboard() {
     [charts]
   );
 
-  const cards = stats ? [
-    { label: "Total clients", value: stats.totalClients, icon: Users, href: "/clients", tint: "bg-blue-50 text-blue-600" },
-    { label: "Colis disponibles", value: stats.disponibles, icon: Package, href: "/packages", tint: "bg-brand-light text-brand-dark" },
-    { label: "Colis facturés", value: stats.factures, icon: CheckCircle2, href: "/historique", tint: "bg-emerald-50 text-emerald-600" },
-    { label: "Total factures", value: stats.totalInvoices, icon: FileText, href: "/invoices", tint: "bg-indigo-50 text-indigo-600" },
-    { label: "Revenu STANDA (USD)", value: usd(stats.revenue), icon: DollarSign, href: "/invoices", tint: "bg-amber-50 text-amber-600" }
-  ] : [];
+  const current = pkgSeries[pkgSeries.length - 1];
+  const previous = pkgSeries[pkgSeries.length - 2];
+  const barMax = Math.max(1, ...pkgSeries.map((p) => p.value));
+  const today = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  const tile = "card card-hover block p-5";
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="h-page">Dashboard</h1>
-          <p className="text-sm text-mute mt-0.5">Vue d&apos;ensemble · colis, clients &amp; facturation</p>
-        </div>
+    <div className="space-y-5">
+      <PageHeader title="Tableau de bord" before={<span className="capitalize">{today}</span>}>
         <RefreshButton onRefresh={load} />
-      </div>
+        <Link href="/sync" className="btn btn-ghost">Synchroniser MCPACK</Link>
+        <Link href="/packages" className="btn">Facturer des colis</Link>
+      </PageHeader>
 
-
-      <StaffNotifications variant="section" />
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        {cards.map(({ label, value, icon: Icon, href, tint }) => (
-          <Link key={label} href={href} className="stat card-hover">
-            <div className={`w-9 h-9 rounded-xl flex items-center justify-center mb-1 ${tint}`}>
-              <Icon size={18} />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {/* Volume reçu à Miami */}
+        <section className="flex flex-col rounded-[20px] bg-navy p-6 text-white sm:col-span-2 xl:row-span-2">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-sm text-[#b9c8e6]">Colis reçus · {current?.label ?? "·"}</p>
+              <p className="mt-1.5 text-[44px] font-semibold leading-none tracking-tight">{charts ? (current?.value ?? 0).toLocaleString("fr-FR") : "·"}</p>
+              {previous && <p className="mt-2 text-[13px] text-[#b9c8e6]">{previous.label} : {previous.value.toLocaleString("fr-FR")}</p>}
             </div>
-            <p className="stat-label">{label}</p>
-            <p className="stat-value">{value}</p>
-          </Link>
-        ))}
-        {!stats && !err && <Loader inline size={56} />}
-      </div>
-
-      {/* ===== À payer à MCPACK (admin seulement) ===== */}
-      <McpackPayableCard />
-
-      {/* ===== Notifications ===== */}
-      {(nouvo.length > 0 || retraits.length > 0) && (
-        <section className="space-y-3">
-          <h2 className="h-sec flex items-center gap-2">
-            <Bell size={15} /> Notifications
-            <span className="badge bg-amber-100 text-amber-700">{nouvo.length + retraits.length}</span>
-          </h2>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {nouvo.map((c) => c.import_new ? (
-              <Link key={c.id} href={c.customer_code ? `/clients/${encodeURIComponent(c.customer_code)}` : "/clients"}
-                className="card p-4 flex items-start gap-3 hover:shadow-md transition-shadow border-l-4 !border-l-red-500">
-                <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-red-500" aria-hidden="true" />
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-navy">Nouveau client · {[c.fullname, c.surname].filter(Boolean).join(" ")}{c.customer_code ? ` (${c.customer_code})` : ""}</p>
-                  <p className="text-xs text-slate-500">Trouvé dans l&apos;import des colis{c.created_at ? " · " + dateFr(c.created_at) : ""}</p>
-                  <p className="text-xs text-red-600 mt-1">Pa t anrejistre · klike pou konplete dosye a (WhatsApp, vil)</p>
-                </div>
-              </Link>
-            ) : (
-              <Link key={c.id} href="/clients"
-                className="card p-4 flex items-start gap-3 hover:shadow-md transition-shadow border-l-4 !border-l-amber-400">
-                <UserPlus size={18} className="text-amber-500 mt-0.5 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-navy">Nouveau client{[c.fullname, c.surname].filter(Boolean).join(" ")}</p>
-                  <p className="text-xs text-slate-500">
-                    {[c.city, c.phone || c.whatsapp].filter(Boolean).join(" · ")}
-                    {c.created_at ? " · " + dateFr(c.created_at) : ""}
-                  </p>
-                  <p className="text-xs text-amber-600 mt-1">En attente d&apos;activation · klike pou ouvri dosye a</p>
-                </div>
-              </Link>
-            ))}
-            {retraits.map((r) => (
-              <Link key={r.id} href="/retraits"
-                className="card p-4 flex items-start gap-3 hover:shadow-md transition-shadow border-l-4 !border-l-blue-400">
-                <Inbox size={18} className="text-blue-500 mt-0.5 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-navy">Demande de retrait{r.customer_name} ({r.customer_code})</p>
-                  <p className="text-xs text-slate-500">
-                    {r.package_count} colis · {Number(r.total_weight).toFixed(2)} lb
-                    {r.ville ? " · " + r.ville : ""} · {dateFr(r.created_at)}
-                  </p>
-                  <p className="text-xs text-blue-600 mt-1">En attente · klike pou prepare koli yo</p>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* ===== Grafik: volim koli + kliyan ===== */}
-      <section className="space-y-4">
-        <h2 className="h-sec flex items-center gap-2"><TrendingUp size={15} /> Statistiques</h2>
-
-        <div className="card p-5">
-          <div className="flex items-start justify-between flex-wrap gap-2 mb-1">
-            <div className="flex items-center gap-2">
-              <Package size={15} className="text-navy-light" />
-              <h3 className="text-sm font-bold text-ink">Volume de colis</h3>
-            </div>
-            <div className="inline-flex rounded-lg border border-line p-0.5 text-xs font-semibold">
+            <div className="inline-flex rounded-[10px] bg-white/10 p-1 text-[13px]">
               {(["month", "day"] as const).map((g) => (
                 <button key={g} type="button" onClick={() => setPkgGranularity(g)}
-                  className={`rounded-md px-2.5 py-1 transition-colors ${
-                    pkgGranularity === g ? "bg-navy text-white" : "text-mute hover:text-ink"}`}>
-                  {g === "month" ? "Par mois (12)" : "Par jour (30)"}
+                  className={`rounded-lg px-3 py-1.5 transition-colors ${pkgGranularity === g ? "bg-white font-semibold text-navy" : "text-white/80 hover:text-white"}`}>
+                  {g === "month" ? "12 mois" : "30 jours"}
                 </button>
               ))}
             </div>
           </div>
-          {pkgPeak ? (
-            <p className="text-xs text-mute mb-3">
-              {pkgGranularity === "month" ? "Mois" : "Jour"} avec le plus de colis reçus :{" "}
-              <span className="font-bold text-ink">{pkgPeak.label}</span> · <span className="font-bold text-ink">{pkgPeak.value} colis</span>
-            </p>
-          ) : <p className="text-xs text-mute mb-3">Pas encore de colis sur cette période.</p>}
-          <p className="text-[11px] text-mute -mt-2 mb-3">
-            Date d&apos;arrivée à Miami (« Creado » MCPACK).
-            {pkgGranularity === "month" && pkgSeries.length > 0 && (
-              <> Le mois en cours ({pkgSeries[pkgSeries.length - 1].label}) n&apos;est pas terminé : son total augmente jusqu&apos;à la fin du mois.</>
-            )}
-          </p>
-          {charts ? <TimeSeriesBarChart series={pkgSeries} color="#122B5C" /> : <Loader inline size={40} />}
-        </div>
+          {charts ? (
+            <>
+              <div className="mt-6 flex min-h-[170px] flex-1 items-end gap-[3px]" role="img"
+                aria-label={pkgSeries.map((p) => `${p.label} : ${p.value} colis`).join(", ")}>
+                {pkgSeries.map((p, i) => (
+                  <div key={p.key} title={`${p.label} : ${p.value} colis`}
+                    className={`dash-bar min-w-0 flex-1 rounded-t-md ${i === pkgSeries.length - 1 ? "bg-white" : "bg-white/25"}`}
+                    style={{ height: `${Math.max(2, (p.value / barMax) * 100)}%`, animationDelay: `${0.15 + i * 0.03}s` }} />
+                ))}
+              </div>
+              <div className="mt-2 flex justify-between text-xs text-[#b9c8e6]">
+                <span>{pkgSeries[0]?.label}</span><span>{current?.label}</span>
+              </div>
+            </>
+          ) : <div className="grid flex-1 place-items-center"><Loader inline size={40} /></div>}
+        </section>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="card p-5">
-            <div className="flex items-center gap-2 mb-3">
-              <UserPlus size={15} className="text-blue-500" />
-              <h3 className="text-sm font-bold text-ink">Nouveaux clients par mois</h3>
-            </div>
-            {charts ? <TimeSeriesBarChart series={clientSeries} color="#2563EB" unit="clients" height={120} />
-              : <Loader inline size={40} />}
-          </div>
-
-          <div className="card p-5">
-            <div className="flex items-center gap-2 mb-3">
-              <UserCheck size={15} className="text-emerald-600" />
-              <h3 className="text-sm font-bold text-ink">Clients actifs et inactifs</h3>
-            </div>
-            <p className="text-xs text-mute mb-3">Actif : a envoyé au moins un colis.</p>
-            {charts ? <StatusStackedBar slices={clientStatusSlices} /> : <Loader inline size={40} />}
-          </div>
-        </div>
-      </section>
-
-      <div className="card p-5">
-        <div className="flex items-center gap-2 mb-2">
-          <RefreshCw size={15} className="text-navy-light" />
-          <h2 className="h-sec">Dernier import MCPACK</h2>
-        </div>
-        {stats?.lastImport ? (
-          <p className="text-sm text-slate-600">
-            <span className="font-semibold">{dateFr(stats.lastImport.created_at)}</span> · {stats.lastImport.filename} :{" "}
-            {stats.lastImport.new_packages} nouveaux colis, {stats.lastImport.existing_packages} existants,{" "}
-            {stats.lastImport.new_clients} nouveaux clients, {stats.lastImport.errors} erreurs.
-          </p>
-        ) : (
-          <p className="text-sm text-slate-400">
-            Poko gen import. <Link className="text-navy underline font-semibold" href="/sync">Synchroniser MCPACK</Link>
-          </p>
-        )}
+        <Link href="/packages" className={tile}>
+          <p className="text-sm text-[#475467]">Prêts au retrait</p>
+          <p className="mt-2.5 text-4xl font-semibold">{stats ? stats.disponibles.toLocaleString("fr-FR") : "·"}</p>
+        </Link>
+        <Link href="/packages" className={tile}>
+          <p className="text-sm text-[#475467]">Colis facturés</p>
+          <p className="mt-2.5 text-4xl font-semibold">{stats ? stats.factures.toLocaleString("fr-FR") : "·"}</p>
+        </Link>
+        <Link href="/clients" className={tile}>
+          <p className="text-sm text-[#475467]">Clients</p>
+          <p className="mt-2.5 text-4xl font-semibold">{stats ? stats.totalClients.toLocaleString("fr-FR") : "·"}</p>
+        </Link>
+        <Link href="/invoices" className={tile}>
+          <p className="text-sm text-[#475467]">Total facturé STANDA</p>
+          <p className="mt-2.5 text-[28px] font-semibold leading-tight">{stats ? usd(stats.revenue) : "·"}</p>
+          <p className="mt-1 text-[13px] text-[#667085]">{stats ? `${stats.totalInvoices.toLocaleString("fr-FR")} factures` : ""}</p>
+        </Link>
       </div>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <section className="card overflow-hidden xl:col-span-2">
+          <div className="flex items-baseline justify-between px-5 py-4">
+            <h2 className="h-sec">À traiter</h2>
+            <span className="text-[13px] text-[#667085]">{nouvo.length + retraits.length}</span>
+          </div>
+          {nouvo.length + retraits.length === 0 ? (
+            <p className="border-t border-[#eef0f4] px-5 py-6 text-sm text-[#667085]">Aucune demande en attente.</p>
+          ) : (
+            <div className="max-h-[420px] overflow-y-auto border-t border-[#eef0f4]">
+              {retraits.map((r) => (
+                <Link key={`r${r.id}`} href="/retraits" className="dash-row flex items-center gap-3 border-b border-[#f2f4f7] px-5 py-3 text-sm hover:bg-[#f7f9fc]">
+                  <span className="badge shrink-0 bg-blue-50 text-blue-700">Demande de retrait</span>
+                  <span className="min-w-0 flex-1 truncate"><b className="font-semibold">{r.customer_code}</b> {r.customer_name}</span>
+                  <span className="hidden shrink-0 text-[#475467] sm:inline">{r.package_count} colis · {Number(r.total_weight).toFixed(2)} lb{r.ville ? ` · ${r.ville}` : ""}</span>
+                  <span className="shrink-0 text-[#667085]">{dateFr(r.created_at)}</span>
+                </Link>
+              ))}
+              {nouvo.map((c) => (
+                <Link key={`c${c.id}`} href={c.customer_code ? `/clients/${encodeURIComponent(c.customer_code)}` : "/clients"}
+                  className="dash-row flex items-center gap-3 border-b border-[#f2f4f7] px-5 py-3 text-sm hover:bg-[#f7f9fc]">
+                  <span className={`badge shrink-0 ${c.import_new ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"}`}>{c.import_new ? "Destinataire non inscrit" : "Compte à activer"}</span>
+                  <span className="min-w-0 flex-1 truncate">{c.customer_code && <b className="font-semibold">{c.customer_code} </b>}{[c.fullname, c.surname].filter(Boolean).join(" ")}</span>
+                  <span className="hidden shrink-0 text-[#475467] sm:inline">{c.city ?? ""}</span>
+                  <span className="shrink-0 text-[#667085]">{c.created_at ? dateFr(c.created_at) : ""}</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="card p-5">
+          <h2 className="h-sec">Dernière synchronisation MCPACK</h2>
+          {stats?.lastImport ? (
+            <dl className="mt-3 grid grid-cols-2 text-sm">
+              <dt className="border-t border-[#f2f4f7] py-2 text-[#667085]">Date</dt><dd className="border-t border-[#f2f4f7] py-2 text-right font-medium">{dateFr(stats.lastImport.created_at)}</dd>
+              <dt className="border-t border-[#f2f4f7] py-2 text-[#667085]">Nouveaux colis</dt><dd className="border-t border-[#f2f4f7] py-2 text-right font-medium">{stats.lastImport.new_packages}</dd>
+              <dt className="border-t border-[#f2f4f7] py-2 text-[#667085]">Colis existants</dt><dd className="border-t border-[#f2f4f7] py-2 text-right font-medium">{stats.lastImport.existing_packages}</dd>
+              <dt className="border-t border-[#f2f4f7] py-2 text-[#667085]">Nouveaux clients</dt><dd className="border-t border-[#f2f4f7] py-2 text-right font-medium">{stats.lastImport.new_clients}</dd>
+              <dt className="border-t border-[#f2f4f7] py-2 text-[#667085]">Erreurs</dt><dd className="border-t border-[#f2f4f7] py-2 text-right font-medium">{stats.lastImport.errors}</dd>
+            </dl>
+          ) : (
+            <p className="mt-3 text-sm text-[#667085]"><Link className="font-medium text-navy underline" href="/sync">Synchroniser MCPACK</Link></p>
+          )}
+        </section>
+      </div>
+
+      <StaffNotifications variant="section" />
+
+      <McpackPayableCard />
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <section className="card p-5">
+          <h2 className="h-sec mb-4">Nouveaux clients par mois</h2>
+          {charts ? <TimeSeriesBarChart series={clientSeries} color="#122B5C" unit="clients" height={130} /> : <Loader inline size={40} />}
+        </section>
+        <section className="card p-5">
+          <h2 className="h-sec mb-4">Clients actifs et inactifs</h2>
+          {charts ? <StatusStackedBar slices={clientStatusSlices} /> : <Loader inline size={40} />}
+        </section>
+      </div>
+      {!stats && err && <p className="text-sm text-red-700">{err}</p>}
     </div>
   );
 }

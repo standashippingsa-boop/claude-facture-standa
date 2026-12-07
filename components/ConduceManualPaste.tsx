@@ -164,7 +164,7 @@ export default function ConduceManualPaste({
       {mode === "texte" && (
         <div className="space-y-3">
           <p className="text-xs text-mute">
-            Alternative sans fichier : collez le contenu de la conduce copié depuis MCPACK.
+            Alternative sans fichier : collez le contenu du manifeste copié depuis MCPACK.
             Cette méthode ne fait que <b>lier</b> des colis existants.
           </p>
           <textarea className="input !h-32 font-mono text-[11px]"

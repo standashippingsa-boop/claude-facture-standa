@@ -42,7 +42,7 @@ export default function McpackInvoiceWorkspace({
   const [saving, setSaving] = useState(false);
   const [payingId, setPayingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
-  /** Conduces décochées : MCPACK ne les a pas encore facturées, elles iront sur la prochaine facture. */
+  /** Manifestes décochés : MCPACK ne les a pas encore facturées, elles iront sur la prochaine facture. */
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   useNoticeToast(notice, setNotice);
 
@@ -155,7 +155,7 @@ export default function McpackInvoiceWorkspace({
           <ReceiptText size={20} className="text-brand shrink-0" />
           <div>
             <h2 className="font-extrabold text-[15px]">Factures MCPACK</h2>
-            <p className="text-[11px] text-white/65">Chargez le PDF : STANDA lit ses références et retrouve les Conduces.</p>
+            <p className="text-[11px] text-white/65">Chargez le PDF : STANDA lit ses références et retrouve les Manifestes.</p>
           </div>
         </div>
         <input ref={inputRef} type="file" accept="application/pdf,.pdf" className="hidden" onChange={onFile} />
@@ -167,9 +167,6 @@ export default function McpackInvoiceWorkspace({
       </div>
 
       <div className="p-4 sm:p-5 space-y-3">
-        <p className="text-[11px] text-mute leading-relaxed">
-          Le PDF est lu sur cet appareil et n&apos;est pas conservé sur le site. STANDA filtre tous les numéros de tracking présents dans le PDF, puis retrouve toutes les Conduces concernées, même si les colis sont livrés, archivés ou rangés dans des folders différents.
-        </p>
 
 
         {analysis && (
@@ -177,7 +174,6 @@ export default function McpackInvoiceWorkspace({
             <div className="flex flex-wrap justify-between gap-2">
               <div className="min-w-0">
                 <p className="font-bold text-sm text-ink truncate"><FileText size={14} className="inline mr-1.5 text-navy" />{analysis.fileName}</p>
-                <p className="text-[11px] text-mute mt-0.5">Références lues dans le PDF · aucun changement n&apos;est encore enregistré.</p>
               </div>
               <div className="flex gap-1.5 text-[10px] font-bold">
                 <span className="pill pill-gray !px-2">{analysis.extractedTrackingCount} références lues</span>
@@ -186,7 +182,6 @@ export default function McpackInvoiceWorkspace({
             </div>
 
             {analysis.conduces.length > 0 && (<>
-              <p className="text-[11px] text-mute">Décochez une Conduce que MCPACK n&apos;a pas mise sur cette facture : elle ne sera pas facturée maintenant et restera pour la prochaine facture.</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {analysis.conduces.map((line) => {
                   const on = !excluded.has(line.conduce.id);
@@ -238,8 +233,8 @@ export default function McpackInvoiceWorkspace({
 
             {analysis.alreadyRecordedConduces.length > 0 && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] text-amber-900">
-                <p className="font-extrabold flex items-center gap-1.5"><AlertCircle size={14} /> Conduce déjà présente dans une autre facture</p>
-                <p className="mt-1">Ces Conduces sont retirées de cette nouvelle facture. Seules les autres Conduces seront validées.</p>
+                <p className="font-extrabold flex items-center gap-1.5"><AlertCircle size={14} /> Manifeste déjà présent dans une autre facture</p>
+                <p className="mt-1">Ces manifestes sont retirés de cette nouvelle facture. Seuls les autres manifestes seront validés.</p>
                 <ul className="mt-1.5 space-y-0.5 font-semibold">
                   {analysis.alreadyRecordedConduces.map((line) => (
                     <li key={line.conduce.id}>
@@ -253,7 +248,7 @@ export default function McpackInvoiceWorkspace({
 
             {analysis.duplicateTrackings.length > 0 && (
               <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-[11px] text-red-800">
-                <p className="font-extrabold flex items-center gap-1.5"><AlertCircle size={14} /> Numéro de suivi trouvé dans plusieurs Conduces</p>
+                <p className="font-extrabold flex items-center gap-1.5"><AlertCircle size={14} /> Numéro de suivi trouvé dans plusieurs Manifestes</p>
                 <p className="mt-1">Ces numéros de suivi ne sont pas ajoutés automatiquement à la facture. Merci de les vérifier avant de continuer.</p>
                 <ul className="mt-1.5 space-y-0.5 font-mono font-semibold">
                   {analysis.duplicateTrackings.map((conflict) => (

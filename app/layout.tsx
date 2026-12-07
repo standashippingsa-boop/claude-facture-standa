@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { IBM_Plex_Sans, Inter } from "next/font/google";
 import "./globals.css";
 import Shell from "@/components/Shell";
 import QueryProvider from "@/components/QueryProvider";
@@ -15,6 +15,8 @@ import { SITE_URL } from "@/lib/branding";
 // garde la police système. Chargée ici (racine) pour que Next.js l'optimise
 // (auto-hébergée, sans flash ni requête externe), exposée via --font-client.
 const clientFont = Inter({ subsets: ["latin"], variable: "--font-client", display: "swap" });
+// Police de l'administration (classe .staff-app dans app/globals.css).
+const staffFont = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-staff", display: "swap" });
 
 export const metadata: Metadata = {
   // Domèn kanonik: tout lyen/aperçu rezoud sou domèn ofisyèl la,
@@ -143,7 +145,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
       </head>
-      <body className={clientFont.variable}>
+      <body className={`${clientFont.variable} ${staffFont.variable}`}>
         <QueryProvider>
           <SelectionProvider>
             <Shell>{children}</Shell>

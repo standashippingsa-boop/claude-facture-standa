@@ -6,7 +6,7 @@
  * enkonplè epi yo ta twonpe w. Donk:
  *   • Koli ki rete pou fakti  -> panèl la MONTRE PWOGRESYON an epi li di
  *                                konbyen koli ki manke. Pa gen fo total.
- *   • Tout koli fakti          -> REZIME KONPLÈ ak benefis estime.
+ *   • Tout koli fakti          -> REZIME KONPLÈ (montants réellement facturés).
  *
  * BENEFIS ESTIME = pwa total × 0.80 USD (MCPACK fakti ~3.00/lb).
  * Se yon ESTIMASYON pou pilotaj, pa yon chif kontabilite.
@@ -16,10 +16,9 @@
  */
 import { useEffect, useState } from "react";
 import {
-  CheckCircle2, Clock, DollarSign, FileText, Lock, Package, Receipt, TrendingUp, Truck, Users
+  CheckCircle2, Clock, DollarSign, FileText, Lock, Package, Receipt, Truck, Users
 } from "@/components/icons";
 import { getConduceStats, getConduceSummary } from "@/lib/db";
-import { MCPACK_COST_PER_LB, PROFIT_PER_LB, estimateProfit } from "@/lib/pricing";
 import { usd } from "@/lib/utils";
 
 import { Spinner } from "@/components/Loader";
@@ -46,8 +45,6 @@ export default function ConduceSummaryPanel({ conduceId, refreshKey }: {
   const restant = Math.max(0, st.count - st.facturedCount);
   const complet = !vide && restant === 0;
   const pct = st.count ? Math.round((st.facturedCount / st.count) * 100) : 0;
-  const benefice = estimateProfit(s.poids);
-  const coutMcpack = Number((s.poids * MCPACK_COST_PER_LB).toFixed(2));
 
   /* ── Poko konplè: montre pwogresyon an, pa yon fo rezime ── */
   if (!complet) {
@@ -56,13 +53,7 @@ export default function ConduceSummaryPanel({ conduceId, refreshKey }: {
         <div className="flex items-start gap-3">
           <Lock size={18} className="text-slate-400 shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-bold text-ink">Résumé disponible une fois tout facturé</p>
-            <p className="text-xs text-mute mt-1 leading-relaxed">
-              {vide
-                ? "Aucun colis synchronisé dans cette conduce pour le moment."
-                : <>Il reste <b className="text-navy">{restant} colis</b> à facturer sur {st.count}.
-                   Le résumé et le bénéfice estimé s&apos;afficheront quand tout sera facturé.</>}
-            </p>
+            <p className="text-sm font-bold text-ink">{vide ? "Aucun colis dans ce manifeste" : `${restant} colis à facturer sur ${st.count}`}</p>
             {!vide && (
               <div className="mt-3 flex items-center gap-3">
                 <div className="flex-1 h-2 rounded-full bg-line overflow-hidden">
@@ -109,8 +100,8 @@ export default function ConduceSummaryPanel({ conduceId, refreshKey }: {
     <div className="card p-5">
       <div className="flex items-center gap-2 mb-4">
         <CheckCircle2 size={16} className="text-brand" />
-        <h2 className="text-sm font-bold text-navy uppercase tracking-wide">Résumé de la conduce</h2>
-        <span className="pill pill-green ml-auto"><span className="pill-dot" />Entièrement facturée</span>
+        <h2 className="text-sm font-bold text-navy uppercase tracking-wide">Résumé du manifeste</h2>
+        <span className="pill pill-green ml-auto">Entièrement facturé</span>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3">
@@ -124,23 +115,6 @@ export default function ConduceSummaryPanel({ conduceId, refreshKey }: {
         ))}
       </div>
 
-      {/* Benefis estime */}
-      <div className="mt-4 pt-4 border-t border-line grid sm:grid-cols-[1fr_auto] gap-3 items-center">
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-mute">
-            <TrendingUp size={13} /> Bénéfice estimé
-          </p>
-          <p className="text-[11px] text-mute mt-1 leading-relaxed">
-            {s.poids.toFixed(1)} lb × {usd(PROFIT_PER_LB)}/lb ·
-            coût MCPACK estimé {usd(coutMcpack)} · {usd(MCPACK_COST_PER_LB)}/lb.
-            <br />Estimation de pilotage · ce n&apos;est pas un chiffre comptable.
-          </p>
-        </div>
-        <div className="bg-navy rounded-xl px-5 py-3 text-center sm:text-right">
-          <p className="text-[10px] text-white/55 uppercase tracking-wide font-bold">Bénéfice</p>
-          <p className="text-2xl font-extrabold text-white leading-tight">{usd(benefice)}</p>
-        </div>
-      </div>
     </div>
   );
 }

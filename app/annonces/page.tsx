@@ -6,8 +6,9 @@
  * Les médias défilent en diaporama sur l'accueil de l'espace client, et les
  * clients du public reçoivent une notification.
  */
+import PageHeader from "@/components/PageHeader";
 import { useEffect, useState } from "react";
-import { ImagePlus, Megaphone, Send, Trash2, Video, X } from "@/components/icons";
+import { ImagePlus, Send, Trash2, Video, X } from "@/components/icons";
 import { supabase } from "@/lib/supabase";
 import { compressImage } from "@/lib/compress-image";
 import { BusyButton } from "@/components/Loader";
@@ -121,10 +122,7 @@ export default function AnnoncesPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="h-page flex items-center gap-2"><Megaphone size={22} /> Annonces</h1>
-        <p className="mt-0.5 text-sm text-mute">Photos et vidéos en diaporama sur l&apos;accueil des clients choisis, avec une notification.</p>
-      </div>
+      <PageHeader title="Annonces" />
 
       <section className="card space-y-4 p-5">
         <label className="block text-xs font-bold uppercase tracking-wide text-mute">Titre
@@ -154,7 +152,6 @@ export default function AnnoncesPage() {
               </label>
             )}
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">JPG, PNG, WEBP, MP4, MOV, WEBM · 50 Mo maximum par fichier. Les vidéos défilent sans le son.</p>
         </div>
 
         <div>

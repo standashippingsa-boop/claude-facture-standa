@@ -1,10 +1,8 @@
 "use client";
+import PageHeader from "@/components/PageHeader";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  CalendarClock, CheckCircle2, Clock3, Copy, Eye, HandCoins, Inbox, KeyRound,
-  Loader2, RefreshCw, RotateCcw, Search, ShieldOff, UserCheck, Users, Wallet, XCircle
-} from "@/components/icons";
+import { CheckCircle2, Clock3, Copy, Eye, HandCoins, Inbox, KeyRound, Loader2, RefreshCw, RotateCcw, Search, ShieldOff, UserCheck, Users, Wallet, XCircle } from "@/components/icons";
 import { adminApi } from "@/lib/authx";
 import { getAffiliateApplications, getAffiliateCommissions, getAffiliates } from "@/lib/db";
 import { Affiliate, AffiliateApplication, AffiliateCommission } from "@/lib/types";
@@ -151,11 +149,7 @@ export default function AffiliatesPage() {
 
   return (
     <div className="max-w-6xl">
-      <div className="flex items-center gap-3">
-        <HandCoins className="text-accent" />
-        <h1 className="text-2xl font-bold text-navy">Programme d’affiliation</h1>
-      </div>
-      <p className="mt-1 text-sm text-mute">Candidatures, affiliés actifs et commissions. Paiement uniquement en gourdes, par MonCash ou NatCash.</p>
+      <PageHeader title="Affiliation" />
 
       {/* ── KPI — vue d'ensemble ─────────────────────────────────────── */}
       <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

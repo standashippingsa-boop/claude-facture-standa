@@ -238,7 +238,7 @@ export default function McpackPayableCard() {
 <style>body{font-family:Arial,sans-serif;color:#0f172a;margin:32px}h1{font-size:20px;margin:0}p{margin:4px 0;color:#475569;font-size:13px}table{width:100%;border-collapse:collapse;margin-top:18px;font-size:13px}th,td{padding:8px;border-bottom:1px solid #e2e8f0;text-align:right}th:first-child,td:first-child{text-align:left}th{background:#0b2a5b;color:#fff}tfoot td{font-weight:bold;border-top:2px solid #0b2a5b}.box{margin-top:18px;padding:12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px}</style></head><body>
 <h1>Standa Commercial · Relevé MCPACK · Part Ergens</h1>
 <p>Période : du ${esc(fmtDate(view.period.start))} au ${esc(fmtDate(localDay(new Date().toISOString())))} · Tarif MCPACK : ${fmtUsd(view.rate)} / lb</p>
-<table><thead><tr><th>Conduce</th><th>Date</th><th>Dokasav</th><th>Blic Express</th><th>Montant</th></tr></thead><tbody>
+<table><thead><tr><th>Manifeste</th><th>Date</th><th>Dokasav</th><th>Blic Express</th><th>Montant</th></tr></thead><tbody>
 ${rows.map((line) => `<tr><td>${esc(line.conduce.conduce_number)}</td><td>${esc(fmtDate(line.day))}</td><td>${fmtLb(line.lbs.dokasav)}</td><td>${fmtLb(line.lbs.blic)}</td><td>${fmtUsd((line.lbs.dokasav + line.lbs.blic) * view.rate)}</td></tr>`).join("")}
 </tbody><tfoot><tr><td>Total</td><td></td><td>${fmtLb(view.periodLbs.dokasav)}</td><td>${fmtLb(view.periodLbs.blic)}</td><td>${fmtUsd(total * view.rate)}</td></tr></tfoot></table>
 <div class="box">Dokasav : <b>${fmtUsd(view.periodLbs.dokasav * view.rate)}</b> · Blic Express : <b>${fmtUsd(view.periodLbs.blic * view.rate)}</b> · Total Ergens : <b>${fmtUsd(total * view.rate)}</b>${view.receipt ? `<br>Part reçue le ${esc(fmtDate(view.receipt.at))}${view.receipt.by ? " par " + esc(view.receipt.by) : ""}.` : ""}</div>
@@ -275,7 +275,7 @@ ${rows.map((line) => `<tr><td>${esc(line.conduce.conduce_number)}</td><td>${esc(
               <button type="button" onClick={() => setEditPeriod(null)} className="btn btn-ghost !h-9 !py-0 text-xs">Annuler</button>
             </form>
           : <>
-              <p className="min-w-0 flex-1 text-sm text-slate-700">Conduces depuis le <b className="text-slate-900">{fmtDate(view.period.start)}</b> · chaque nouvelle conduce est comptée automatiquement</p>
+              <p className="min-w-0 flex-1 text-sm text-slate-700">Manifestes depuis le <b className="text-slate-900">{fmtDate(view.period.start)}</b> · chaque nouveau manifeste est compté automatiquement</p>
               <button type="button" onClick={() => setEditPeriod({ start: view.period.start })} className="text-xs font-semibold text-navy hover:underline">Modifier la période</button>
             </>}
       </div>
@@ -341,7 +341,7 @@ ${rows.map((line) => `<tr><td>${esc(line.conduce.conduce_number)}</td><td>${esc(
       const nextTotal = totalOf(view.nextLbs);
       return <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-sky-200">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3.5">
-          <div><p className="text-sm font-semibold text-slate-900">Nouvelles conduces · prochain lot</p><p className="text-xs text-slate-500">Arrivées après la facture en cours. Elles prendront sa place dès qu’elle sera payée.</p></div>
+          <div><p className="text-sm font-semibold text-slate-900">Nouveaux manifestes · prochain lot</p></div>
           <div className="text-right"><p className="text-lg font-semibold tabular-nums text-slate-900">{fmtUsd(nextTotal * view.rate)}</p><p className="text-[11px] tabular-nums text-slate-500">{fmtLb(nextTotal)}</p></div>
         </div>
         <div className="mt-2 grid grid-cols-3 divide-x divide-slate-100 border-t border-slate-100 text-center">
@@ -367,9 +367,9 @@ ${rows.map((line) => `<tr><td>${esc(line.conduce.conduce_number)}</td><td>${esc(
       return <div className={`rounded-2xl px-4 py-3 ring-1 ${ok ? "bg-emerald-50 ring-emerald-200 text-emerald-900" : "bg-red-50 ring-red-200 text-red-900"}`} role="status">
         <p className="flex items-center gap-1.5 text-sm font-semibold">{ok ? <CheckCircle2 size={16} /> : <FileText size={16} />} Contrôle facture MCPACK</p>
         {c.printedLbs == null
-          ? <p className="mt-1 text-xs">Le total imprimé de cette facture n&apos;a pas été enregistré : rechargez le PDF dans Conduces pour le contrôler.</p>
+          ? <p className="mt-1 text-xs">Le total imprimé de cette facture n&apos;a pas été enregistré : rechargez le PDF dans Manifestes pour le contrôler.</p>
           : <p className="mt-1 text-xs tabular-nums">
-              Facture MCPACK : <b>{fmtLb(c.printedLbs)}</b> · <b>{fmtUsd(c.printedUsd ?? 0)}</b> — Conduces STANDA : <b>{fmtLb(c.conduceLbs)}</b> · <b>{fmtUsd(c.conduceLbs * view.rate)}</b>
+              Facture MCPACK : <b>{fmtLb(c.printedLbs)}</b> · <b>{fmtUsd(c.printedUsd ?? 0)}</b> — Manifestes STANDA : <b>{fmtLb(c.conduceLbs)}</b> · <b>{fmtUsd(c.conduceLbs * view.rate)}</b>
               {ok ? " · identiques" : <> · écart <b>{gap! > 0 ? "+" : ""}{fmtLb(gap!)}</b> ({fmtUsd(gap! * view.rate)})</>}
             </p>}
         {c.weightDiffs.length > 0 && <>

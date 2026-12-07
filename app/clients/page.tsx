@@ -1,4 +1,5 @@
 "use client";
+import PageHeader from "@/components/PageHeader";
 import { useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import RefreshButton from "@/components/RefreshButton";
@@ -222,15 +223,12 @@ export default function ClientsPage() {
   return (
     <div className="space-y-5">
       <div className="flex items-start justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="h-page">Clients</h1>
-          <p className="text-sm text-mute mt-0.5">Gestion des clients · codes, villes et comptes</p>
-        </div>
+        <PageHeader title="Clients" count={clients.length || undefined} />
         <div className="flex gap-3">
           <button className="btn btn-ghost border border-line" onClick={scanDups} title="Detekte kliyan ki egziste 2 fwa">
-          🔗 Fusionner les comptes
+          Fusionner les comptes
         </button>
-        <button className="btn btn-ghost border border-line" onClick={checkZones} title="Ville, zone de récupération et agence de chaque client">📍 Vérifier les zones</button>
+        <button className="btn btn-ghost border border-line" onClick={checkZones} title="Ville, zone de récupération et agence de chaque client">Vérifier les zones</button>
         <RefreshButton onRefresh={load} />
         <button className="btn" onClick={openNew}><Plus size={15} /> Nouveau client</button>
         </div>
@@ -525,10 +523,6 @@ export default function ClientsPage() {
               </h2>
               <button className="text-slate-400 hover:text-navy" onClick={() => setMcClient(null)}><X size={18} /></button>
             </div>
-
-            <p className="text-xs text-slate-500">
-              Kopye enfòmasyon sa yo sou MCPACK pou kreye kont lan, answit antre kòd MC MCPACK ba ou a anba.
-            </p>
 
             <div className="text-sm border border-line rounded-lg divide-y divide-line">
               {([["Non", mcClient.fullname],

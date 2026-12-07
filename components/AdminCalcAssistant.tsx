@@ -53,7 +53,6 @@ export default function AdminCalcAssistant({ mcpack }: { mcpack: McpackFacts | n
   return (
     <section className="card p-4" aria-label="Assistant de calcul">
       <h2 className="text-sm font-bold text-navy">Asistan kalkil</h2>
-      <p className="mt-0.5 text-xs text-slate-500">Poze yon kesyon sou MCPACK, Ergens, kòb kliyan yo dwe oswa koli yo. Kalkil yo fèt pa sistèm nan, asistan an eksplike yo.</p>
       <div className="mt-3 flex flex-wrap gap-1.5">
         {QUICK.map((q) => (
           <button key={q} type="button" disabled={busy} onClick={() => void ask(q)}

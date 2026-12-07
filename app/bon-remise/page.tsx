@@ -12,9 +12,10 @@
  *   yon sèl vil: li parèt nan NENPÒT bon, epi li pran VIL DESTINASYON an ou
  *   chwazi a. Konsa yon bon Port-de-Paix ak yon bon Gonaïves toude ka genyen l.
  */
+import PageHeader from "@/components/PageHeader";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, ClipboardList, FileDown, Truck } from "@/components/icons";
+import { CheckCircle2, FileDown, Truck } from "@/components/icons";
 import Loader, { BusyButton, SavedToast } from "@/components/Loader";
 import RefreshButton from "@/components/RefreshButton";
 import FilterConsole from "@/components/FilterConsole";
@@ -238,21 +239,13 @@ export default function BonRemisePage() {
 
   return (
     <div className="space-y-5 pb-28">
-      <div className="flex items-start justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="h-page flex items-center gap-2"><ClipboardList size={22} /> Bon de Remise</h1>
-          <p className="text-sm text-mute mt-0.5">
-            Sélectionnez des conduces, filtrez par ville, puis générez le bon.
-          </p>
-        </div>
-        <RefreshButton onRefresh={load} />
-      </div>
+      <PageHeader title="Bordereaux de livraison"><RefreshButton onRefresh={load} /></PageHeader>
 
       {/* ══ ÉTAPE 1 — CONDUCES ══ */}
       <section className="rounded-2xl bg-navy text-white p-5">
         <div className="flex items-center gap-2 mb-3">
           <span className="w-6 h-6 rounded-full bg-white/15 grid place-items-center text-[11px] font-bold">1</span>
-          <h2 className="text-sm font-bold uppercase tracking-wide">Choisir les conduces</h2>
+          <h2 className="text-sm font-bold uppercase tracking-wide">Choisir les manifestes</h2>
           {selCond.size > 0 && (
             <div className="ml-auto flex items-center gap-2"><span className="text-[11px] bg-white/15 rounded-full px-2.5 py-1 font-semibold">
               {selCond.size} sélectionnée(s)
@@ -260,7 +253,7 @@ export default function BonRemisePage() {
           )}
         </div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 max-h-56 overflow-y-auto pr-1">
-          {conduces.length === 0 && <p className="text-white/50 text-xs py-3">Aucune conduce.</p>}
+          {conduces.length === 0 && <p className="text-white/50 text-xs py-3">Aucun manifeste.</p>}
           {conduces.map((c) => {
             const on = selCond.has(c.id);
             // Enfòmatif sèlman: yon Conduce ka gen colis pou plizyè vil, li
@@ -324,7 +317,7 @@ export default function BonRemisePage() {
       {bonRecords.length > 0 && (
         <section className="card overflow-hidden">
           <div className="flex items-start justify-between gap-3 border-b border-line p-4">
-            <div><h2 className="h-sec">Bons de remise récents</h2><p className="mt-1 text-xs text-mute">Chaque Bon conserve sa ville, son nombre de colis, son état de réception et son PDF sécurisé.</p></div>
+            <div><h2 className="h-sec">Bordereaux de livraison récents</h2></div>
             <span className="badge bg-slate-100 text-slate-600">{bonRecords.length}</span>
           </div>
           <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
@@ -412,7 +405,7 @@ export default function BonRemisePage() {
                 className="rounded-xl bg-brand hover:bg-brand-dark px-4 py-2 text-sm font-bold
                            flex items-center gap-2 disabled:opacity-60"
                 busyLabel="Création…">
-                <FileDown size={15} /> Créer le Bon de Remise
+                <FileDown size={15} /> Créer le Bordereau de livraison
               </BusyButton>
             </div>
           </div>

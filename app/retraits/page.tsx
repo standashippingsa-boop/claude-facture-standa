@@ -14,9 +14,10 @@
  *  • Sèlman koli ki "Disponible" epi ki POKO fakti ka seleksyone.
  *  • Yon fwa fakti: koli a soti nan lis la epi ale nan Historique/Factures.
  */
+import PageHeader from "@/components/PageHeader";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { FileText, Inbox, Loader2 } from "@/components/icons";
+import { FileText, Loader2 } from "@/components/icons";
 import RefreshButton from "@/components/RefreshButton";
 import { SavedToast, Spinner } from "@/components/Loader";
 import FilterConsole from "@/components/FilterConsole";
@@ -143,13 +144,7 @@ export default function RetraitsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <h1 className="text-xl font-extrabold text-navy flex items-center gap-2">
-          <Inbox size={20} /> Demandes de retrait
-          {enAttente > 0 && <span className="badge bg-amber-100 text-amber-700">{enAttente} en attente</span>}
-        </h1>
-        <RefreshButton onRefresh={load} />
-      </div>
+      <PageHeader title="Livraisons" count={enAttente > 0 ? <span className="badge align-middle bg-amber-100 text-amber-800">{enAttente} demande{enAttente > 1 ? "s" : ""} de retrait</span> : undefined}><RefreshButton onRefresh={load} /></PageHeader>
 
       <FilterConsole query={search} onQueryChange={setSearch} queryPlaceholder="Code client, nom, ville, statut…"
         resultCount={list.length} onClear={clearFilters}

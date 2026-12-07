@@ -51,7 +51,7 @@ export default function ConduceDetail({ params }: { params: Promise<{ id: string
   if (!conduce) return (
     <div className="space-y-3">
       <Link href={backHref} className="text-navy inline-flex items-center gap-1 hover:underline text-sm">
-        <ArrowLeft size={14} /> Retour aux Conduces
+        <ArrowLeft size={14} /> Retour aux Manifestes
       </Link>
       <div className="card p-6 space-y-3">
         {err ? (
@@ -60,9 +60,9 @@ export default function ConduceDetail({ params }: { params: Promise<{ id: string
           </>
         ) : (
           <>
-            <p className="text-sm font-bold text-ink">Conduce introuvable</p>
+            <p className="text-sm font-bold text-ink">Manifeste introuvable</p>
             <p className="text-xs text-mute break-all">
-              Aucune conduce avec l&apos;identifiant <span className="font-mono">{id}</span>.
+              Aucun manifeste avec l&apos;identifiant <span className="font-mono">{id}</span>.
               Elle a sans doute été supprimée.
             </p>
           </>
@@ -79,7 +79,7 @@ export default function ConduceDetail({ params }: { params: Promise<{ id: string
   return (
     <div className="space-y-5">
       <Link href={backHref} className="text-navy inline-flex items-center gap-1 hover:underline text-sm">
-        <ArrowLeft size={14} /> Retour aux Conduces
+        <ArrowLeft size={14} /> Retour aux Manifestes
       </Link>
 
       {/* ===== Header Conduce (spèk: numéro, date, office, poids, facturé, restant, progression) ===== */}
@@ -88,7 +88,7 @@ export default function ConduceDetail({ params }: { params: Promise<{ id: string
           <div className="flex items-center gap-2">
             <Truck size={22} className="text-navy" />
             <div>
-              <h1 className="h-page">Conduce {conduce.conduce_number}</h1>
+              <h1 className="h-page">Manifeste {conduce.conduce_number}</h1>
               <p className="text-sm text-mute mt-0.5">
                 {conduce.office || "Office · "} · {conduce.conduce_date ? dateFr(conduce.conduce_date) : dateFr(conduce.created_at)}
                 {stats && stats.count > 0 && conduce.updated_at && (
@@ -107,7 +107,7 @@ export default function ConduceDetail({ params }: { params: Promise<{ id: string
 
         {stats && stats.count === 0 && (
           <div className="rounded-lg bg-amber-50 text-amber-800 text-xs font-semibold px-3 py-2 mb-4 flex items-center gap-2">
-            <Clock size={14} /> En attente d&apos;import · sur MCPACK, ouvrez la Conduce
+            <Clock size={14} /> En attente d&apos;import · sur MCPACK, ouvrez le manifeste
             <span className="font-mono">{conduce.conduce_number}</span>, exportez le fichier Excel et importez ce fichier plus bas.
           </div>
         )}

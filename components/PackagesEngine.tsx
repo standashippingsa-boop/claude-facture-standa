@@ -1,4 +1,5 @@
 "use client";
+import PageHeader from "@/components/PageHeader";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -694,10 +695,7 @@ Les données restent dans la base. Il n'apparaîtra plus dans la liste active.`)
     <div className="space-y-5">
       <div className="flex items-start justify-between flex-wrap gap-3">
         {!hideHeader && (
-          <div>
-            <h1 className="h-page">Packages</h1>
-            <p className="text-sm text-mute mt-0.5">Gestion des colis · statuts, tarification et facturation</p>
-          </div>
+          <PageHeader title="Expéditions" />
         )}
         <div className="flex gap-2 flex-wrap">
           <button
@@ -801,7 +799,6 @@ Les données restent dans la base. Il n'apparaîtra plus dans la liste active.`)
             ) : (
               <p className="text-sm text-mute">Aucun colis spécial ne correspond aux autres filtres actuels.</p>
             )}
-            <p className="mt-3 text-[11px] text-mute">Cliquez sur un colis pour voir son signalement et le modifier. La liste complète reste aussi affichée dans le tableau plus bas.</p>
           </div>
         )}
       </section>
@@ -864,7 +861,7 @@ Les données restent dans la base. Il n'apparaîtra plus dans la liste active.`)
                   {special.isSpecial && <span className="mr-1 font-black text-amber-700" title="Colis spécial">*</span>}{p.tracking_number}
                   {conduceOf(p)
                     ? <span className="mt-0.5 block font-sans text-[10px] font-bold text-violet-700">Conduce {conduceOf(p)}</span>
-                    : <span className="mt-0.5 block font-sans text-[10px] text-slate-400">Sans conduce</span>}
+                    : <span className="mt-0.5 block font-sans text-[10px] text-slate-400">Sans manifeste</span>}
                 </td>
                 <td className="tdc">
                   {!p.tracking_manual ? (
@@ -965,7 +962,7 @@ Les données restent dans la base. Il n'apparaîtra plus dans la liste active.`)
                         {estSansConduceTropLongtemps(p) && (
                           <span className="mt-0.5 block rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white"
                             title="Arrivé à Miami depuis longtemps et toujours dans aucune Conduce">
-                            Sans Conduce
+                            Sans Manifeste
                           </span>
                         )}
                         {estAjoutTardif(p) && (
@@ -1128,7 +1125,7 @@ Les données restent dans la base. Il n'apparaîtra plus dans la liste active.`)
           ["Ville", hover.ville],
           ["Tracking ID", <span className="font-mono">{p.tracking_number}</span>],
           ["Tracking Number", <span className="font-mono">{p.tracking_manual || "·"}</span>],
-          ["Conduce", conduceOf(p) ? <span className="font-bold text-violet-700">{conduceOf(p)}</span> : <span className="text-slate-400">Aucune</span>],
+          ["Manifeste", conduceOf(p) ? <span className="font-bold text-violet-700">{conduceOf(p)}</span> : <span className="text-slate-400">Aucun</span>],
           ["Poids", `${Number(p.weight || 0)} lb`],
           ["Contenu", p.content || "·"],
           ...(special.isSpecial ? [["Colis spécial", <span className="text-amber-800" title={special.reason}>{special.reason}</span>] as [string, React.ReactNode]] : []),
@@ -1274,7 +1271,6 @@ function SpecialPackageEditor({
             placeholder={kind === "Téléphone" ? "Ex. iPhone 15 Pro, 256 Go" : "Ex. description ou raison du tarif spécial"}
             onChange={(event) => setNote(event.target.value)} disabled={busy || isInvoiced} required={kind === "Autre" && !isInvoiced} />
         </label>
-        <p className="mt-1 text-[11px] text-slate-500">Cette note sera imprimée sur la ligne de facture et conservée dans l&apos;historique.</p>
 
 
         <div className="mt-5 flex gap-3">

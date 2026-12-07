@@ -41,7 +41,6 @@ export default function SpecialPricesCard({ pkgs, onSaved }: { pkgs: Pkg[]; onSa
         <h2 className="text-sm font-bold text-ink">Colis spéciaux · prix</h2>
         <span className={`pill ${pending ? "pill-amber" : "pill-green"}`}>{pending ? `${pending} sans prix` : "Tous tarifés"}</span>
       </div>
-      <p className="text-xs text-mute">Le prix fixé ici s&apos;affiche tout de suite chez le client et à l&apos;agence, et la facture le reprend. Le poids de ces colis n&apos;entre pas dans le poids total.</p>
       <div className="divide-y divide-line">
         {list.map((p) => {
           const info = specialPackageInfo(p);

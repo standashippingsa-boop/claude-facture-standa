@@ -454,3 +454,73 @@ main:has(.retrait-floating) > button[title="Haut de page"] { bottom: 10.5rem; }
   html.dark .parcel-card .bg-sky-50 { background-color: #f0f9ff !important; }
   html.dark .parcel-card .text-sky-800 { color: #075985 !important; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   ADMINISTRATION — style « 3 + 4 » (components/Shell.tsx, classe .staff-app)
+   IBM Plex Sans, chiffres tabulaires, cartes blanches sur fond gris bleuté,
+   bleu STANDA pour l'action principale. Ne touche ni le site public, ni
+   l'app client, ni les apps agents.
+   ═══════════════════════════════════════════════════════════════════════ */
+.staff-app {
+  font-family: var(--font-staff), "IBM Plex Sans", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  background: #f4f6fa;
+  color: #101828;
+}
+.staff-app .font-black, .staff-app .font-extrabold { font-weight: 600; }
+.staff-app .uppercase.tracking-wide, .staff-app .uppercase.tracking-wider, .staff-app .uppercase.tracking-widest { text-transform: none; letter-spacing: 0; }
+
+.staff-app .card { border-radius: 18px; border-color: #e4e7ee; box-shadow: none; }
+.staff-app .card-hover { transition: box-shadow .2s ease, transform .2s ease; }
+.staff-app .card-hover:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -14px rgba(18, 43, 92, .3); }
+
+.staff-app .btn { min-height: 44px; border-radius: 10px; padding-left: 1.1rem; padding-right: 1.1rem; font-weight: 600; }
+.staff-app .btn-ghost { border: 1px solid #d0d5dd; color: #101828; font-weight: 500; }
+.staff-app .btn-ghost:hover { background: #f4f6fa; border-color: #122B5C; }
+.staff-app .input { border-radius: 10px; border-color: #d0d5dd; }
+
+.staff-app .th, .staff-app .thc { font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; color: #667085; background: #fafbfc; border-color: #eef0f4; }
+.staff-app .td, .staff-app .tdc { border-color: #f2f4f7; }
+.staff-app .td { padding-top: .8rem; padding-bottom: .8rem; }
+
+.staff-app .badge, .staff-app .pill { border-radius: 6px; font-weight: 600; }
+.staff-app .pill-dot { display: none; }
+
+.staff-app .stat { padding: 18px; gap: 6px; }
+.staff-app .stat-label { font-size: 14px; font-weight: 400; text-transform: none; letter-spacing: 0; color: #475467; }
+.staff-app .stat-value { font-size: 30px; line-height: 1.15; font-weight: 600; color: #101828; }
+
+.staff-app .h-page { font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -.02em; color: #101828; }
+@media (min-width: 640px) { .staff-app .h-page { font-size: 32px; } }
+.staff-app .h-sec { font-size: 16px; font-weight: 600; color: #101828; }
+
+/* Une information longue passe à la ligne au lieu de sortir de l'écran. */
+.staff-main { overflow-wrap: break-word; }
+.staff-main table { overflow-wrap: normal; }
+
+/* Animations : entrée des blocs de la page, puis des lignes de tableau. */
+@keyframes st-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes st-row { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+@keyframes st-line { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes st-drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.staff-main > * > * { animation: st-up .5s cubic-bezier(.22, 1, .36, 1) both; }
+.staff-main > * > *:nth-child(2) { animation-delay: .05s; }
+.staff-main > * > *:nth-child(3) { animation-delay: .1s; }
+.staff-main > * > *:nth-child(4) { animation-delay: .15s; }
+.staff-main > * > *:nth-child(5) { animation-delay: .2s; }
+.staff-main > * > *:nth-child(n+6) { animation-delay: .25s; }
+.staff-main tbody tr:nth-child(-n+20) { animation: st-row .4s ease both; }
+.staff-main tbody tr:nth-child(2) { animation-delay: .03s; } .staff-main tbody tr:nth-child(3) { animation-delay: .06s; }
+.staff-main tbody tr:nth-child(4) { animation-delay: .09s; } .staff-main tbody tr:nth-child(5) { animation-delay: .12s; }
+.staff-main tbody tr:nth-child(6) { animation-delay: .15s; } .staff-main tbody tr:nth-child(7) { animation-delay: .18s; }
+.staff-main tbody tr:nth-child(8) { animation-delay: .21s; } .staff-main tbody tr:nth-child(n+9) { animation-delay: .24s; }
+.staff-navline { transform-origin: left; animation: st-line .3s ease both; }
+.staff-drop { animation: st-drop .18s ease both; }
+@media (prefers-reduced-motion: reduce) {
+  .staff-app *, .staff-app *::before, .staff-app *::after { animation: none !important; transition: none !important; }
+}
+@media print { .staff-topbar { display: none; } .staff-app { background: #fff; } }
+@keyframes st-bar { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.dash-bar { transform-origin: bottom; animation: st-bar .7s cubic-bezier(.22, 1, .36, 1) both; }
+.dash-row { animation: st-row .4s ease both; }
+.dash-grow { transform-origin: left; animation: st-line .9s cubic-bezier(.22, 1, .36, 1) both; }

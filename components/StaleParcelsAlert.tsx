@@ -56,7 +56,7 @@ export default function StaleParcelsAlert({ onPick, refreshKey }: { onPick: (tra
         <AlertTriangle size={18} className="mt-0.5 shrink-0 text-amber-600" />
         <div className="min-w-0 flex-1 space-y-0.5 text-[13px]">
           {vieux.length > 0 && (
-            <p><b>{vieux.length} colis</b> à Miami depuis {SANS_CONDUCE_JOURS} jours ou plus, <b>sans Conduce</b>.</p>
+            <p><b>{vieux.length} colis</b> à Miami depuis {SANS_CONDUCE_JOURS} jours ou plus, <b>sans Manifeste</b>.</p>
           )}
           {tardifs.length > 0 && (
             <p><b>{tardifs.length} colis</b> ajoutés ces {AJOUT_RECENT_JOURS} derniers jours, mais arrivés à Miami {AJOUT_TARDIF_JOURS} jours ou plus avant.</p>
@@ -70,7 +70,7 @@ export default function StaleParcelsAlert({ onPick, refreshKey }: { onPick: (tra
         <div className="mt-3 grid gap-4 md:grid-cols-2">
           {vieux.length > 0 && (
             <section>
-              <h3 className="mb-1 text-[12px] font-bold uppercase tracking-wide text-amber-700">Sans Conduce depuis longtemps</h3>
+              <h3 className="mb-1 text-[12px] font-bold uppercase tracking-wide text-amber-700">Sans Manifeste depuis longtemps</h3>
               <ul className="max-h-72 overflow-y-auto">{vieux.map((p) => <Row key={p.id} p={p} />)}</ul>
             </section>
           )}

@@ -1,4 +1,5 @@
 "use client";
+import PageHeader from "@/components/PageHeader";
 import { useEffect, useState } from "react";
 import { Banknote, Eye, Download, Printer, Send, XCircle, Scale } from "@/components/icons";
 import { cancelInvoice, closeInvoicePayments, getInvoiceItems, getInvoices, getSettings, getUnsettledAgentPaymentIdsByInvoice, saveInvoicePdfPath } from "@/lib/db";
@@ -204,10 +205,7 @@ export default function InvoicesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <h1 className="text-xl font-extrabold text-navy">Invoices</h1>
-        <RefreshButton onRefresh={load} />
-      </div>
+      <PageHeader title="Factures" count={filtered.length}><RefreshButton onRefresh={load} /></PageHeader>
 
       <FilterConsole query={search} onQueryChange={setSearch} queryPlaceholder="N° de facture, code ou nom du client…"
         resultCount={filtered.length} onClear={clearFilters}

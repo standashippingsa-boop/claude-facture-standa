@@ -692,7 +692,6 @@ export default function InvoiceDialog({
               <span className="text-[11px] font-semibold text-navy">{Object.keys(packageTaxes).length ? `${Object.keys(packageTaxes).length} colis taxé${Object.keys(packageTaxes).length > 1 ? "s" : ""}` : showPackageTaxes ? "Fermer" : "Ajouter"}</span>
             </button>
             {showPackageTaxes && <>
-              <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">Le prix d&apos;expédition du colis ne change pas : la taxe s&apos;ajoute sur sa ligne et apparaît dans la colonne « Taxe » de la facture.</p>
               <div className="mt-2 max-h-52 overflow-y-auto divide-y divide-line">
                 {pkgs.map((p) => (
                   <label key={p.id} className="flex items-center gap-2 py-1.5">

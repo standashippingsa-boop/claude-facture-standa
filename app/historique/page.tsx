@@ -7,6 +7,7 @@
  * conduce, validasyon scanner, fakti, pri, taks).
  * Chak koli gen yon lyen dirèk sou fakti li.
  */
+import PageHeader from "@/components/PageHeader";
 import { useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
@@ -106,13 +107,7 @@ export default function HistoriquePage() {
   const customerOptions = Array.from(tarifMap.keys()).sort((a, b) => a.localeCompare(b)).map((value) => ({ value, label: value }));
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="h-page">Historique</h1>
-          <p className="text-sm text-mute mt-0.5">Colis remis au client · historique complet, jamais supprimé</p>
-        </div>
-        <RefreshButton onRefresh={load} />
-      </div>
+      <PageHeader title="Colis livrés"><RefreshButton onRefresh={load} /></PageHeader>
 
       <FilterConsole query={search} onQueryChange={setSearch} queryPlaceholder="Tracking, code, nom, contenu, No facture, Conduce…"
         resultCount={filtered.length} onClear={clearFilters}

@@ -46,7 +46,7 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
   const [editingClient, setEditingClient] = useState(false);
   const [pkgs, setPkgs] = useState<SelPkg[]>([]);
   const [invs, setInvs] = useState<Invoice[]>([]);
-  /** Nimewo Conduce pa id — pou montre nan ki Conduce chak koli ye. */
+  /** Nimewo Manifeste pa id — pou montre nan ki Manifeste chak koli ye. */
   const [conduceNumbers, setConduceNumbers] = useState<Map<string, string>>(new Map());
   const [rate, setRate] = useState(132);
   const [footer, setFooter] = useState("Mèsi paske ou fè Standa Commercial konfyans.");
@@ -497,7 +497,7 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
                   {p.tracking_number}
                   {p.conduce_id && conduceNumbers.get(p.conduce_id)
                     ? <span className="mt-0.5 block font-sans text-[10px] font-bold text-violet-700">Conduce {conduceNumbers.get(p.conduce_id)}</span>
-                    : <span className="mt-0.5 block font-sans text-[10px] text-slate-400">Sans conduce</span>}
+                    : <span className="mt-0.5 block font-sans text-[10px] text-slate-400">Sans manifeste</span>}
                 </td>
                 <td className="tdc font-mono text-[11px]">{p.tracking_manual || <span className="text-slate-300">·</span>}</td>
                 <td className="tdc whitespace-nowrap">{p.created_date}</td>

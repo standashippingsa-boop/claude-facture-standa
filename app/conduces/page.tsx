@@ -23,10 +23,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  ArrowLeft, Boxes, CheckCircle2, ClipboardList, FileDown, Folder, FolderOpen, Trash2,
-  TrendingUp, Plus, Sparkles, MapPin
-} from "@/components/icons";
+import { ArrowLeft, Boxes, CheckCircle2, FileDown, Folder, FolderOpen, Trash2, Plus, Sparkles, MapPin } from "@/components/icons";
 import Loader, { BusyButton } from "@/components/Loader";
 import RefreshButton from "@/components/RefreshButton";
 import FilterConsole from "@/components/FilterConsole";
@@ -35,8 +32,6 @@ import McpackInvoiceWorkspace from "@/components/McpackInvoiceWorkspace";
 import ConduceReportButton from "@/components/ConduceReportButton";
 import { useRole } from "@/lib/authx";
 import { createPendingConduces, deleteConduce, deriveConduceStatus, getBonRemiseConduceIds, getBonsRemiseForConduces, getConduces, getConduceStats, getMcpackInvoices, makeBonRemiseAvailable, setConduceStatus } from "@/lib/db";
-import { PROFIT_PER_LB, estimateProfit } from "@/lib/pricing";
-import { usd } from "@/lib/utils";
 import type { BonRemiseRecord, Conduce, McpackInvoiceStatus } from "@/lib/types";
 import { dateFr } from "@/lib/utils";
 import { useRememberListContext, withReturnTo } from "@/lib/list-context";
@@ -150,7 +145,7 @@ export default function ConducesPage() {
   const all = rows ?? [];
   const estArchive = (r: Row) => r.status === "Facturée";
 
-  /** Gwoupe conduces yo pa JOU — se katab yo. */
+  /** Gwoupe manifestes yo pa JOU — se katab yo. */
   const classeurs = useMemo<Classeur[]>(() => {
     const needle = search.trim().toLowerCase();
     const pool = all
@@ -348,8 +343,7 @@ export default function ConducesPage() {
             </>
           ) : (
             <>
-              <h1 className="h-page flex items-center gap-2"><ClipboardList size={22} /> Conduces</h1>
-              <p className="text-sm text-mute mt-0.5">Classées par jour d&apos;arrivée</p>
+              <h1 className="h-page">Manifestes</h1>
             </>
           )}
         </div>
@@ -380,20 +374,18 @@ export default function ConducesPage() {
 
       {/* ══ Rezime — peman MCPACK lan separe de fakti kliyan yo ══ */}
       {!jour && classeurs.length > 0 && (
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           {([
             ["Journées", String(classeurs.length)],
             ["Colis à facturer", String(totalRete)],
-            ["MCPACK à payer", String(totalMcpakAPayer)],
-            ["Poids total", `${totalPoids.toFixed(0)} lb`],
-            ["Bénéfice estimé", usd(estimateProfit(totalPoids))]
-          ] as const).map(([label, val], i) => {
-            const isPayment = label === "MCPACK à payer";
-            const isProfit = i === 4;
+            ["Factures MCPACK à régler", String(totalMcpakAPayer)],
+            ["Poids total", `${totalPoids.toFixed(0)} lb`]
+          ] as const).map(([label, val]) => {
+            const isPayment = label === "Factures MCPACK à régler";
             return (
-            <div key={label} className={`card px-3.5 py-3 ${isProfit ? "bg-navy text-white" : ""} ${isPayment ? "border-amber-200" : ""}`}>
-              <p className={`text-[10px] font-bold uppercase tracking-wide ${isProfit ? "text-white/60" : isPayment ? "text-amber-700" : "text-mute"}`}>{label}</p>
-              <p className={`text-xl sm:text-2xl font-extrabold leading-tight mt-0.5 ${isProfit ? "text-white" : isPayment ? "text-amber-800" : "text-ink"}`}>{val}</p>
+            <div key={label} className={`card px-4 py-3.5 ${isPayment ? "!border-amber-200 bg-[#fff7f5]" : ""}`}>
+              <p className={`text-sm ${isPayment ? "text-[#9a3412]" : "text-[#475467]"}`}>{label}</p>
+              <p className={`mt-1 text-2xl font-semibold leading-tight ${isPayment ? "text-[#9a3412]" : "text-ink"}`}>{val}</p>
             </div>
           );})}
         </div>
@@ -424,7 +416,7 @@ export default function ConducesPage() {
               <div className="flex items-start gap-2">
                 <FolderOpen size={17} className="text-navy mt-0.5 shrink-0" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-navy">Ajouter une Conduce dans ce classeur</p>
+                  <p className="text-sm font-bold text-navy">Ajouter un manifeste dans ce classeur</p>
                   <p className="text-xs text-mute mt-0.5">Elle sera classée dans la journée du {jour.label}. Les colis seront ajoutés après l&apos;import MCPACK.</p>
                 </div>
               </div>
@@ -456,7 +448,7 @@ export default function ConducesPage() {
               : tab === "historique"
                 ? "Aucune journée entièrement facturée pour le moment."
                 : tab === "actives"
-                  ? "Aucune conduce en cours · consultez l'onglet Historique."
+                  ? "Aucun manifeste en cours · consultez l'onglet Historique."
                   : <>Aucune conduce enregistrée. Importez des conduces depuis{" "}
                       <Link href="/sync" className="text-navy underline font-semibold">Synchronisation</Link>.</>}
           </p>
@@ -475,18 +467,18 @@ export default function ConducesPage() {
             <div className="flex items-start gap-3">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-navy"><MapPin size={20} /></span>
               <div className="min-w-0">
-                <h2 className="text-base font-extrabold text-navy">Rendre disponible par Bon de remise</h2>
+                <h2 className="text-base font-extrabold text-navy">Rendre disponible par Bordereau de livraison</h2>
                 <p className="mt-1 text-xs text-mute">Classeur du {availabilityFolder.label} · {availabilityFolder.count} colis</p>
               </div>
             </div>
             <p className="mt-4 text-sm text-ink">
-              Cochez un ou plusieurs Bons de remise (une ville par Bon). Leurs colis passeront à <b>Disponible</b> avec le tarif de leur ville.
+              Cochez un ou plusieurs Bordereaux de livraison (une ville par bordereau). Leurs colis passeront à <b>Disponible</b> avec le tarif de leur ville.
             </p>
             {availabilityBons === null ? (
-              <p className="mt-4 text-xs text-mute">Chargement des Bons de remise…</p>
+              <p className="mt-4 text-xs text-mute">Chargement des Bordereaux de livraison…</p>
             ) : availabilityBons.length === 0 ? (
               <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
-                Aucun Bon de remise pour ce classeur. Le système le crée 1 heure après la dernière Conduce saisie, ou créez le bon depuis « Bon de Remise ».
+                Aucun Bordereau de livraison pour ce classeur. Le système le crée 1 heure après le dernier manifeste saisi, ou créez-le depuis « Bordereau de livraison ».
               </p>
             ) : (
               <div className="mt-4 max-h-64 space-y-2 overflow-y-auto">
@@ -522,7 +514,7 @@ export default function ConducesPage() {
               <div className="flex-1" />
               <Link href={`/bon-remise?conduces=${encodeURIComponent(Array.from(sel).join(","))}`}
                 className="rounded-lg bg-white text-navy font-bold text-xs px-3 py-2 inline-flex items-center gap-1.5">
-                <FileDown size={14} /> Bon de Remise
+                <FileDown size={14} /> Bordereau de livraison
               </Link>
               <button onClick={() => setSel(new Set())}
                 className="rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold px-3 py-2">
@@ -649,7 +641,7 @@ function JourOuvert({ cl, sel, onSel, onOpenConduce, onDelete, onDeleteDay, onPa
         const p = r.count ? Math.round((r.facturedCount / r.count) * 100) : 0;
         const vide = r.count === 0;
         const done = r.count > 0 && r.facturedCount >= r.count;
-        // Yon Conduce ka gen colis pou plizyè vil: elle rete seleksyonab menm
+        // Yon Manifeste ka gen colis pou plizyè vil: li rete seleksyonab menm
         // si li deja kontribye nan yon Bon — koli deja remis yo pa antre nan
         // yon dezyèm (blokaj fèt pa koli nan lib/db.ts::createBonRemiseRecord).
         const selectionBlocked = !bonRemiseRegistryReady;
@@ -697,16 +689,6 @@ function JourOuvert({ cl, sel, onSel, onOpenConduce, onDelete, onDeleteDay, onPa
         );
       })}
 
-      {/* Benefis jounen an */}
-      <div className="rounded-2xl bg-navy text-white p-4 flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-white/55">Bénéfice estimé · journée</p>
-          <p className="text-[10px] text-white/45 mt-0.5">{cl.weight.toFixed(1)} lb × {usd(PROFIT_PER_LB)}/lb</p>
-        </div>
-        <span className="text-xl font-extrabold inline-flex items-center gap-1.5 shrink-0">
-          <TrendingUp size={16} className="text-brand" />{usd(estimateProfit(cl.weight))}
-        </span>
-      </div>
     </div>
   );
 }
