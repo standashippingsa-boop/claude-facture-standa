@@ -6,7 +6,7 @@ import { code128Path, type LabelData } from "@/lib/parcel-label";
 
 const INK = "#000";
 const cell = { borderTop: `2px solid ${INK}` } as const;
-const row = { display: "flex", alignItems: "center", padding: "6px 10px", boxSizing: "border-box" } as const;
+const row = { display: "flex", alignItems: "center", padding: "2px 8px", boxSizing: "border-box", minHeight: 0 } as const;
 
 function Barcode({ value, height }: { value: string; height: number }) {
   const { d, width } = code128Path(value);
@@ -17,39 +17,45 @@ function Barcode({ value, height }: { value: string; height: number }) {
   );
 }
 
-/** Étiquette 4 × 6 po : même disposition que l'étiquette d'entrepôt. */
+/** Taille du rouleau d'étiquettes (paysage, comme l'étiquette d'entrepôt). */
+export const LABEL_WIDTH = "4in";
+export const LABEL_HEIGHT = "3in";
+
+/** Étiquette 4 × 3 po (paysage) : même disposition que l'étiquette d'entrepôt. */
 export function ParcelLabel({ d }: { d: LabelData }) {
   return (
     <div className="parcel-label" style={{
-      width: "4in", height: "6in", boxSizing: "border-box", padding: "0.14in", background: "#fff", color: INK,
-      fontFamily: "Arial, Helvetica, sans-serif", display: "flex", flexDirection: "column",
+      width: LABEL_WIDTH, height: LABEL_HEIGHT, boxSizing: "border-box", padding: "0.07in", background: "#fff", color: INK,
+      fontFamily: "Arial, Helvetica, sans-serif", display: "flex", flexDirection: "column", overflow: "hidden",
     }}>
-      <div style={{ border: `2px solid ${INK}`, display: "flex", flexDirection: "column", flex: 1 }}>
+      <div style={{ border: `2px solid ${INK}`, display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
         <div style={{ ...row, flex: 1, justifyContent: "space-between", gap: 8 }}>
-          <span style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.05 }}>{d.city}</span>
-          <span style={{ fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>{d.tracking}</span>
+          <span style={{ fontSize: 19, fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap", overflow: "hidden" }}>{d.city}</span>
+          <span style={{ fontSize: 10, fontWeight: 700, whiteSpace: "nowrap" }}>{d.tracking}</span>
         </div>
-        <div style={{ ...cell, ...row, flex: 2.2, flexDirection: "column", alignItems: "stretch", justifyContent: "center", gap: 10 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-            <span style={{ fontSize: 20, fontWeight: 700, whiteSpace: "nowrap" }}>CODE : {d.customerCode}</span>
-            <span style={{ fontSize: 15, fontWeight: 700, textAlign: "right" }}>{d.city}</span>
+        <div style={{ ...cell, display: "flex", flex: 2.3, minHeight: 0 }}>
+          <div style={{ ...row, flexDirection: "column", alignItems: "flex-start", justifyContent: "center", gap: 6, flex: "0 0 44%" }}>
+            <span style={{ fontSize: 14, fontWeight: 700, whiteSpace: "nowrap" }}>CODE : {d.customerCode}</span>
+            <span style={{ fontSize: 13, fontWeight: 700, whiteSpace: "nowrap" }}>{d.city}</span>
           </div>
-          <Barcode value={d.tracking} height={92} />
+          <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", padding: "5px 8px 5px 0" }}>
+            <Barcode value={d.tracking} height={58} />
+          </div>
         </div>
-        <div style={{ ...cell, ...row, flex: 1.1, justifyContent: "center", fontSize: 31, fontWeight: 700, lineHeight: 1.1, wordBreak: "break-all", textAlign: "center" }}>
+        <div style={{ ...cell, ...row, flex: 1.2, justifyContent: "center", fontSize: 24, fontWeight: 700, lineHeight: 1, whiteSpace: "nowrap" }}>
           {d.tracking}
         </div>
-        <div style={{ ...cell, display: "flex", flex: 2.6 }}>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-            <p style={{ ...row, margin: 0, flex: 1.4, fontSize: 23, fontWeight: 700, whiteSpace: "nowrap" }}>POIDS : {d.weight.toFixed(2)} lbs</p>
-            <p style={{ ...cell, ...row, margin: 0, flex: 1, fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>Imprimé le : {d.printedAt}</p>
-            <p style={{ ...cell, ...row, margin: 0, flex: 1, fontSize: 13, fontWeight: 700 }}>Transporteur : {d.carrier}</p>
+        <div style={{ ...cell, display: "flex", flex: 3, minHeight: 0 }}>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+            <p style={{ ...row, margin: 0, flex: 1.3, fontSize: 17, fontWeight: 700, whiteSpace: "nowrap" }}>POIDS : {d.weight.toFixed(2)} lbs</p>
+            <p style={{ ...cell, ...row, margin: 0, flex: 1, fontSize: 10.5, fontWeight: 700, whiteSpace: "nowrap" }}>Imprimé le : {d.printedAt}</p>
+            <p style={{ ...cell, ...row, margin: 0, flex: 1, fontSize: 10.5, fontWeight: 700, whiteSpace: "nowrap" }}>Transporteur : {d.carrier}</p>
           </div>
-          <div style={{ borderLeft: `2px solid ${INK}`, padding: 10, display: "grid", placeItems: "center" }}>
-            <QRCodeSVG value={d.tracking || d.id} size={104} level="M" bgColor="#ffffff" fgColor={INK} />
+          <div style={{ borderLeft: `2px solid ${INK}`, padding: "4px 10px", display: "grid", placeItems: "center" }}>
+            <QRCodeSVG value={d.tracking || d.id} size={74} level="M" bgColor="#ffffff" fgColor={INK} />
           </div>
         </div>
-        <p style={{ ...cell, ...row, margin: 0, flex: 0.8, fontSize: 13, fontWeight: 700, wordBreak: "break-all" }}>
+        <p style={{ ...cell, ...row, margin: 0, flex: 0.9, fontSize: 10.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden" }}>
           N° de suivi : {d.trackingManual || "·"}
         </p>
       </div>
@@ -58,7 +64,7 @@ export function ParcelLabel({ d }: { d: LabelData }) {
 }
 
 /**
- * Imprime les étiquettes : une par page 4 × 6 po. Le reste de l'écran est masqué
+ * Imprime les étiquettes : une par page 4 × 3 po. Le reste de l'écran est masqué
  * pendant l'impression ; `onDone` est appelé quand la fenêtre d'impression se ferme.
  */
 export function LabelPrintJob({ labels, onDone }: { labels: LabelData[]; onDone: () => void }) {

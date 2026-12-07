@@ -23,16 +23,28 @@ const CODE128 = [
   "114131", "311141", "411131", "211412", "211214", "211232", "2331112"
 ];
 const START_B = 104;
+const START_C = 105;
+const CODE_C = 99;
 const STOP = 106;
 
 /**
- * Code 128 (jeu B) : renvoie la suite des modules, true = barre noire.
+ * Code 128 (jeux B et C) : renvoie la suite des modules, true = barre noire.
  * Les caractères hors ASCII imprimable sont retirés.
  */
 export function code128Modules(text: string): boolean[] {
-  const values = Array.from(text).map((ch) => ch.charCodeAt(0) - 32).filter((v) => v >= 0 && v <= 94);
-  const checksum = values.reduce((sum, v, i) => sum + v * (i + 1), START_B) % 103;
-  const symbols = [START_B, ...values, checksum, STOP];
+  const chars = Array.from(text).filter((ch) => ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) <= 126).join("");
+  // Fin numérique (ex. « WR102600283626 ») : jeu C, deux chiffres par symbole.
+  // Barres plus larges à largeur égale → lecture plus sûre sur une petite étiquette.
+  const tail = /\d*$/.exec(chars)?.[0] ?? "";
+  const digits = tail.length - (tail.length % 2);
+  const head = chars.slice(0, chars.length - (digits >= 4 ? digits : 0));
+  const pairs = digits >= 4 ? chars.slice(head.length) : "";
+  const values = Array.from(head).map((ch) => ch.charCodeAt(0) - 32);
+  const start = head ? START_B : START_C;
+  if (head && pairs) values.push(CODE_C);
+  for (let i = 0; i < pairs.length; i += 2) values.push(Number(pairs.slice(i, i + 2)));
+  const checksum = values.reduce((sum, v, i) => sum + v * (i + 1), start) % 103;
+  const symbols = [start, ...values, checksum, STOP];
   const modules: boolean[] = [];
   for (const symbol of symbols) {
     Array.from(CODE128[symbol]).forEach((w, i) => {

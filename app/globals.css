@@ -531,14 +531,14 @@ main:has(.retrait-floating) > button[title="Haut de page"] { bottom: 10.5rem; }
 .dash-row { animation: st-row .4s ease backwards; }
 .dash-grow { transform-origin: left; animation: st-line .9s cubic-bezier(.22, 1, .36, 1) backwards; }
 
-/* Étiquettes colis : invisibles à l'écran, une par page 4 × 6 po à l'impression. */
+/* Étiquettes colis : invisibles à l'écran, une par page 4 × 3 po à l’impression. */
 .label-print-root { display: none; }
-@page parcel-label { size: 4in 6in; margin: 0; }
+@page parcel-label { size: 4in 3in; margin: 0; }
 @media print {
   html.printing-labels body > *:not(.label-print-root) { display: none !important; }
   html.printing-labels, html.printing-labels body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
   html.printing-labels .label-print-root { display: block; }
-  .label-sheet { page: parcel-label; break-after: page; width: 4in; height: 6in; overflow: hidden; }
+  .label-sheet { page: parcel-label; break-after: page; width: 4in; height: 3in; overflow: hidden; }
   .label-sheet:last-child { break-after: auto; }
   .label-sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

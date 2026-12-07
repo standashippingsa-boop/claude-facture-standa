@@ -5,7 +5,7 @@ import { canAdvanceTo, shouldPromoteOnConduce } from "../lib/types";
 let failed = 0;
 const check = (ok: boolean, msg: string) => { if (!ok) { failed++; console.error("ÉCHEC:", msg); } };
 
-for (const text of ["WR102600283626", "MC-36191", "GFUS01082235248512", "abc xyz/09-!"]) {
+for (const text of ["WR102600283626", "MC-36191", "GFUS01082235248512", "abc xyz/09-!", "102600283626", "WR1026002836261", "A12"]) {
   const modules = [...Array(20).fill(false), ...code128Modules(text), ...Array(20).fill(false)];
   const row = new BitArray(modules.length);
   modules.forEach((m, i) => { if (m) row.set(i); });
