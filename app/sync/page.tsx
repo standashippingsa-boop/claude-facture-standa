@@ -300,7 +300,7 @@ export default function SyncPage() {
   };
 
   return (
-    <div className="space-y-4 max-w-4xl">
+    <div className="space-y-4">
       <PageHeader title="Synchronisation MCPACK" />
 
       <ReceptionScanner />

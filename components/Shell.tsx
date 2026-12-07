@@ -125,7 +125,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     <PortalHistoryBoundary realm={role === "employe" ? "employe" : "admin"} homePath="/dashboard"><div className="staff-app min-h-screen">
       <Sidebar staff={staff} open={menuOpen} onOpen={openMenu} onClose={closeMenu} />
-      <main className="staff-main mx-auto min-w-0 max-w-[1400px] px-4 pb-10 pt-6 sm:px-6 lg:px-7 lg:pt-8">{children}<ScrollToTopButton /></main>
+      <main className="staff-main min-w-0 px-4 pb-10 pt-6 sm:px-6 lg:px-8 lg:pt-8">{children}<ScrollToTopButton /></main>
     </div></PortalHistoryBoundary>
   );
 }

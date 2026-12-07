@@ -62,7 +62,7 @@ export default function SiteImagesPage() {
   if (role !== "admin") return <div className="card mx-auto max-w-md p-8 text-center text-sm">Accès réservé à l&apos;administrateur.</div>;
 
   return (
-    <div className="max-w-4xl space-y-5">
+    <div className="space-y-5">
       <div className="flex items-center gap-3">
         <Link href="/settings" className="btn btn-ghost !px-2.5"><ArrowLeft size={16} /></Link>
         <h1 className="text-xl font-extrabold text-navy">Images du site</h1>

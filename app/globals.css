@@ -519,7 +519,13 @@ main:has(.retrait-floating) > button[title="Haut de page"] { bottom: 10.5rem; }
 @media (prefers-reduced-motion: reduce) {
   .staff-app *:not(.animate-spin), .staff-app *::before, .staff-app *::after { animation: none !important; transition: none !important; }
 }
-@media print { .staff-topbar { display: none; } .staff-app { background: #fff; } }
+/* Grand écran : tout l’espace est utilisé et le texte grandit avec l’écran. */
+.staff-app { --staff-zoom: 1; zoom: var(--staff-zoom); }
+.staff-app.min-h-screen { min-height: calc(100vh / var(--staff-zoom)); }
+@media (min-width: 1600px) { .staff-app { --staff-zoom: 1.1; } }
+@media (min-width: 1900px) { .staff-app { --staff-zoom: 1.2; } }
+@media (min-width: 2400px) { .staff-app { --staff-zoom: 1.4; } }
+@media print { .staff-topbar { display: none; } .staff-app { background: #fff; --staff-zoom: 1; } }
 @keyframes st-bar { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 .dash-bar { transform-origin: bottom; animation: st-bar .7s cubic-bezier(.22, 1, .36, 1) backwards; }
 .dash-row { animation: st-row .4s ease backwards; }

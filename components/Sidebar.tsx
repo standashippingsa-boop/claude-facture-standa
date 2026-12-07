@@ -95,7 +95,7 @@ export default function Sidebar({ staff, open = false, onOpen, onClose }: { staf
   return (
     <>
       <header className="staff-topbar sticky top-0 z-40 border-b border-[#e4e7ee] bg-white">
-        <div className="mx-auto flex min-h-16 max-w-[1400px] items-center gap-5 px-4 sm:px-6 lg:px-7">
+        <div className="flex min-h-16 items-center gap-5 px-4 sm:px-6 lg:px-8">
           <button type="button" onClick={onOpen} aria-label="Ouvrir le menu"
             className="grid h-10 w-10 place-items-center rounded-[10px] border border-[#d0d5dd] text-[#344054] xl:hidden">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="4" y1="7" x2="20" y2="7" /><line x1="4" y1="12" x2="20" y2="12" /><line x1="4" y1="17" x2="20" y2="17" /></svg>

@@ -222,7 +222,7 @@ export default function AffiliateDetailPage() {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="max-w-5xl pb-10">
+    <div className="pb-10">
       <Link href="/affiliates" className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-mute hover:text-navy"><ArrowLeft size={14} /> Retour aux affiliés</Link>
       <p className="mt-2 rounded-lg bg-blue-50 px-3 py-2 text-[12px] text-blue-800">Vue en lecture seule de l’espace de l’affilié. Les actions se font depuis la liste des affiliés.</p>
       {children}

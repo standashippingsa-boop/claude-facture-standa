@@ -174,7 +174,7 @@ export default function SettingsPage() {
   const current = PANELS.find((item) => item.id === panel);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="space-y-6">
       {current ? (
         <div className="flex items-center gap-1">
           <button type="button" aria-label="Retour" onClick={() => go(null)} className="-ml-2 grid h-11 w-11 place-items-center rounded-full text-ink transition hover:bg-mist">

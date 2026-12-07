@@ -93,7 +93,7 @@ export default function AgencesSettingsPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-6">
       <div>
         <Link href="/settings" className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-navy transition">
           <ArrowLeft size={14} /> Retour aux Paramètres

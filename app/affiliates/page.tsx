@@ -148,7 +148,7 @@ export default function AffiliatesPage() {
   };
 
   return (
-    <div className="max-w-6xl">
+    <div>
       <PageHeader title="Affiliation" />
 
       {/* ── KPI — vue d'ensemble ─────────────────────────────────────── */}
