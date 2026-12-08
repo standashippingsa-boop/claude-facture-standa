@@ -66,7 +66,9 @@ const dayKey = (c: Conduce) => String(c.conduce_date || c.created_at).slice(0, 1
 export default function ConducesPage() {
   const router = useRouter();
   const pathname = usePathname() ?? "/conduces";
-  const { staff } = useRole();
+  const { staff, role } = useRole();
+  // Paiements MCPACK (dette fournisseur) : administration seulement.
+  const isAdmin = role === "admin";
   const [rows, setRows] = useState<Row[] | null>(null);
   const [search, setSearch] = useState("");
   const [officeF, setOfficeF] = useState("");
@@ -153,8 +155,8 @@ export default function ConducesPage() {
       .filter((r) => !officeF || (r.office ?? "") === officeF)
       .filter((r) => !fromF || dayKey(r) >= fromF)
       .filter((r) => !toF || dayKey(r) <= toF)
-      .filter((r) => !paymentF || r.payment_status === paymentF)
-      .filter((r) => !mcpackF || r.mcpackInvoiceStatus === mcpackF)
+      .filter((r) => !isAdmin || !paymentF || r.payment_status === paymentF)
+      .filter((r) => !isAdmin || !mcpackF || r.mcpackInvoiceStatus === mcpackF)
       .filter((r) => !bonF || (bonF === "done" ? r.bonRemiseCreated : !r.bonRemiseCreated))
       .filter((r) => !specialF || (specialF === "yes" ? r.specialCount > 0 : r.specialCount === 0))
       .filter((r) => !needle
@@ -190,7 +192,7 @@ export default function ConducesPage() {
       })
       .sort((a, b) => b.key.localeCompare(a.key));   // pi resan an anwo
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, tab, search, officeF, fromF, toF, paymentF, mcpackF, bonF, specialF]);
+  }, [rows, tab, search, officeF, fromF, toF, paymentF, mcpackF, bonF, specialF, isAdmin]);
 
   const actives = all.filter((r) => !estArchive(r));
   const historique = all.filter(estArchive);
@@ -365,8 +367,8 @@ export default function ConducesPage() {
             { key: "office", label: "Office", type: "select", value: officeF, onChange: setOfficeF, options: officeOptions },
             { key: "from", label: "À partir du", type: "date", value: fromF, onChange: setFromF },
             { key: "to", label: "Jusqu'au", type: "date", value: toF, onChange: setToF },
-            { key: "payment", label: "Paiement MCPACK", type: "select", value: paymentF, onChange: setPaymentF, options: [{ value: "Non payé", label: "À payer" }, { value: "Payé", label: "Payé" }] },
-            { key: "mcpack", label: "Facture MCPACK", type: "select", value: mcpackF, onChange: setMcpackF, options: [{ value: "Facturée", label: "Facturée · à payer" }, { value: "Payée", label: "Payée" }] },
+            ...(isAdmin ? [{ key: "payment", label: "Paiement MCPACK", type: "select" as const, value: paymentF, onChange: setPaymentF, options: [{ value: "Non payé", label: "À payer" }, { value: "Payé", label: "Payé" }] }] : []),
+            ...(isAdmin ? [{ key: "mcpack", label: "Facture MCPACK", type: "select" as const, value: mcpackF, onChange: setMcpackF, options: [{ value: "Facturée", label: "Facturée · à payer" }, { value: "Payée", label: "Payée" }] }] : []),
             { key: "bon", label: "Bon de remise", type: "select", value: bonF, onChange: setBonF, options: [{ value: "open", label: "Aucun colis remis" }, { value: "done", label: "Colis déjà remis" }] },
             { key: "special", label: "Colis spéciaux", type: "select", value: specialF, onChange: setSpecialF, options: [{ value: "yes", label: "Avec colis spéciaux" }, { value: "no", label: "Sans colis spéciaux" }] },
           ]} />
@@ -378,7 +380,7 @@ export default function ConducesPage() {
           {([
             ["Journées", String(classeurs.length)],
             ["Colis à facturer", String(totalRete)],
-            ["Manifestes facturés à payer", String(totalMcpakAPayer)],
+            isAdmin ? ["Manifestes facturés à payer", String(totalMcpakAPayer)] : ["Manifestes", String(classeurs.reduce((s, c) => s + c.rows.length, 0))],
             ["Poids total", `${totalPoids.toFixed(0)} lb`]
           ] as const).map(([label, val]) => {
             const isPayment = label === "Manifestes facturés à payer";
@@ -392,7 +394,7 @@ export default function ConducesPage() {
       )}
 
       {/* Fakti MCPACK yo pa menm bagay ak fakti kliyan yo. */}
-      {!jour && <McpackInvoiceWorkspace staffName={staffName} onPaymentRecorded={load} />}
+      {!jour && isAdmin && <McpackInvoiceWorkspace staffName={staffName} onPaymentRecorded={load} />}
 
       {/* ══ Onglè ══ */}
       {!jour && (
@@ -434,7 +436,7 @@ export default function ConducesPage() {
               </div>
             </div>
           )}
-          <JourOuvert cl={jour} sel={sel} onSel={toggleSel}
+          <JourOuvert cl={jour} admin={isAdmin} sel={sel} onSel={toggleSel}
             onOpenConduce={(id) => router.push(withReturnTo(`/conduces/${id}`, pathname))}
             onDelete={supprimer} onDeleteDay={() => supprimerJour(jour)} onPaymentChanged={onPaymentChanged}
             bonRemiseRegistryReady={bonRemiseRegistryReady} onMakeAvailable={() => openAvailability(jour)} />
@@ -456,7 +458,7 @@ export default function ConducesPage() {
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
           {classeurs.map((cl) => (
-            <ClasseurTile key={cl.key} cl={cl} onOpen={() => setOpenDay(cl.key)} />
+            <ClasseurTile key={cl.key} cl={cl} admin={isAdmin} onOpen={() => setOpenDay(cl.key)} />
           ))}
         </div>
       )}
@@ -552,7 +554,7 @@ function LbSplit({ standa, dokasav, standaCount, dokasavCount, className = "" }:
  * KATAB — yon ti dosye kòt a kòt (tankou dosye sou òdinatè).
  * Li konpak espre: ou wè plizyè jounen an menm tan. Klike pou louvri.
  */
-function ClasseurTile({ cl, onOpen }: { cl: Classeur; onOpen: () => void }) {
+function ClasseurTile({ cl, admin, onOpen }: { cl: Classeur; admin: boolean; onOpen: () => void }) {
   const pct = cl.count ? Math.round((cl.facturedCount / cl.count) * 100) : 0;
   const fini = cl.count > 0 && cl.facturedCount >= cl.count;
 
@@ -575,9 +577,9 @@ function ClasseurTile({ cl, onOpen }: { cl: Classeur; onOpen: () => void }) {
       <LbSplit standa={cl.standaWeight} dokasav={cl.dokasavWeight} standaCount={cl.standaCount} dokasavCount={cl.dokasavCount} />
 
       <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
-        <span className={cl.unpaidCount ? "text-amber-700" : cl.paidCount ? "text-emerald-700" : "text-mute"}>
+        {admin && <span className={cl.unpaidCount ? "text-amber-700" : cl.paidCount ? "text-emerald-700" : "text-mute"}>
           MCPACK : {cl.unpaidCount ? `${cl.unpaidCount} à payer` : cl.paidCount ? "tout payé" : "aucune facture"}
-        </span>
+        </span>}
         {cl.specialCount > 0 && <span className="text-amber-700 inline-flex items-center gap-0.5"><Sparkles size={10} />{cl.specialCount} spécial{cl.specialCount > 1 ? "aux" : ""}</span>}
       </div>
 
@@ -590,8 +592,8 @@ function ClasseurTile({ cl, onOpen }: { cl: Classeur; onOpen: () => void }) {
 }
 
 /** JOUNEN LOUVRI — conduces jounen an, youn anba lòt, ak rezime jounen an. */
-function JourOuvert({ cl, sel, onSel, onOpenConduce, onDelete, onDeleteDay, onPaymentChanged, bonRemiseRegistryReady, onMakeAvailable }: {
-  cl: Classeur; sel: Set<string>; onSel: (id: string) => void; onOpenConduce: (id: string) => void;
+function JourOuvert({ cl, admin, sel, onSel, onOpenConduce, onDelete, onDeleteDay, onPaymentChanged, bonRemiseRegistryReady, onMakeAvailable }: {
+  cl: Classeur; admin: boolean; sel: Set<string>; onSel: (id: string) => void; onOpenConduce: (id: string) => void;
   onDelete: (r: Row) => void; onDeleteDay: () => void; onPaymentChanged: (next: Conduce) => void;
   bonRemiseRegistryReady: boolean; onMakeAvailable: () => void;
 }) {
@@ -610,11 +612,11 @@ function JourOuvert({ cl, sel, onSel, onOpenConduce, onDelete, onDeleteDay, onPa
             </p>
             <LbSplit standa={cl.standaWeight} dokasav={cl.dokasavWeight} standaCount={cl.standaCount} dokasavCount={cl.dokasavCount} className="mt-1.5" />
             <div className="flex flex-wrap gap-1.5 mt-2 text-[10px] font-bold">
-              <span className={cl.unpaidCount ? "text-amber-700" : cl.paidCount ? "text-emerald-700" : "text-mute"}>
+              {admin && <span className={cl.unpaidCount ? "text-amber-700" : cl.paidCount ? "text-emerald-700" : "text-mute"}>
                 {cl.paidCount || cl.unpaidCount
                   ? <>MCPACK : {cl.paidCount} payée{cl.paidCount > 1 ? "s" : ""} · {cl.unpaidCount} à payer</>
                   : "Aucune facture MCPACK"}
-              </span>
+              </span>}
               {cl.specialCount > 0 && <span className="text-amber-700 inline-flex items-center gap-0.5"><Sparkles size={11} />{cl.specialCount} colis spécial{cl.specialCount > 1 ? "aux" : ""}</span>}
             </div>
             <div className="mt-2.5 flex items-center gap-2.5">
@@ -658,7 +660,7 @@ function JourOuvert({ cl, sel, onSel, onOpenConduce, onDelete, onDeleteDay, onPa
                     className="font-mono font-extrabold text-navy text-[14px] hover:underline">
                     {r.conduce_number}
                   </button>
-                  <ConducePaymentControl conduce={r} invoiceStatus={r.mcpackInvoiceStatus} compact onChanged={onPaymentChanged} />
+                  {admin && <ConducePaymentControl conduce={r} invoiceStatus={r.mcpackInvoiceStatus} compact onChanged={onPaymentChanged} />}
                   {r.bonRemiseCreated && <span className="pill pill-green !px-2"><CheckCircle2 size={10} className="mr-0.5" />Colis déjà remis</span>}
                   {r.specialCount > 0 && <span className="pill pill-amber !px-2"><Sparkles size={10} className="mr-0.5" />{r.specialCount} spécial{r.specialCount > 1 ? "aux" : ""}</span>}
                 </div>

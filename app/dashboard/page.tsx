@@ -22,6 +22,7 @@ import StatusStackedBar from "@/components/StatusStackedBar";
 import McpackPayableCard from "@/components/McpackPayableCard";
 import { bucketByDay, bucketByMonth, splitClientActivity } from "@/lib/dashboard-charts";
 import { dateFr, usd } from "@/lib/utils";
+import { useRole } from "@/lib/authx";
 
 import { useNoticeToast } from "@/lib/notify";
 /**
@@ -62,6 +63,9 @@ function loadDashboard(): Promise<DashboardSnap> {
 }
 
 export default function Dashboard() {
+  // Le chiffre d'affaires reste réservé à l'administration.
+  const { role } = useRole();
+  const isAdmin = role === "admin";
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [nouvo, setNouvo] = useState<Client[]>([]);       // nouvo kliyan annatant
   const [retraits, setRetraits] = useState<Retrait[]>([]); // demandes de retrait annatant
@@ -170,9 +174,14 @@ export default function Dashboard() {
           <p className="mt-2.5 text-4xl font-semibold">{stats ? stats.totalClients.toLocaleString("fr-FR") : "·"}</p>
         </Link>
         <Link href="/invoices" className={tile}>
-          <p className="text-sm text-[#475467]">Total facturé STANDA</p>
-          <p className="mt-2.5 text-[28px] font-semibold leading-tight">{stats ? usd(stats.revenue) : "·"}</p>
-          <p className="mt-1 text-[13px] text-[#667085]">{stats ? `${stats.totalInvoices.toLocaleString("fr-FR")} factures` : ""}</p>
+          {isAdmin ? (<>
+            <p className="text-sm text-[#475467]">Total facturé STANDA</p>
+            <p className="mt-2.5 text-[28px] font-semibold leading-tight">{stats ? usd(stats.revenue) : "·"}</p>
+            <p className="mt-1 text-[13px] text-[#667085]">{stats ? `${stats.totalInvoices.toLocaleString("fr-FR")} factures` : ""}</p>
+          </>) : (<>
+            <p className="text-sm text-[#475467]">Factures</p>
+            <p className="mt-2.5 text-4xl font-semibold">{stats ? stats.totalInvoices.toLocaleString("fr-FR") : "·"}</p>
+          </>)}
         </Link>
       </div>
 

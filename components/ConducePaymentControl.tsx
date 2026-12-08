@@ -57,13 +57,9 @@ export default function ConducePaymentControl({
     ? new Date(conduce.payment_paid_at).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })
     : "";
 
-  if (!role) {
-    return paid
-      ? <span className="pill pill-green"><CheckCircle2 size={11} className="mr-0.5" />MCPACK payé</span>
-      : invoiced
-        ? <span className="pill pill-amber"><CircleDollarSign size={11} className="mr-0.5" />Facturée · à payer</span>
-        : <span className="pill pill-gray">Non facturée par MCPACK</span>;
-  }
+  // Paiement MCPACK = dette fournisseur : invisible pour les employés.
+  // Rien n'est affiché tant que le rôle n'est pas confirmé administrateur.
+  if (role !== "admin") return null;
 
   // Yon Conduce ki poko nan yon fakti MCPACK pa dwe montre "à payer":
   // sa ta bay enpresyon li deja gen yon dèt. Li vin peye sèlman apre PDF a
