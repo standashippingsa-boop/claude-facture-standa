@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PageHeader from "@/components/PageHeader";
-import ScanField from "@/components/ScanField";
+import ScanField, { type ScanSource } from "@/components/ScanField";
 import StatusBadge from "@/components/StatusBadge";
 import { LabelPrintJob } from "@/components/ParcelLabel";
 import { Printer, X } from "@/components/icons";
@@ -61,7 +61,7 @@ export default function ArrivagesPage() {
     localStorage.setItem(STORE, JSON.stringify({ ids: rows.map((r) => r.id), selected, missing }));
   }, [rows, selected, missing, restored]);
 
-  const onScan = useCallback(async (code: string) => {
+  const onScan = useCallback(async (code: string, source: ScanSource) => {
     try {
       const row = await findArrivalByScan(code);
       if (!row) {
@@ -70,7 +70,7 @@ export default function ArrivagesPage() {
         notify.error(`${code} : colis introuvable.`, { title: "Introuvable" });
         return;
       }
-      beep(true);
+      if (source !== "camera") beep(true); // la caméra a déjà bipé à la lecture
       setRows((list) => (list.some((r) => r.id === row.id) ? list : [row, ...list]));
       setSelected((s) => (s.includes(row.id) ? s : [...s, row.id]));
     } catch (error) {
@@ -124,7 +124,7 @@ export default function ArrivagesPage() {
       </PageHeader>
 
       <section className="card p-5">
-        <ScanField onScan={(code) => void onScan(code)} />
+        <ScanField onScan={(code, source) => void onScan(code, source)} />
         {missing.length > 0 && (
           <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
             <div className="flex items-center justify-between gap-3">

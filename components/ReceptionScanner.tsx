@@ -8,6 +8,7 @@
  * Workflow: Scan → Rechèch → Preview → CONFIRMER → "En route vers agence" + Vérifié.
  * SEKIRITE: modifye SÈLMAN statut + verified. JANM pri/pwa/tracking/kliyan.
  */
+import CameraScanner from "@/components/CameraScanner";
 import { useEffect, useRef, useState } from "react";
 import { Camera, CameraOff, CheckCircle2, Search, X, ScanLine, Package } from "@/components/icons";
 import { findPackageByScan, verifyPackageReception, logReceptionSession, ScanResult } from "@/lib/db";
@@ -45,8 +46,6 @@ export default function ReceptionScanner() {
     seconds: number; avg: number; who: string; date: string; toVerify: string[];
   }>(null);
 
-  const videoRef = useRef<any>(null);
-  const readerRef = useRef<any>(null);
   const kbdRef = useRef<any>(null);
   const lastScan = useRef<{ code: string; t: number }>({ code: "", t: 0 });
   const audioCtx = useRef<any>(null);
@@ -183,25 +182,9 @@ export default function ReceptionScanner() {
   };
 
   // ---------- Kamera ----------
-  const startCamera = async () => {
-    try {
-      const zxing: any = await import("@zxing/library");
-      const reader = new zxing.BrowserMultiFormatReader();
-      readerRef.current = reader;
-      await reader.decodeFromVideoDevice(null, videoRef.current, (res: any) => {
-        if (res) handleScan(res.getText());
-      });
-      setScanning(true);
-      setMsg(null);
-    } catch (e: any) {
-      setMsg({ t: "err", s: "Impossible d'ouvrir la caméra : " + (e?.message ?? String(e)) });
-    }
-  };
-  const stopCamera = () => {
-    try { readerRef.current?.reset(); } catch { /* */ }
-    setScanning(false);
-  };
-  useEffect(() => () => { try { readerRef.current?.reset(); } catch { /* */ } }, []);
+  // Lecture rapide + cadre vert : CameraScanner. Le son vient du résultat (trouvé, déjà vérifié, introuvable).
+  const startCamera = () => { setScanning(true); setMsg(null); };
+  const stopCamera = () => setScanning(false);
 
   // ---------- Klavye-wedge (scanner USB/Bluetooth) ----------
   const refocusKbd = () => setTimeout(() => kbdRef.current?.focus(), 50);
@@ -266,13 +249,13 @@ export default function ReceptionScanner() {
         {/* Kamera */}
         <div className="space-y-2">
           <div className="relative bg-slate-900 rounded-xl overflow-hidden aspect-video flex items-center justify-center">
-            <video ref={videoRef} className="w-full h-full object-cover" muted playsInline />
-            {!scanning && (
+            {scanning ? (
+              <CameraScanner className="!absolute inset-0 !aspect-auto !rounded-none" beep={false} onDetect={(code) => void handleScan(code)} />
+            ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 gap-2">
                 <Camera size={32} /><span className="text-xs">Caméra désactivée</span>
               </div>
             )}
-            {scanning && <div className="absolute inset-x-6 top-1/2 h-0.5 bg-red-500/80 animate-pulse" />}
           </div>
           {!scanning ? (
             <button className="btn btn-brand w-full" onClick={startCamera}>

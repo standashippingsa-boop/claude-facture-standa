@@ -542,3 +542,7 @@ main:has(.retrait-floating) > button[title="Haut de page"] { bottom: 10.5rem; }
   .label-sheet:last-child { break-after: auto; }
   .label-sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Scanner caméra : trait de visée qui balaie le cadre. */
+@keyframes scan-laser { 0%, 100% { transform: translateY(-38px); } 50% { transform: translateY(38px); } }
+.scan-laser { animation: scan-laser 1.6s ease-in-out infinite; }
