@@ -34,6 +34,8 @@ type ZonePackage = {
   invoice_id: string; invoice_number: string; invoice_payment_status: string; invoice_payment_details: string;
   is_central_account: boolean;
   is_special: boolean; special_reason: string; special_price_pending?: boolean;
+  /** Colis d'un lot précédent : son prix est dans le solde du client (lib/ready-batches.ts). */
+  in_balance?: boolean;
   weight?: number; created_at?: string; status_dates?: Record<string, string> | null;
   price_usd?: number; tax_usd?: number; price_htg?: number; tax_htg?: number;
   conduce_number?: string; conduce_date?: string; bon_number?: string; bon_received_at?: string; bon_received_by?: string;
@@ -324,8 +326,10 @@ export default function PickupAgentPortal() {
   const togglePackageSelection = (parcel: ZonePackage) => {
     setSelectedPackageIds((current) => {
       const otherClient = current.some((id) => packages.find((item) => item.id === id)?.customer_code !== parcel.customer_code);
-      if (otherClient) return [parcel.id];
-      return current.includes(parcel.id) ? current.filter((id) => id !== parcel.id) : [...current, parcel.id];
+      if (!otherClient && current.includes(parcel.id)) return current.filter((id) => id !== parcel.id);
+      // Les anciens colis disponibles (dans le solde) partent obligatoirement avec les nouveaux.
+      const inBalance = packages.filter((item) => item.customer_code === parcel.customer_code && item.in_balance && canReleaseParcel(item)).map((item) => item.id);
+      return Array.from(new Set([...(otherClient ? [] : current), parcel.id, ...inBalance]));
     });
   };
   const selectAllFor = (ids: string[]) => setSelectedPackageIds((current) => ids.length > 0 && ids.every((id) => current.includes(id)) ? [] : ids);
@@ -512,7 +516,9 @@ export default function PickupAgentPortal() {
         return invoice ? { usd: Math.max(0, invoice.amount_due_usd - invoice.payment_paid_usd), htg: Math.max(0, invoice.amount_due_htg - invoice.payment_paid_htg) } : null;
       });
       return <DeliverSheet customerName={file?.central ? "Compte central" : file?.name || "Client"} customerCode={items[0].customer_code} summary={summary}
-        priorBalanceUsd={Math.max(0, balanceOf(items[0].customer_code).usd - summary.invoiced.usd)} busy={releasing}
+        priorBalanceUsd={Math.max(0, balanceOf(items[0].customer_code).usd - summary.invoiced.usd
+          // Anciens colis disponibles choisis : déjà comptés dans le solde, ils sont facturés ici.
+          - items.filter((item) => item.in_balance).reduce((sum, item) => sum + parcelPrice(item).usd, 0))} busy={releasing}
         onCancel={() => setDeliverIds(null)} onConfirm={(mode, lines) => void counterDeliver(items.map((item) => item.id), mode, lines)} />;
     })()}
     {remiseOffer && <RemiseOffer offer={remiseOffer} busy={releasing} onRelease={() => { const ids = remiseOffer.packageIds; setRemiseOffer(null); setDeliverIds(ids); }} onLater={() => setRemiseOffer(null)} />}
@@ -860,13 +866,13 @@ function ParcelLine({ item, selectable = false, selected = false, onToggle, onOp
       <span className="min-w-0 flex-1">
         <span className="agent-mono block truncate text-[12.5px] font-semibold">{packageReference(item)}</span>
         <span className={cn("block truncate text-[12px]", old ? "font-bold text-red-700" : "text-slate-500")}>
-          {Number(item.weight || 0).toFixed(2)} lb{item.content ? " · " + item.content : ""}{atCounter(item) ? ` · ${days} j` : ""}{item.is_special ? " · spécial" : ""}
+          {Number(item.weight || 0).toFixed(2)} lb{item.content ? " · " + item.content : ""}{atCounter(item) ? ` · ${days} j` : ""}{item.is_special ? " · spécial" : ""}{item.in_balance ? " · dans le solde" : ""}
         </span>
       </span>
       {client}
       <span className="flex shrink-0 flex-col items-end gap-0.5">
         <StatusText status={item.status} />
-        {price.usd > 0 && <span className={cn("agent-mono text-[12.5px] font-semibold", item.status === "Disponible" ? "text-emerald-700" : "text-slate-900")}>{fmtUsd(price.usd)}</span>}
+        {price.usd > 0 && <span className={cn("agent-mono text-[12.5px] font-semibold", item.in_balance ? "text-red-700" : item.status === "Disponible" ? "text-emerald-700" : "text-slate-900")}>{fmtUsd(price.usd)}</span>}
       </span>
       <ChevronRight size={15} className="shrink-0 text-slate-300" />
     </button>

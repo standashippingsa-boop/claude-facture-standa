@@ -10,6 +10,7 @@ import { assetOrigin, completePreparedRetraits, counterDeliver, markDelivered, r
 import { sendPushToCustomer } from "@/lib/push-server";
 import { sendFcmToCustomer } from "@/lib/push-fcm-server";
 import { sendAgentReport } from "@/lib/agent-report-server";
+import { staleReadyIds } from "@/lib/ready-batches";
 import { decryptPII } from "@/lib/pii-crypto";
 import { commitPaymentAllocations, describePaymentLines, PAYMENT_INVOICE_COLUMNS, planPaymentLines, readInvoiceIds, readPaymentLines, type PaymentInvoice } from "@/lib/invoice-payment-server";
 
@@ -58,6 +59,31 @@ type ZonePayment = {
 const uuid = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const money = (value: unknown) => Math.round(Number(value ?? 0) * 100) / 100;
 const code = (value: unknown) => String(value ?? "").trim();
+
+/** Colis au comptoir, non facturé, dont le prix est connu (un colis spécial sans prix reste hors des totaux). */
+function isCountableReady(parcel: Pick<Parcel, "status" | "invoice_id" | "archived" | "mcpack_data"> & { price_usd?: number | null }) {
+  if (code(parcel.status) !== "Disponible" || code(parcel.invoice_id) || parcel.archived) return false;
+  return !(specialPackageInfo(parcel).isSpecial && specialPriceOf(parcel) === null);
+}
+
+/**
+ * Refus si le client a des colis Disponible d'un lot précédent qui ne font pas partie de la remise :
+ * ils sont dans son solde et doivent partir (et être facturés) avec les nouveaux.
+ */
+async function staleReadyRefusal(db: any, customerCode: string, selectedIds: string[]): Promise<string | null> {
+  const result = await db.from("packages")
+    .select("id, customer_code, status, invoice_id, archived, mcpack_data, status_dates, price_usd, tracking_number, tracking_manual")
+    .eq("customer_code", customerCode).eq("status", "Disponible").is("invoice_id", null).limit(2000);
+  if (result.error) throw result.error;
+  const rows = ((result.data ?? []) as Array<Parcel & { price_usd?: number | null }>).filter(isCountableReady);
+  const stale = staleReadyIds(rows);
+  const chosen = new Set(selectedIds);
+  const missing = rows.filter((row) => stale.has(code(row.id)) && !chosen.has(code(row.id)));
+  if (!missing.length) return null;
+  const refs = missing.slice(0, 3).map((row) => code(row.tracking_manual || row.tracking_number)).join(", ");
+  return `Ce client a ${missing.length} colis plus ancien${missing.length > 1 ? "s" : ""} déjà disponible${missing.length > 1 ? "s" : ""} (${refs}${missing.length > 3 ? "…" : ""}). `
+    + `Leur prix est dans son solde : sélectionnez-les avec les nouveaux colis.`;
+}
 const paymentSourceLabel = (role: string | null) => code(role) === "admin" ? "Administrateur" : "Point de retrait";
 
 function bearerToken(req: Request) {
@@ -430,16 +456,25 @@ export async function GET(req: Request) {
     // « À payer » par client : colis Disponible PAS encore facturés (un colis facturé
     // est déjà dans le solde, il ne compte jamais deux fois). Colis spécial : compté
     // dès que l'administrateur a fixé son prix ; sans prix, il reste hors du total.
+    // Les colis d'un lot PRÉCÉDENT (un nouveau lot est devenu disponible depuis) passent
+    // dans le solde dû du client au lieu de « à payer » (lib/ready-batches.ts).
     const readyTotals: Record<string, { usd: number; htg: number }> = {};
-    for (const parcel of parcels) {
-      if (code(parcel.status) !== "Disponible" || code(parcel.invoice_id)) continue;
-      if (specialPackageInfo(parcel).isSpecial && specialPriceOf(parcel) === null) continue;
+    const countableReady = parcels.filter((parcel) => isCountableReady(parcel) && code(parcel.customer_code).toUpperCase() !== centralCode);
+    const staleIds = staleReadyIds(countableReady);
+    for (const parcel of parcels.filter(isCountableReady)) {
       const key = code(parcel.customer_code);
+      const amountUsd = (Number(parcel.price_usd) || 0) + (Number(parcel.tax_usd) || 0);
+      const amountHtg = (Number(parcel.price_htg) || 0) + (Number(parcel.tax_htg) || 0);
+      if (staleIds.has(code(parcel.id))) {
+        const current = balanceByCustomer.get(key);
+        balanceByCustomer.set(key, {
+          usd: money((current?.usd ?? 0) + amountUsd), htg: money((current?.htg ?? 0) + amountHtg),
+          invoiceId: current?.invoiceId ?? "", invoiceNumber: current?.invoiceNumber ?? ""
+        });
+        continue;
+      }
       const current = readyTotals[key] ?? { usd: 0, htg: 0 };
-      readyTotals[key] = {
-        usd: money(current.usd + (Number(parcel.price_usd) || 0) + (Number(parcel.tax_usd) || 0)),
-        htg: money(current.htg + (Number(parcel.price_htg) || 0) + (Number(parcel.tax_htg) || 0))
-      };
+      readyTotals[key] = { usd: money(current.usd + amountUsd), htg: money(current.htg + amountHtg) };
     }
     const packageCards = parcels.map((parcel) => {
       const invoice = parcel.invoice_id ? invoiceMap.get(parcel.invoice_id) : undefined;
@@ -457,7 +492,7 @@ export async function GET(req: Request) {
         invoice_payment_status: paymentStatus, invoice_payment_details: invoice ? paymentDetails(paymentStatus, paymentsByInvoice.get(invoice.id) ?? []) : "", customer_balance_usd: balance?.usd ?? 0,
         customer_balance_htg: balance?.htg ?? 0, balance_invoice_id: balance?.invoiceId ?? "", balance_invoice_number: balance?.invoiceNumber ?? "",
         is_central_account: code(parcel.customer_code).toUpperCase() === centralCode,
-        is_special: special.isSpecial, special_reason: special.reason,
+        is_special: special.isSpecial, special_reason: special.reason, in_balance: staleIds.has(code(parcel.id)),
         special_price_pending: special.isSpecial && !invoice && specialPriceOf(parcel) === null,
         weight: Number(parcel.weight ?? 0) || 0, created_at: code(parcel.created_at), status_dates: parcel.status_dates ?? null,
         // Prix visible dès que le colis est en agence (Disponible, Facturé, Livré)
@@ -714,7 +749,8 @@ export async function POST(req: Request) {
           const inZone = isCentral
             ? await centralPackagesBelongToZone(db, centralCode, ids, zoneName)
             : await customerBelongsToZone(db, customerCode, agent.pickup_ville_id!);
-          return inZone ? null : "Ces colis n'appartiennent pas à votre zone de retrait.";
+          if (!inZone) return "Ces colis n'appartiennent pas à votre zone de retrait.";
+          return isCentral ? null : staleReadyRefusal(db, customerCode, ids);
         },
         checkInvoice: (invoice) => invoiceBelongsToAgentZone(db, invoice.id, invoice.customer_code, agent.pickup_ville_id!, zoneName, centralCode),
         audit: (action, details, ref, customerCode) => writeAudit(db, req, agent, action, details, ref, customerCode),
@@ -754,6 +790,8 @@ export async function POST(req: Request) {
       if (selected.some((parcel) => !["Disponible", "Facturé"].includes(code(parcel.status)) || !code(parcel.invoice_id))) {
         return NextResponse.json({ ok: false, reason: "Tous les colis sélectionnés doivent être facturés et au comptoir." }, { status: 409 });
       }
+      const staleRefusal = isCentralAccount ? null : await staleReadyRefusal(db, customerCode, packageIds);
+      if (staleRefusal) return NextResponse.json({ ok: false, reason: staleRefusal }, { status: 409 });
       const invoiceIds = Array.from(new Set(selected.map((parcel) => code(parcel.invoice_id)).filter(Boolean)));
       const invoicesResult = await db.from("invoices")
         .select("id, invoice_number, grand_total, total_usd, total_htg, exchange_rate_used, order_deposit, balance_due, has_pdf, payment_paid_usd, payment_paid_htg")
@@ -830,6 +868,8 @@ export async function POST(req: Request) {
       if (!parcel.invoice_id) {
         return NextResponse.json({ ok: false, reason: "Ce colis doit être facturé avant le retrait." }, { status: 409 });
       }
+      const staleRefusal = isCentralAccount ? null : await staleReadyRefusal(db, code(parcel.customer_code), [parcel.id]);
+      if (staleRefusal) return NextResponse.json({ ok: false, reason: staleRefusal }, { status: 409 });
       const invoiceResult = await db.from("invoices").select("invoice_number, grand_total, total_usd, total_htg, exchange_rate_used, order_deposit, balance_due, has_pdf, payment_paid_usd, payment_paid_htg")
         .eq("id", parcel.invoice_id).maybeSingle();
       if (!(await invoiceBelongsToAgentZone(db, parcel.invoice_id, parcel.customer_code, agent.pickup_ville_id!, zoneName, centralCode))) {
