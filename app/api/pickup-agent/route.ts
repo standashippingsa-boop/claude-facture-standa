@@ -6,7 +6,7 @@ import { hasSignificantInvoiceBalance, invoicePayableAmounts, invoiceRemainingAm
 import { specialPackageInfo, specialPriceOf, tarifPriceFor } from "@/lib/special-package";
 import { computePrice, round2, villeForClient } from "@/lib/pricing";
 import type { AccountType, Ville } from "@/lib/types";
-import { assetOrigin, completePreparedRetraits, counterDeliver, markDelivered, readPackageIds } from "@/lib/counter-deliver-server";
+import { assetOrigin, completePreparedRetraits, counterDeliver, invoiceCounterParcels, markDelivered, readPackageIds } from "@/lib/counter-deliver-server";
 import { sendPushToCustomer } from "@/lib/push-server";
 import { sendFcmToCustomer } from "@/lib/push-fcm-server";
 import { sendAgentReport } from "@/lib/agent-report-server";
@@ -70,15 +70,18 @@ function isCountableReady(parcel: Pick<Parcel, "status" | "invoice_id" | "archiv
  * Refus si le client a des colis Disponible d'un lot précédent qui ne font pas partie de la remise :
  * ils sont dans son solde et doivent partir (et être facturés) avec les nouveaux.
  */
-async function staleReadyRefusal(db: any, customerCode: string, selectedIds: string[]): Promise<string | null> {
-  const result = await db.from("packages")
-    .select("id, customer_code, status, invoice_id, archived, mcpack_data, status_dates, price_usd, tracking_number, tracking_manual")
+async function staleReadyParcels(db: any, customerCode: string): Promise<Array<Parcel & Record<string, any>>> {
+  const result = await db.from("packages").select("*")
     .eq("customer_code", customerCode).eq("status", "Disponible").is("invoice_id", null).limit(2000);
   if (result.error) throw result.error;
-  const rows = ((result.data ?? []) as Array<Parcel & { price_usd?: number | null }>).filter(isCountableReady);
+  const rows = ((result.data ?? []) as Array<Parcel & Record<string, any>>).filter(isCountableReady);
   const stale = staleReadyIds(rows);
+  return rows.filter((row) => stale.has(code(row.id)));
+}
+
+async function staleReadyRefusal(db: any, customerCode: string, selectedIds: string[]): Promise<string | null> {
   const chosen = new Set(selectedIds);
-  const missing = rows.filter((row) => stale.has(code(row.id)) && !chosen.has(code(row.id)));
+  const missing = (await staleReadyParcels(db, customerCode)).filter((row) => !chosen.has(code(row.id)));
   if (!missing.length) return null;
   const refs = missing.slice(0, 3).map((row) => code(row.tracking_manual || row.tracking_number)).join(", ");
   return `Ce client a ${missing.length} colis plus ancien${missing.length > 1 ? "s" : ""} déjà disponible${missing.length > 1 ? "s" : ""} (${refs}${missing.length > 3 ? "…" : ""}). `
@@ -734,6 +737,24 @@ export async function POST(req: Request) {
     }
 
     /* Remise au comptoir sans attendre la facture (« Livrer » / « Facturer ») : lib/counter-deliver-server.ts. */
+    // « Encaisser » un client dont le solde contient d'anciens colis disponibles :
+    // on les facture d'abord (ils restent au comptoir), puis l'écran ouvre l'encaissement.
+    if (body?.action === "invoice_balance") {
+      const customerCode = code(body?.customer_code);
+      if (!customerCode || customerCode.toUpperCase() === centralCode) return NextResponse.json({ ok: false, reason: "Client invalide." }, { status: 400 });
+      if (!(await customerBelongsToZone(db, customerCode, agent.pickup_ville_id!))) {
+        return NextResponse.json({ ok: false, reason: "Ce client n'appartient pas à votre zone de retrait." }, { status: 403 });
+      }
+      const stale = await staleReadyParcels(db, customerCode);
+      if (!stale.length) return NextResponse.json({ ok: true, invoice: null });
+      const invoiced = await invoiceCounterParcels(db, {
+        customerCode, parcels: stale, assetOrigin: assetOrigin(req), auditLabel: "Facture du solde (anciens colis)",
+        place: `point de retrait ${zoneName}`, audit: (action, details, ref, client) => writeAudit(db, req, agent, action, details, ref, client),
+      });
+      if (!invoiced.ok) return NextResponse.json({ ok: false, reason: invoiced.reason }, { status: invoiced.status });
+      return NextResponse.json({ ok: true, invoice: invoiced.invoice, count: stale.length });
+    }
+
     if (body?.action === "counter_deliver") {
       const packageIds = readPackageIds(body);
       if (!packageIds) return NextResponse.json({ ok: false, reason: "Sélection de colis invalide." }, { status: 400 });

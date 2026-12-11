@@ -181,59 +181,14 @@ export async function counterDeliver(db: any, input: CounterDeliverInput): Promi
 
   // Facture automatique des colis encore sans facture (vrais prix, aucun frais ajouté).
   let created: { id: string; invoice_number: string } | null = null;
-  const rollbackInvoice = async () => {
-    if (!created) return;
-    for (const parcel of toInvoice) {
-      await db.from("packages").update({
-        status: "Disponible", invoice_id: null,
-        price_usd: parcel.price_usd ?? 0, tax_usd: parcel.tax_usd ?? 0, price_htg: parcel.price_htg ?? 0, tax_htg: parcel.tax_htg ?? 0
-      }).eq("id", parcel.id).eq("invoice_id", created.id);
-    }
-    await db.from("invoice_items").delete().eq("invoice_id", created.id);
-    await db.from("invoices").delete().eq("id", created.id);
-  };
+  let rollbackInvoice = async () => {};
   if (toInvoice.length) {
-    const [clientResult, rateResult, settingsResult] = await Promise.all([
-      db.from("clients").select("*, ville:villes(id,name,price_personal,price_business,tax_personal,tax_business,fixed_fee,active)").eq("customer_code", customerCode).maybeSingle(),
-      db.from("exchange_rate").select("usd_rate").eq("id", 1).maybeSingle(),
-      db.from("app_settings").select("key, value").in("key", ["small_parcel_min", "small_parcel_max", "small_parcel_price"]),
-    ]);
-    if (clientResult.error) throw clientResult.error;
-    const clientRow = clientResult.data as (Client & { whatsapp_encrypted?: string | null }) | null;
-    if (!clientRow) return fail(404, "Fiche client introuvable.");
-    let whatsapp = code(clientRow.whatsapp);
-    if (!whatsapp && clientRow.whatsapp_encrypted) { try { whatsapp = code(decryptPII(code(clientRow.whatsapp_encrypted))); } catch { whatsapp = ""; } }
-    const client = { ...clientRow, whatsapp } as Client;
-    const rate = Number(rateResult.data?.usd_rate) || 0;
-    if (rate <= 0) return fail(409, "Taux du dollar introuvable. Vérifiez Paramètres.");
-    const settings = Object.fromEntries(((settingsResult.data ?? []) as Array<{ key: string; value: string }>).map((row) => [row.key, Number(row.value)]));
-    const smallCfg: SmallParcelConfig = {
-      min: Number.isFinite(settings.small_parcel_min) && settings.small_parcel_min >= 0 ? settings.small_parcel_min : DEFAULT_SMALL_PARCEL.min,
-      max: settings.small_parcel_max > 0 ? settings.small_parcel_max : DEFAULT_SMALL_PARCEL.max,
-      price: settings.small_parcel_price > 0 ? settings.small_parcel_price : DEFAULT_SMALL_PARCEL.price,
-    };
-    const fixedPrices: FixedPriceMap = {};
-    const packageTaxes: Record<string, number> = {};
-    for (const parcel of toInvoice) {
-      const info = specialPackageInfo(parcel);
-      if (info.isSpecial) fixedPrices[parcel.id] = { label: `Colis spécial${info.reason ? ` · ${info.reason}` : ""}`, price: specialPriceOf(parcel) ?? 0 };
-      const tax = money(parcel.tax_usd);
-      if (tax > 0) packageTaxes[parcel.id] = tax;
-    }
-    const comp = computeInvoice({
-      client, pkgs: toInvoice as unknown as Pkg[], rate, smallCfg, mode: "addition",
-      fixedPrices, packageTaxes, taxeFixe: 0, fraisDga: 0, discount: 0,
+    const invoiced = await invoiceCounterParcels(db, {
+      customerCode, parcels: toInvoice, assetOrigin: input.assetOrigin, auditLabel: "Facture à la remise", place: input.place, audit: input.audit,
     });
-    if (!comp.ok) return fail(409, "Facture impossible : " + comp.errors.join(" "));
-    try {
-      const record = await insertInvoiceRecord(db, client, comp, rate, "addition");
-      created = { id: record.inv.id, invoice_number: record.invoice_number };
-      await issueInvoicePdfServer(db, input.assetOrigin, record.inv as Invoice, record.items as unknown as InvoiceItem[]);
-    } catch (error) {
-      await rollbackInvoice();
-      return fail(409, error instanceof Error ? error.message : "Facture impossible.");
-    }
-    await input.audit("Facture à la remise", `${created.invoice_number} · ${comp.lines.length} colis · ${comp.totalUsd.toFixed(2)} USD · ${input.place}`, created.invoice_number, customerCode);
+    if (!invoiced.ok) return fail(invoiced.status, invoiced.reason);
+    created = invoiced.invoice;
+    rollbackInvoice = invoiced.rollback;
   }
 
   // Argent reçu : réparti sur les factures de ces colis (la plus ancienne d'abord).
@@ -283,4 +238,75 @@ export async function counterDeliver(db: any, input: CounterDeliverInput): Promi
     ok: true, mode, delivered: delivered.length, delivered_at: deliveredAt, package_ids: delivered.map((row) => code(row.id)),
     invoice: created, payments, balance_usd: money(balanceUsd), balance_htg: money(balanceHtg)
   };
+}
+
+/**
+ * Facture des colis au comptoir encore sans facture (même moteur et même PDF que
+ * l'administration). Les colis passent « Facturé » mais restent au comptoir.
+ * `rollback` annule la facture si l'étape suivante échoue.
+ */
+export async function invoiceCounterParcels(db: any, opts: {
+  customerCode: string; parcels: Row[]; assetOrigin: string; auditLabel: string; place: string;
+  audit: (action: string, details: string, packageRef: string, customerCode: string) => Promise<void>;
+}): Promise<{ ok: true; invoice: { id: string; invoice_number: string }; rollback: () => Promise<void> } | { ok: false; status: number; reason: string }> {
+  const { customerCode } = opts;
+  const toInvoice = opts.parcels;
+  const fail = (status: number, reason: string) => ({ ok: false as const, status, reason });
+  let created: { id: string; invoice_number: string } | null = null;
+  const rollbackInvoice = async () => {
+    if (!created) return;
+    for (const parcel of toInvoice) {
+      await db.from("packages").update({
+        status: "Disponible", invoice_id: null,
+        price_usd: parcel.price_usd ?? 0, tax_usd: parcel.tax_usd ?? 0, price_htg: parcel.price_htg ?? 0, tax_htg: parcel.tax_htg ?? 0
+      }).eq("id", parcel.id).eq("invoice_id", created.id);
+    }
+    await db.from("invoice_items").delete().eq("invoice_id", created.id);
+    await db.from("invoices").delete().eq("id", created.id);
+  };
+  if (!toInvoice.length) return fail(400, "Aucun colis à facturer.");
+  {
+    const [clientResult, rateResult, settingsResult] = await Promise.all([
+      db.from("clients").select("*, ville:villes(id,name,price_personal,price_business,tax_personal,tax_business,fixed_fee,active)").eq("customer_code", customerCode).maybeSingle(),
+      db.from("exchange_rate").select("usd_rate").eq("id", 1).maybeSingle(),
+      db.from("app_settings").select("key, value").in("key", ["small_parcel_min", "small_parcel_max", "small_parcel_price"]),
+    ]);
+    if (clientResult.error) throw clientResult.error;
+    const clientRow = clientResult.data as (Client & { whatsapp_encrypted?: string | null }) | null;
+    if (!clientRow) return fail(404, "Fiche client introuvable.");
+    let whatsapp = code(clientRow.whatsapp);
+    if (!whatsapp && clientRow.whatsapp_encrypted) { try { whatsapp = code(decryptPII(code(clientRow.whatsapp_encrypted))); } catch { whatsapp = ""; } }
+    const client = { ...clientRow, whatsapp } as Client;
+    const rate = Number(rateResult.data?.usd_rate) || 0;
+    if (rate <= 0) return fail(409, "Taux du dollar introuvable. Vérifiez Paramètres.");
+    const settings = Object.fromEntries(((settingsResult.data ?? []) as Array<{ key: string; value: string }>).map((row) => [row.key, Number(row.value)]));
+    const smallCfg: SmallParcelConfig = {
+      min: Number.isFinite(settings.small_parcel_min) && settings.small_parcel_min >= 0 ? settings.small_parcel_min : DEFAULT_SMALL_PARCEL.min,
+      max: settings.small_parcel_max > 0 ? settings.small_parcel_max : DEFAULT_SMALL_PARCEL.max,
+      price: settings.small_parcel_price > 0 ? settings.small_parcel_price : DEFAULT_SMALL_PARCEL.price,
+    };
+    const fixedPrices: FixedPriceMap = {};
+    const packageTaxes: Record<string, number> = {};
+    for (const parcel of toInvoice) {
+      const info = specialPackageInfo(parcel);
+      if (info.isSpecial) fixedPrices[parcel.id] = { label: `Colis spécial${info.reason ? ` · ${info.reason}` : ""}`, price: specialPriceOf(parcel) ?? 0 };
+      const tax = money(parcel.tax_usd);
+      if (tax > 0) packageTaxes[parcel.id] = tax;
+    }
+    const comp = computeInvoice({
+      client, pkgs: toInvoice as unknown as Pkg[], rate, smallCfg, mode: "addition",
+      fixedPrices, packageTaxes, taxeFixe: 0, fraisDga: 0, discount: 0,
+    });
+    if (!comp.ok) return fail(409, "Facture impossible : " + comp.errors.join(" "));
+    try {
+      const record = await insertInvoiceRecord(db, client, comp, rate, "addition");
+      created = { id: record.inv.id, invoice_number: record.invoice_number };
+      await issueInvoicePdfServer(db, opts.assetOrigin, record.inv as Invoice, record.items as unknown as InvoiceItem[]);
+    } catch (error) {
+      await rollbackInvoice();
+      return fail(409, error instanceof Error ? error.message : "Facture impossible.");
+    }
+    await opts.audit(opts.auditLabel, `${created.invoice_number} · ${comp.lines.length} colis · ${comp.totalUsd.toFixed(2)} USD · ${opts.place}`, created.invoice_number, customerCode);
+  }
+  return { ok: true, invoice: created as { id: string; invoice_number: string }, rollback: rollbackInvoice };
 }

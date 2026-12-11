@@ -299,7 +299,29 @@ export default function PickupAgentPortal() {
   const openClient = (code: string, initialTab: ClientTab = "colis") => { setClientCode(code); setClientTab(initialTab); setParcelId(null); setSelectedInvoiceId(null); setPaymentTarget(null); };
   const openParcel = (id: string) => { setParcelId(id); setSelectedInvoiceId(null); setPaymentTarget(null); };
   const openInvoice = (id: string) => { setSelectedInvoiceId(id); setPaymentTarget(null); };
-  const startPayment = (customerCode: string, invoiceIds?: string[]) => { if (customerCode) setPaymentTarget({ customerCode, invoiceIds }); };
+  const startPayment = async (customerCode: string, invoiceIds?: string[]) => {
+    if (!customerCode || paymentBusy) return;
+    // Anciens colis disponibles dans le solde : facturés d'abord (ils restent au comptoir),
+    // pour que l'encaissement puisse les régler comme n'importe quelle facture.
+    if (packages.some((item) => item.customer_code === customerCode && item.in_balance && !item.invoice_id)) {
+      setPaymentBusy(true);
+      try {
+        const result = await call({ action: "invoice_balance", customer_code: customerCode });
+        if (!result) return;
+        await load(true);
+        if (result.invoice) {
+          notify.success(`${result.count} ancien${result.count > 1 ? "s" : ""} colis facturé${result.count > 1 ? "s" : ""} · ${result.invoice.invoice_number}`, { small: true });
+          if (invoiceIds?.length) invoiceIds = [...invoiceIds, result.invoice.id];
+        }
+      } catch (error) {
+        notify.error(error instanceof Error ? error.message : "Facture impossible.", { title: "Encaissement impossible" });
+        return;
+      } finally {
+        setPaymentBusy(false);
+      }
+    }
+    setPaymentTarget({ customerCode, invoiceIds });
+  };
 
   /** Recherche du comptoir : code client, nom, téléphone, N° de guía ou de suivi (complet ou 6 derniers chiffres). */
   const runSearch = () => {
