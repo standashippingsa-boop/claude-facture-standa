@@ -59,6 +59,22 @@ export default function ConduceManualPaste({
     setBusy(true);
     try {
       const r = await importConduceExcelRows(conduceId, conduceNumber, excelRows, staffName);
+      const ailleurs = Object.entries(r.conflicts).map(([num, n]) => `Conduce ${num} (${n})`).join(", ");
+      if (r.skipped && r.skipped >= excelRows.length) {
+        // Fichier entièrement déjà manifesté : rien n'a bougé.
+        setMsg({ t: "err", s: `Aucun colis importé : les ${r.skipped} colis de ce fichier sont déjà dans ${ailleurs}. `
+          + `Vérifiez le fichier ou le numéro de Conduce. Si cette Conduce ${conduceNumber} a été créée par erreur, supprimez-la.` });
+        setExcelRows(null); setFileName("");
+        onLinked?.();
+        return;
+      }
+      if (r.skipped) {
+        setMsg({ t: "err", s: `${r.created} créés, ${r.updated} mis à jour/liés. ⚠ ${r.skipped} colis ignorés car déjà dans ${ailleurs} : `
+          + `un colis déjà manifesté ne change jamais de Conduce.` });
+        setExcelRows(null); setFileName("");
+        onLinked?.();
+        return;
+      }
       setMsg({ t: "ok", s: `✔ ${r.created} créés, ${r.updated} mis à jour/liés${r.special ? ` · ${r.special} colis spécial${r.special > 1 ? "aux" : ""}` : ""} · ${r.totalWeight.toFixed(2)} lb au total.${r.bons.length ? ` Bon de remise créé : ${r.bons.map((bon) => `${bon.destination} (${bon.package_count})`).join(", ")}.` : ""}` });
       setExcelRows(null); setFileName("");
       onLinked?.();

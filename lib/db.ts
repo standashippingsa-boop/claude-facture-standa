@@ -1361,24 +1361,27 @@ export async function importConduceExcelRows(
   rows: { guia: string; tracking_number: string; customer_code: string; customer_name: string;
            office: string; weight: number; content: string; quantity: number; is_special?: boolean; special_reason?: string }[],
   who = ""
-): Promise<{ created: number; updated: number; linked: number; special: number; totalWeight: number; bons: { destination: string; package_count: number }[] }> {
+): Promise<{ created: number; updated: number; linked: number; special: number; totalWeight: number; skipped: number; conflicts: Record<string, number>; bons: { destination: string; package_count: number }[] }> {
   // UN SEUL appel : la base importe TOUTES les lignes dans une seule transaction
   // (supabase/20261023_import_conduce_rows.sql). Avant, chaque colis partait
   // séparément depuis le navigateur ; une coupure arrêtait l'import à mi-chemin
   // (Conduce 15640 : 22 colis sur 58).
   const rpc = await supabase.rpc("import_conduce_rows", { p_conduce_id: conduceId, p_rows: rows, p_who: who });
   if (!rpc.error) {
-    const r = rpc.data as { created: number; updated: number; linked: number; special: number; total_weight: number; rows: number };
+    const r = rpc.data as { created: number; updated: number; linked: number; special: number; total_weight: number; rows: number; skipped?: number; conflicts?: Record<string, number> };
     // Contrôle : la base doit avoir traité autant de lignes que le fichier.
     if (Number(r.rows) !== rows.length) throw new Error(`Import incomplet : ${r.rows} lignes traitées sur ${rows.length}.`);
+    const skipped = Number(r.skipped) || 0;
     const bons = await createBonsForConduce(conduceId).catch((error) => { console.error("[bons conduce]", error); return []; });
-    return { created: r.created, updated: r.updated, linked: r.linked, special: r.special, totalWeight: Number(r.total_weight) || 0, bons };
+    return { created: r.created, updated: r.updated, linked: r.linked, special: r.special, totalWeight: Number(r.total_weight) || 0,
+      skipped, conflicts: r.conflicts ?? {}, bons };
   }
   // Fonction absente (ancienne base) : on garde l'ancien chemin. Toute autre erreur est remontée,
   // rien n'a été modifié (transaction annulée).
   if (!/import_conduce_rows|function|schema cache/i.test(rpc.error.message ?? "")) throw new Error(rpc.error.message);
 
-  let created = 0, updated = 0, linked = 0;
+  let created = 0, updated = 0, linked = 0, skipped = 0;
+  const conflicts: Record<string, number> = {};
   const special = rows.filter((row) => row.is_special).length;
   let officeSeen = "";
   const now = new Date().toISOString();
@@ -1390,6 +1393,14 @@ export async function importConduceExcelRows(
     const { data: existing } = await supabase.from("packages")
       .select("id, conduce_id, tracking_manual, status, invoice_id, mcpack_data").eq("tracking_number", r.guia).maybeSingle();
 
+    if (existing && existing.conduce_id && existing.conduce_id !== conduceId) {
+      // Déjà manifesté dans une autre Conduce : il y reste (incident 18002 / 18327).
+      const other = await getConduceById(existing.conduce_id).catch(() => null);
+      const key = other?.conduce_number ?? "?";
+      conflicts[key] = (conflicts[key] ?? 0) + 1;
+      skipped++;
+      continue;
+    }
     if (existing) {
       const patch: Record<string, unknown> = {};
       const existingMetadata = (existing.mcpack_data ?? {}) as Record<string, string>;
@@ -1448,7 +1459,7 @@ export async function importConduceExcelRows(
   // Bon de remise pou chak vil, touswit apre koli yo antre nan Conduce a.
   // Kanal apa: yon echèk isit la pa anile enpòtasyon an (pwogram 10 minit la ap pran l).
   const bons = await createBonsForConduce(conduceId).catch((error) => { console.error("[bons conduce]", error); return []; });
-  return { created, updated, linked, special, totalWeight, bons };
+  return { created, updated, linked, special, totalWeight, skipped, conflicts, bons };
 }
 
 export interface FactureMatch {
