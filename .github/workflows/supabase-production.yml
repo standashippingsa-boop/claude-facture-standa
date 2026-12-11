@@ -71,7 +71,7 @@ jobs:
           for cluster in aws-1 aws-0; do
             host="$cluster-$SUPABASE_REGION.pooler.supabase.com"
             echo "Pooler : $host:5432"
-            supabase db push --db-url "postgresql://$user:$pw@$host:5432/postgres" 2>&1 | tee push.log
+            supabase db push --yes --db-url "postgresql://$user:$pw@$host:5432/postgres" 2>&1 | tee push.log
             status=${PIPESTATUS[0]}
             [ "$status" -eq 0 ] && break
             grep -q -i -E 'tenant or user not found|failed to connect|no such host|connection refused' push.log || break
