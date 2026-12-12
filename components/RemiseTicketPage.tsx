@@ -179,13 +179,12 @@ function RemiseTicketView({ packageId, autoPrint, closeLabel, onClose, inOverlay
       <article id="remise-ticket" ref={ticketRef} className="mx-auto bg-white text-black shadow-[0_10px_30px_rgba(15,23,42,0.18)]"
         style={{ width: paperWidth, padding: width === 80 ? "4mm" : "2.5mm", boxSizing: "content-box", fontFamily: "'Courier New', Courier, monospace", fontSize: width === 80 ? "11.5px" : "10px", lineHeight: 1.35 }}>
         <div className="text-center">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="" className="mx-auto mb-1 object-contain grayscale" style={{ width: width === 80 ? 58 : 46, height: width === 80 ? 58 : 46 }} onError={(event) => { event.currentTarget.style.display = "none"; }} />
           <p className="font-bold" style={{ fontSize: "1.45em", letterSpacing: "0.02em" }}>{t.company.name}</p>
-          <p>Expédition de colis USA → Haïti</p>
-          <p>Tél / WhatsApp : {t.company.phone}</p>
+          {t.company.tagline && <p>{t.company.tagline}</p>}
+          {t.company.address && <p>{t.company.address}</p>}
+          {t.company.phone && <p>Tél / WhatsApp : {t.company.phone}</p>}
           {t.company.email && <p className="break-all">{t.company.email}</p>}
-          <p>{t.company.website}</p>
+          {t.company.website && <p>{t.company.website}</p>}
           {(t.point || t.agency) && <div className="mt-1.5">
             <p className="font-bold">Agence : {t.agency?.name || t.point}</p>
             {t.agency?.address && <p>{t.agency.address}</p>}

@@ -10,7 +10,6 @@
  * monospace, liy an tirè, total aliyen adwat, QR + kòd sekirite anba.
  */
 import { jsPDF } from "jspdf";
-import { loadLogo } from "./pdf";
 
 export type RemiseTicketPayment = {
   method: string; reference: string; amount: number; currency: string;
@@ -35,7 +34,8 @@ export type RemiseTicketPackage = {
 export type RemiseTicket = {
   ticket_number: string;
   security_code: string;
-  company: { name: string; phone: string; website: string; email?: string };
+  /** Entreprise en en-tête : STANDA, ou Dokasav pour ses clients. Champ vide = ligne non imprimée. */
+  company: { name: string; phone: string; website: string; email?: string; address?: string; tagline?: string };
   /** Agence qui remet les colis (table `agences`), si elle est configurée. */
   agency?: { name: string; address: string; phone: string; hours: string } | null;
   point: string;
@@ -125,15 +125,15 @@ export function qrSvgPath(matrix: boolean[][]): string {
  * Wotè paj la kalkile an de pas: premye pas la mezire, dezyèm lan desine.
  * ================================================================ */
 export async function generateRemiseTicketPdf(ticket: RemiseTicket, width: TicketWidth = 80): Promise<void> {
-  const [logo, qr] = await Promise.all([loadLogo(), ticketQrMatrix(ticket.qr_payload)]);
+  const qr = await ticketQrMatrix(ticket.qr_payload);
   const measure = new jsPDF({ unit: "mm", format: [width, 2000] });
-  const height = drawTicket(measure, ticket, width, logo, qr) + 8;
+  const height = drawTicket(measure, ticket, width, qr) + 8;
   const doc = new jsPDF({ unit: "mm", format: [width, Math.max(height, 80)] });
-  drawTicket(doc, ticket, width, logo, qr);
+  drawTicket(doc, ticket, width, qr);
   doc.save(`Ticket_${ticket.ticket_number.replace(/[^A-Za-z0-9-]+/g, "_")}.pdf`);
 }
 
-function drawTicket(doc: jsPDF, t: RemiseTicket, width: TicketWidth, logo: string | null, qr: boolean[][] | null): number {
+function drawTicket(doc: jsPDF, t: RemiseTicket, width: TicketWidth, qr: boolean[][] | null): number {
   const margin = width === 80 ? 4 : 2.5;
   const inner = width - margin * 2;
   const base = width === 80 ? 8.5 : 7.2;
@@ -178,16 +178,14 @@ function drawTicket(doc: jsPDF, t: RemiseTicket, width: TicketWidth, logo: strin
     y += line;
   };
 
-  // ===== Antèt =====
-  if (logo) {
-    const size = width === 80 ? 16 : 13;
-    try { doc.addImage(logo, "PNG", center - size / 2, y - 1, size, size, undefined, "FAST"); y += size + 1.5; } catch { /* logo opsyonèl */ }
-  }
+  // ===== Antèt : enfo antrepriz la sèlman (pa gen logo) =====
   centered(t.company.name, base + 4, "bold");
   y += 0.5;
-  centered(`Tél / WhatsApp : ${t.company.phone}`);
+  if (t.company.tagline) centered(t.company.tagline);
+  if (t.company.address) centered(t.company.address);
+  if (t.company.phone) centered(`Tél / WhatsApp : ${t.company.phone}`);
   if (t.company.email) centered(t.company.email);
-  centered(t.company.website);
+  if (t.company.website) centered(t.company.website);
   if (t.point || t.agency) {
     y += 1;
     centered(`Agence : ${t.agency?.name || t.point}`, base, "bold");

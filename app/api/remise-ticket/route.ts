@@ -10,6 +10,7 @@ import { computePrice, round2, villeForClient } from "@/lib/pricing";
 import { specialPackageInfo } from "@/lib/special-package";
 import type { AccountType, Ville } from "@/lib/types";
 import type { RemiseTicket } from "@/lib/remise-ticket";
+import { DOKASAV_BRAND_KEY, DOKASAV_NAME, dokasavCodesFrom, isDokasavCode, parseDokasavBrand } from "@/lib/invoice-brand";
 
 /**
  * TICKET DE REMISE — done ti fakti tèmik yon remiz koli.
@@ -235,10 +236,19 @@ export async function GET(req: Request) {
       : [text(client?.fullname), text(client?.surname)].filter(Boolean).join(" ") || text(anchor.customer_name);
     const deliveredBy = Array.from(new Set(parcels.map((row) => text(row.delivered_by)).filter(Boolean))).join(", ");
 
+    // Client Dokasav (ou Blic) : l'en-tête porte les coordonnées de Dokasav, comme sur sa facture.
+    const brandResult = await db.from("app_settings").select("key, value").in("key", ["mcpack_ergens_codes", DOKASAV_BRAND_KEY]);
+    const brandSettings = Object.fromEntries(((brandResult.data ?? []) as Array<{ key: string; value: string }>).map((row) => [row.key, row.value]));
+    const isDokasav = !isCentral && isDokasavCode(dokasavCodesFrom(brandSettings.mcpack_ergens_codes), customerCode, customerName);
+    const dokasav = parseDokasavBrand(brandSettings[DOKASAV_BRAND_KEY]);
+    const company: RemiseTicket["company"] = isDokasav
+      ? { name: DOKASAV_NAME, phone: dokasav.phone, website: "", email: dokasav.email, address: dokasav.address, tagline: "" }
+      : { name: "Standa Commercial", phone: SUPPORT_PHONE, website: SITE_URL.replace(/^https?:\/\//, ""), email: SITE.email, tagline: "Expédition de colis USA → Haïti" };
+
     const ticket: RemiseTicket = {
       ticket_number: ticketNumber,
       security_code: securityCode,
-      company: { name: "Standa Commercial", phone: SUPPORT_PHONE, website: SITE_URL.replace(/^https?:\/\//, ""), email: SITE.email },
+      company,
       agency,
       point,
       delivered_at: deliveredAt,

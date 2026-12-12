@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdminConfig } from "@/lib/supabase-server";
 import { clientIp, rateLimit, tooMany } from "@/lib/ratelimit";
+import { SITE_URL, SUPPORT_PHONE } from "@/lib/branding";
+import { SITE } from "@/lib/site";
+import { DOKASAV_BRAND_KEY, DOKASAV_NAME, dokasavCodesFrom, isDokasavCode, parseDokasavBrand } from "@/lib/invoice-brand";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const text = (value: unknown) => String(value ?? "").trim();
@@ -46,7 +49,7 @@ export async function GET(req: Request) {
     if (!payment) return NextResponse.json({ ok: false, reason: "Paiement introuvable." }, { status: 404 });
 
     const invoiceResult = await db.from("invoices")
-      .select("id, invoice_number, customer_code, total_usd, total_htg, grand_total, order_deposit, balance_due, payment_status")
+      .select("id, invoice_number, customer_code, customer_name, total_usd, total_htg, grand_total, order_deposit, balance_due, payment_status")
       .eq("id", payment.invoice_id).maybeSingle();
     const invoice = invoiceResult.data;
     if (invoiceResult.error) throw invoiceResult.error;
@@ -62,14 +65,25 @@ export async function GET(req: Request) {
     const cityResult = customer?.ville_id ? await db.from("villes").select("name").eq("id", customer.ville_id).maybeSingle() : { data: null, error: null };
     if (cityResult.error) throw cityResult.error;
 
+    // Client Dokasav (ou Blic) : le reçu porte les coordonnées de Dokasav, comme sa facture.
+    const customerName = [text(customer?.fullname), text(customer?.surname)].filter(Boolean).join(" ");
+    const brandResult = await db.from("app_settings").select("key, value").in("key", ["mcpack_ergens_codes", DOKASAV_BRAND_KEY]);
+    const brandSettings = Object.fromEntries(((brandResult.data ?? []) as Array<{ key: string; value: string }>).map((row) => [row.key, row.value]));
+    const isDokasav = isDokasavCode(dokasavCodesFrom(brandSettings.mcpack_ergens_codes), invoice.customer_code, customerName || invoice.customer_name);
+    const dokasav = parseDokasavBrand(brandSettings[DOKASAV_BRAND_KEY]);
+    const company = isDokasav
+      ? { name: DOKASAV_NAME, address: dokasav.address, phone: dokasav.phone, email: dokasav.email, website: "" }
+      : { name: "Standa Commercial", address: "", phone: SUPPORT_PHONE, email: SITE.email, website: SITE_URL.replace(/^https?:\/\//, "") };
+
     return NextResponse.json({
       ok: true,
       receipt_number: receiptNumber(payment.id, payment.created_at),
+      company,
       payment,
       invoice,
       customer: {
         code: text(customer?.customer_code) || text(invoice.customer_code),
-        name: [text(customer?.fullname), text(customer?.surname)].filter(Boolean).join(" "),
+        name: customerName,
         city: text(cityResult.data?.name)
       }
     }, { headers: { "Cache-Control": "private, no-store" } });

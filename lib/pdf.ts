@@ -135,12 +135,9 @@ export function generateInvoicePdf(
     doc.rect(0, 0, W, 3, "F");
     doc.setFillColor(...DK_GOLD);
     doc.rect(0, 3, W, 0.7, "F");
-    if (brand?.logo) {
-      doc.addImage(brand.logo, "PNG", 14, 7.5, 52, 12.1, undefined, "FAST");
-    } else {
-      doc.setTextColor(...DK_NAVY); doc.setFont(FONT, "bold"); doc.setFontSize(14);
-      doc.text(DOKASAV_NAME, 14, 15);
-    }
+    // Pas de logo sur les fiches : seulement le nom et les coordonnées de l'entreprise.
+    doc.setTextColor(...DK_NAVY); doc.setFont(FONT, "bold"); doc.setFontSize(14);
+    doc.text(DOKASAV_NAME, 14, 15);
     // Coordonnées Dokasav (seulement celles saisies), retour à la ligne si besoin : rien n'est coupé.
     const info = brand?.info;
     const contact = [
@@ -175,17 +172,9 @@ export function generateInvoicePdf(
   // ===== EN-TÊTE : Standa Commercial =====
   doc.setFillColor(...NAVY);
   doc.rect(0, 0, W, 3, "F");
-  if (logo) {
-    doc.addImage(logo, "PNG", 14, 9, 22, 22, undefined, "FAST");
-  } else {
-    doc.setFillColor(...NAVY);
-    doc.roundedRect(14, 9, 22, 22, 2, 2, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFont(FONT, "bold");
-    doc.setFontSize(14);
-    doc.text("SC", 25, 23, { align: "center" });
-  }
-  const cx = 41;
+  // Pas de logo sur les fiches : seulement le nom et les coordonnées de l'entreprise.
+  void logo;
+  const cx = 14;
   doc.setTextColor(...NAVY);
   doc.setFont(FONT, "bold");
   doc.setFontSize(13);

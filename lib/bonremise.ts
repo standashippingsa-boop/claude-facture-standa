@@ -96,18 +96,15 @@ export async function generateBonRemise(
   // ===== Header =====
   doc.setFillColor(...NAVY);
   doc.rect(0, 0, W, 34, "F");
-  doc.setFillColor(255, 255, 255);
-  doc.roundedRect(14, 7, 20, 20, 2, 2, "F");
-  if (logo) {
-    try { doc.addImage(logo, "PNG", 15.5, 8.5, 17, 17, undefined, "FAST"); } catch { /* fallback anba */ }
-  }
+  // Pas de logo sur les fiches : seulement le nom de l'entreprise.
+  void logo;
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(17);
-  doc.text("Standa Commercial", 38, 16);
+  doc.text("Standa Commercial", 14, 16);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.text("Bon de remise pour transport", 38, 22);
+  doc.text("Bon de remise pour transport", 14, 22);
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(15);
