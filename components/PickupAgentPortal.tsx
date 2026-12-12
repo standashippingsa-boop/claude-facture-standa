@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import Logo from "@/components/Logo";
 import { ArrowLeft, Bell, BellRing, Check, CheckCircle2, ChevronRight, Copy, FileDown, FileText, Home, LogOut, Package, RefreshCw, ScanLine, Search, Settings, Users, Wallet, X } from "@/components/icons";
 import ScanField from "@/components/ScanField";
 import { supabase } from "@/lib/supabase";
@@ -480,7 +481,7 @@ export default function PickupAgentPortal() {
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-3 sm:px-6">
           {showBack
             ? <button type="button" onClick={goBack} disabled={paymentBusy} aria-label="Retour" className="grid h-11 w-11 shrink-0 place-items-center rounded-full transition hover:bg-white/10 disabled:opacity-40"><ArrowLeft size={20} /></button>
-            : <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white text-[13px] font-extrabold" style={{ color: NAVY }}>SC</span>}
+            : <button type="button" onClick={() => goTab("settings")} aria-label="Profil" className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-white p-0.5" style={{ color: NAVY }}><Logo size={32} rounded="rounded-md" /></button>}
           <div className="min-w-0 flex-1">
             {showBack
               ? <p className="truncate text-[15px] font-extrabold">{pageTitle}</p>
@@ -1266,7 +1267,7 @@ function SettingsView({ agentName, pushPermission, pushBusy, onActivate }: { age
     unsupported: ["Notifications indisponibles sur cet appareil", "text-slate-600"]
   }[pushPermission] as [string, string];
   return <div className="mx-auto max-w-2xl space-y-3">
-    <Box className="px-3 py-3"><FieldLabel>Agent</FieldLabel><p className="mt-0.5 text-[16px] font-extrabold">{agentName}</p></Box>
+    <Box className="flex items-center gap-3 px-3 py-3"><Logo size={48} rounded="rounded-lg" /><div className="min-w-0"><FieldLabel>Agent</FieldLabel><p className="mt-0.5 truncate text-[16px] font-extrabold">{agentName}</p><p className="text-[12px] text-slate-500">Standa Commercial · Point de retrait</p></div></Box>
     <Box className="px-3 py-3">
       <FieldLabel>Notifications</FieldLabel>
       <p className={cn("mt-1 text-[14px] font-bold", state[1])}>{state[0]}</p>

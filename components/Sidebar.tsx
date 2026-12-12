@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { LogOut, X } from "@/components/icons";
 import { supabase } from "@/lib/supabase";
 import ThemeToggle from "@/components/ThemeToggle";
+import Logo from "@/components/Logo";
 import { getPendingRetraitsCount } from "@/lib/db";
 import { Staff } from "@/lib/types";
 import { isAdminOnlyPath } from "@/lib/access";
@@ -61,7 +62,6 @@ export default function Sidebar({ staff, open = false, onOpen, onClose }: { staf
   const router = useRouter();
   const logout = async () => { await supabase.auth.signOut(); router.replace("/admin-login"); };
   const isAdmin = staff?.role === "admin";
-  const initials = (staff?.prenom || staff?.username || "S").slice(0, 2).toUpperCase();
   const badges = useSectionBadges(staff, path);
   const { data: pendingRetraits = 0 } = useQuery({
     queryKey: ["pending-retraits-count"],
@@ -139,7 +139,8 @@ export default function Sidebar({ staff, open = false, onOpen, onClose }: { staf
           <StaffNotifications variant="bar" />
           <div ref={userRef} className="relative">
             <button type="button" onClick={() => setUserOpen((v) => !v)} aria-expanded={userOpen} aria-label="Compte"
-              className="grid h-9 w-9 place-items-center rounded-full bg-navy text-[13px] font-semibold text-white">{initials}</button>
+              title={staff?.prenom || staff?.username || "Compte"}
+              className="grid h-9 w-9 place-items-center overflow-hidden rounded-full border border-[#d0d5dd] bg-white p-0.5 text-navy"><Logo size={30} rounded="rounded-full" /></button>
             {userOpen && (
               <div className="staff-drop absolute right-0 top-12 z-50 w-60 rounded-xl border border-[#e4e7ee] bg-white p-1.5 shadow-[0_16px_32px_-12px_rgba(16,24,40,.22)]">
                 <div className="px-3 py-2.5">
