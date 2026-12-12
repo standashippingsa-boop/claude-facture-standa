@@ -21,6 +21,9 @@ import { safeParsePackage } from "@/lib/validation/shipping";
  * Chak batch anrejistre nan Journal (received_method = "Extension Chrome").
  */
 
+// Un envoi de 400 colis peut dépasser la limite par défaut.
+export const maxDuration = 300;
+
 interface IncomingPkg {
   guia: string;               // Tracking ID (WR...) — KLE INIK
   tracking_number?: string;   // Tracking Number transpòtè (TBA/GFUS/4203...) -> tracking_manual
@@ -84,9 +87,19 @@ export async function POST(req: Request) {
 
     // 3) Anti-doublon pa GUÍA (WR) — se kle inik la nan sistèm nan
     const guias = items.map((p) => cleanTk(p.guia)).filter(isGuia);
-    const { data: exist } = await db.from("packages")
-      .select("tracking_number").in("tracking_number", guias);
-    const existSet = new Set((exist ?? []).map((e: { tracking_number: string }) => e.tracking_number));
+    // On charge en une fois l'état actuel des colis existants (évite une requête par colis).
+    type ExistRow = { tracking_number: string; status_mcpack: string | null; tracking_manual: string | null; created_date: string | null };
+    const existRows: ExistRow[] = [];
+    for (let i = 0; i < guias.length; i += 200) {
+      const { data: part } = await db.from("packages")
+        .select("tracking_number,status_mcpack,tracking_manual,created_date")
+        .in("tracking_number", guias.slice(i, i + 200));
+      existRows.push(...((part ?? []) as ExistRow[]));
+    }
+    const existMap = new Map(existRows.map((e) => [e.tracking_number, e]));
+    const existSet = new Set(existMap.keys());
+    // Mises à jour exécutées après la boucle, en parallèle limité.
+    const pendingUpdates: Array<{ guia: string; code: string; patch: Record<string, unknown> }> = [];
 
     const now = new Date().toISOString();
     let created = 0, updated = 0, ignored = 0;
@@ -122,29 +135,24 @@ export async function POST(req: Request) {
       // Tracking Number transpòtè: dwe PA yon WR (sinon nou pa mete l)
       const tnum = p.tracking_number && !isGuia(p.tracking_number) ? cleanTk(p.tracking_number) : "";
 
+      // Passage client par client : le but est de trouver les colis ABSENTS de Standa.
+      // Un colis déjà présent est simplement compté, sans aucune écriture.
+      if (sweep && existSet.has(guia)) { updated++; continue; }
+
       if (existSet.has(guia)) {
         // Mete ajou enfo ki chanje sèlman. PA touche statut entèn, pri, ni tracking_manual
         // ki admin ta ka deja antre — sof si li vid epi nou gen youn ki soti MCPACK.
-        const patch: Record<string, unknown> = sweep ? {} : { received_at: now, received_method: "Extension Chrome", src_extension: true };
+        const patch: Record<string, unknown> = { received_at: now, received_method: "Extension Chrome", src_extension: true };
         if (p.status_raw?.trim()) patch.status_mcpack = p.status_raw.trim();
-        if (!sweep && p.weight != null) patch.weight = p.weight;
-        if (!sweep && p.content) patch.content = p.content;
+        if (p.weight != null) patch.weight = p.weight;
+        if (p.content) patch.content = p.content;
         // Date « Creado » MCPACK (arrivée à l'adresse de Miami) : corrigée à chaque passage si elle est valide.
         if (/^\d{2}\/\d{2}\/\d{4}$/.test(String(p.created_date ?? "").trim())) patch.created_date = String(p.created_date).trim();
-        if (tnum) {
-          // Ranpli tracking_manual SÈLMAN si li vid nan baz la (pa efase sa admin mete)
-          const { data: cur } = await db.from("packages")
-            .select("tracking_manual").eq("tracking_number", guia).maybeSingle();
-          if (cur && !String(cur.tracking_manual ?? "").trim()) patch.tracking_manual = tnum;
-        }
+        const cur = existMap.get(guia);
+        // Ranpli tracking_manual SÈLMAN si li vid nan baz la (pa efase sa admin mete)
+        if (tnum && cur && !String(cur.tracking_manual ?? "").trim()) patch.tracking_manual = tnum;
         if (!Object.keys(patch).length) { updated++; continue; }   // rien de nouveau pour ce colis
-        const update = await db.from("packages").update(patch).eq("tracking_number", guia);
-        if (update.error) {
-          console.error("[ingest:update]", guia, update.error);
-          skip(guia, code, `Mise à jour refusée par la base : ${String(update.error.message ?? "erreur").slice(0, 160)}`);
-          continue;
-        }
-        updated++;
+        pendingUpdates.push({ guia, code, patch });
       } else {
         const insert = await db.from("packages").insert({
           tracking_number: guia,              // Guía WR = kle inik
@@ -175,6 +183,19 @@ export async function POST(req: Request) {
       }
     }
 
+    // 3a) Mises à jour des colis existants, 10 à la fois (au lieu d'une par une).
+    for (let i = 0; i < pendingUpdates.length; i += 10) {
+      await Promise.all(pendingUpdates.slice(i, i + 10).map(async ({ guia, code, patch }) => {
+        const update = await db.from("packages").update(patch).eq("tracking_number", guia);
+        if (update.error) {
+          console.error("[ingest:update]", guia, update.error);
+          skip(guia, code, `Mise à jour refusée par la base : ${String(update.error.message ?? "erreur").slice(0, 160)}`);
+          return;
+        }
+        updated++;
+      }));
+    }
+
     // 3b) Kliyan ki pa anrejistre nan sistèm nan: kreye fich li (menm jan ak
     // enpòtasyon Excel la) ak import_new = true -> ti boul wouj nan lis Clients
     // + « Nouveau client » sou paj akèy la. Yon echèk isit pa janm bloke koli yo.
@@ -195,7 +216,7 @@ export async function POST(req: Request) {
     // 4) Journal
     await db.from("journal").insert({
       user_name: "Extension Chrome", action: "Extension Chrome",
-      details: `${sweep ? "Passage client par client · " : ""}${created} créés, ${updated} mis à jour, ${ignored} ignorés`
+      details: `${sweep ? "Passage client par client · " : ""}${created} créés, ${updated} ${sweep ? "déjà présents" : "mis à jour"}, ${ignored} ignorés`
         + (sweep && createdGuias.length ? ` | Nouveaux : ${createdGuias.slice(0, 20).map((c) => `${c.guia} (${c.customer})`).join(", ")}` : "")
         + skipped.slice(0, 8).map((s) => ` | ${s.guia} ${s.customer} : ${s.reason}`).join(""),
       package_ref: "", customer_code: ""
