@@ -75,6 +75,10 @@ export async function POST(req: Request) {
     // 2) Done yo
     const body = await req.json().catch(() => null);
     const items: IncomingPkg[] = Array.isArray(body?.packages) ? body.packages : [];
+    // Passage « client par client » (extension v1.9) : TOUS les colis actifs de chaque client
+    // sont renvoyés. Un colis déjà connu garde alors sa date de réception, son poids et son
+    // contenu (la Conduce reste la référence) : seuls le statut MCPACK et les numéros manquants changent.
+    const sweep = body?.mode === "client-sweep";
     if (!items.length) return NextResponse.json({ ok: false, reason: "Aucun colis reçu." }, { status: 400 });
     if (items.length > 500) return NextResponse.json({ ok: false, reason: "Trop de colis en un seul envoi : 500 maximum." }, { status: 400 });
 
@@ -94,6 +98,7 @@ export async function POST(req: Request) {
     };
     const seen = new Set<string>();
     const newCodes = new Map<string, string>();   // kòd kliyan -> non (koli ki fèk kreye)
+    const createdGuias: Array<{ guia: string; customer: string }> = [];
 
     for (const p of items) {
       const guia = cleanTk(p.guia);
@@ -120,10 +125,10 @@ export async function POST(req: Request) {
       if (existSet.has(guia)) {
         // Mete ajou enfo ki chanje sèlman. PA touche statut entèn, pri, ni tracking_manual
         // ki admin ta ka deja antre — sof si li vid epi nou gen youn ki soti MCPACK.
-        const patch: Record<string, unknown> = { received_at: now, received_method: "Extension Chrome", src_extension: true };
+        const patch: Record<string, unknown> = sweep ? {} : { received_at: now, received_method: "Extension Chrome", src_extension: true };
         if (p.status_raw?.trim()) patch.status_mcpack = p.status_raw.trim();
-        if (p.weight != null) patch.weight = p.weight;
-        if (p.content) patch.content = p.content;
+        if (!sweep && p.weight != null) patch.weight = p.weight;
+        if (!sweep && p.content) patch.content = p.content;
         // Date « Creado » MCPACK (arrivée à l'adresse de Miami) : corrigée à chaque passage si elle est valide.
         if (/^\d{2}\/\d{2}\/\d{4}$/.test(String(p.created_date ?? "").trim())) patch.created_date = String(p.created_date).trim();
         if (tnum) {
@@ -132,6 +137,7 @@ export async function POST(req: Request) {
             .select("tracking_manual").eq("tracking_number", guia).maybeSingle();
           if (cur && !String(cur.tracking_manual ?? "").trim()) patch.tracking_manual = tnum;
         }
+        if (!Object.keys(patch).length) { updated++; continue; }   // rien de nouveau pour ce colis
         const update = await db.from("packages").update(patch).eq("tracking_number", guia);
         if (update.error) {
           console.error("[ingest:update]", guia, update.error);
@@ -151,9 +157,11 @@ export async function POST(req: Request) {
           status: "Reçu à Miami",
           status_mcpack: p.status_raw?.trim() ?? "",
           received_at: now,
-          received_method: "Extension Chrome",
+          received_method: sweep ? "Vérification client par client" : "Extension Chrome",
           src_extension: true,
-          mcpack_data: { Guia: guia, TrackingNumber: tnum }
+          // Colis retrouvé par le passage client par client : créé sans avis client
+          // (trigger packages_enqueue_notification, migration 20261212100000).
+          mcpack_data: sweep ? { Guia: guia, TrackingNumber: tnum, __standa_sweep: "true" } : { Guia: guia, TrackingNumber: tnum }
         });
         // Un colis non enregistré ne compte pas et ne déclenche aucune alerte.
         if (insert.error) {
@@ -162,6 +170,7 @@ export async function POST(req: Request) {
           continue;
         }
         created++;
+        createdGuias.push({ guia, customer: code });
         if (code && !newCodes.has(code)) newCodes.set(code, String(p.customer_name ?? "").trim() || code);
       }
     }
@@ -186,7 +195,8 @@ export async function POST(req: Request) {
     // 4) Journal
     await db.from("journal").insert({
       user_name: "Extension Chrome", action: "Extension Chrome",
-      details: `${created} créés, ${updated} mis à jour, ${ignored} ignorés`
+      details: `${sweep ? "Passage client par client · " : ""}${created} créés, ${updated} mis à jour, ${ignored} ignorés`
+        + (sweep && createdGuias.length ? ` | Nouveaux : ${createdGuias.slice(0, 20).map((c) => `${c.guia} (${c.customer})`).join(", ")}` : "")
         + skipped.slice(0, 8).map((s) => ` | ${s.guia} ${s.customer} : ${s.reason}`).join(""),
       package_ref: "", customer_code: ""
     });
@@ -196,7 +206,7 @@ export async function POST(req: Request) {
     // par /api/notify-dispatch, avec nouveaux essais en cas d'échec.
     const pushSent = 0, emailSent = 0, emailFailed = 0;
 
-    return NextResponse.json({ ok: true, created, updated, ignored, total: items.length, pushSent, emailSent, emailFailed, skipped: skipped.slice(0, 30) });
+    return NextResponse.json({ ok: true, created, updated, ignored, total: items.length, pushSent, emailSent, emailFailed, skipped: skipped.slice(0, 30), created_guias: createdGuias.slice(0, 200) });
   } catch (e) {
     // Pa gen detay entèn (non tab, erè Postgres, stack) ki soti bay kliyan an.
     console.error("[ingest]", e);

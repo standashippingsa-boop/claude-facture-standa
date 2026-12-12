@@ -28,10 +28,20 @@ export async function GET(req: Request) {
   const { data: tok } = await db.from("api_tokens").select("id, active").eq("token_hash", tokenHash).maybeSingle();
   if (!tok || !tok.active) return NextResponse.json({ ok: false, reason: "Token invalide." }, { status: 403 });
 
-  const { data, error } = await db.from("clients").select("customer_code").order("customer_code");
+  const [{ data, error }, ergensRow] = await Promise.all([
+    db.from("clients").select("customer_code").order("customer_code"),
+    db.from("app_settings").select("value").eq("key", "mcpack_ergens_codes").maybeSingle(),
+  ]);
   if (error) return NextResponse.json({ ok: false, reason: "Lecture des clients impossible." }, { status: 500 });
-  const codes = Array.from(new Set((data ?? [])
-    .map((row: { customer_code: string | null }) => String(row.customer_code ?? "").trim().toUpperCase())
-    .filter((code) => /^MC-\d{3,}$/.test(code))));
+  // Comptes Ergens (Dokasav, Blic…) : passés en revue aussi, même sans fiche client STANDA.
+  let ergens: string[] = [];
+  try {
+    const parsed = JSON.parse(String(ergensRow.data?.value ?? "{}")) as Record<string, unknown>;
+    ergens = Object.values(parsed).flatMap((list) => Array.isArray(list) ? list.map(String) : []);
+  } catch { ergens = []; }
+  const codes = Array.from(new Set([
+    ...(data ?? []).map((row: { customer_code: string | null }) => String(row.customer_code ?? "")),
+    ...ergens,
+  ].map((code) => code.trim().toUpperCase()).filter((code) => /^MC-\d{3,}$/.test(code)))).sort();
   return NextResponse.json({ ok: true, codes });
 }
