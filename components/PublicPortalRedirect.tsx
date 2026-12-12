@@ -9,6 +9,7 @@ const HOME: Record<AuthRealm, string> = {
   client: "/espace-client",
   agent_retrait: "/espace-remise",
   agent_reception: "/reception",
+  comptable: "/comptabilite",
   admin: "/dashboard",
   employe: "/dashboard"
 };
@@ -16,6 +17,7 @@ const GATE: Record<AuthRealm, string> = {
   client: "/espace-client/connexion",
   agent_retrait: "/point-retrait",
   agent_reception: "/reception-login",
+  comptable: "/comptable-login",
   admin: "/admin-login",
   employe: "/employe"
 };

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { ClipboardList, LogOut, MapPin, PackagePlus, Search, User } from "@/components/icons";
+import { ClipboardList, LogOut, MapPin, PackagePlus, Search, User, Wallet } from "@/components/icons";
+import { ConduceExpensePicker } from "@/components/ConduceExpenses";
 import { supabase } from "@/lib/supabase";
 import Logo from "@/components/Logo";
 
@@ -34,7 +35,7 @@ import {
  * voye pou kont li depi rezo a tounen (gade lib/reception-offline.ts).
  */
 type ClientResult = ReceptionClient;
-type Tab = "search" | "conduce";
+type Tab = "search" | "conduce" | "expenses";
 
 export default function ReceptionAgentPortal() {
   const router = useRouter();
@@ -242,7 +243,7 @@ export default function ReceptionAgentPortal() {
         {/* ── Fèy blanch ki chevoche ilistrasyon an ── */}
         <div className="relative -mt-8 rounded-t-[2rem] bg-white px-4 pb-10 pt-5 sm:px-6">
           {/* ── Segmented control ── */}
-          <div className="grid grid-cols-2 gap-1 rounded-2xl bg-mist p-1">
+          <div className="grid grid-cols-3 gap-1 rounded-2xl bg-mist p-1">
             <button onClick={() => setTab("search")}
               className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-[13.5px] font-bold transition ${
                 tab === "search" ? "bg-navy text-white shadow-card" : "text-mute"}`}>
@@ -253,9 +254,16 @@ export default function ReceptionAgentPortal() {
                 tab === "conduce" ? "bg-navy text-white shadow-card" : "text-mute"}`}>
               <ClipboardList size={15} /> Conduce
             </button>
+            <button onClick={() => setTab("expenses")}
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-[13.5px] font-bold transition ${
+                tab === "expenses" ? "bg-navy text-white shadow-card" : "text-mute"}`}>
+              <Wallet size={15} /> Dépenses
+            </button>
           </div>
 
-          {tab === "search" ? (
+          {tab === "expenses" ? (
+            <div className="mt-5">{offline ? <p className="py-8 text-center text-sm text-mute">Les dépenses demandent une connexion internet.</p> : <ConduceExpensePicker />}</div>
+          ) : tab === "search" ? (
             <div className="mt-5">
               <div className="relative">
                 <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-mute" />

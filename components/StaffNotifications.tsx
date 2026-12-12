@@ -7,7 +7,7 @@ import { supabase } from "@/lib/supabase";
 
 type StaffNotification = {
   id: string;
-  kind: "agency_payment" | "bon_remise_created" | "affiliate_update";
+  kind: "agency_payment" | "client_payment" | "bon_remise_created" | "affiliate_update";
   title: string;
   message: string;
   href: string;
@@ -86,7 +86,7 @@ export default function StaffNotifications({ variant = "icon" }: { variant?: Var
     if (item.href) router.push(item.href);
   };
 
-  const Icon = ({ kind }: { kind: StaffNotification["kind"] }) => kind === "agency_payment"
+  const Icon = ({ kind }: { kind: StaffNotification["kind"] }) => kind === "agency_payment" || kind === "client_payment"
     ? <ReceiptText size={17} /> : kind === "affiliate_update" ? <HandCoins size={17} /> : <Truck size={17} />;
 
   if (variant === "section") {
@@ -121,7 +121,7 @@ export default function StaffNotifications({ variant = "icon" }: { variant?: Var
 
 function NotificationRow({ item, icon, onOpen }: { item: StaffNotification; icon: ReactNode; onOpen: (item: StaffNotification) => void }) {
   return <button type="button" onClick={() => void onOpen(item)} className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-slate-50 ${item.read_at ? "opacity-70" : "bg-blue-50/35"}`}>
-    <span className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl ${item.kind === "agency_payment" ? "bg-emerald-100 text-emerald-700" : item.kind === "affiliate_update" ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}`}>{icon}</span>
+    <span className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl ${item.kind === "agency_payment" || item.kind === "client_payment" ? "bg-emerald-100 text-emerald-700" : item.kind === "affiliate_update" ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}`}>{icon}</span>
     <span className="min-w-0 flex-1"><span className="flex items-start gap-2"><b className="flex-1 text-sm text-navy">{item.title}</b>{!item.read_at && <i className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-orange-500" />}</span><small className="mt-0.5 block text-xs leading-relaxed text-slate-600">{item.message}</small><small className="mt-1 block text-[11px] font-medium text-slate-400">{formatDate(item.created_at)}</small></span>
   </button>;
 }

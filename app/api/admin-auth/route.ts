@@ -98,9 +98,9 @@ export async function POST(req: Request) {
       callerRow = { username: String(s.username ?? ""), prenom: String(s.prenom ?? ""), nom: String(s.nom ?? ""), role: String(s.role ?? "") };
       return callerRow;
     }
-    async function callerRole(): Promise<"admin" | "employe" | "agent_retrait" | "agent_reception" | null> {
+    async function callerRole(): Promise<"admin" | "employe" | "agent_retrait" | "agent_reception" | "comptable" | null> {
       const c = await caller();
-      return (c?.role as "admin" | "employe" | "agent_retrait" | "agent_reception") ?? null;
+      return (c?.role as "admin" | "employe" | "agent_retrait" | "agent_reception" | "comptable") ?? null;
     }
     /** Piste odit (journal) — ne fait rien si, par un bug ailleurs, l'appelant n'a pas pu être identifié. */
     async function auditCaller(req: Request, action: string, details: string, customerCode = "") {
@@ -155,7 +155,8 @@ export async function POST(req: Request) {
       const newRole = body.role === "admin"
         ? "admin"
         : body.role === "agent_retrait" ? "agent_retrait"
-        : body.role === "agent_reception" ? "agent_reception" : "employe";
+        : body.role === "agent_reception" ? "agent_reception"
+        : body.role === "comptable" ? "comptable" : "employe";
       const pickupVilleId = String(body.pickup_ville_id ?? "").trim();
       if (!username || password.length < 10) return NextResponse.json({ ok: false, reason: "Username + modpas 10 karaktè minimòm obligatwa." });
       if (newRole === "agent_retrait" && !pickupVilleId) {

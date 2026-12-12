@@ -32,7 +32,7 @@ export type AppRole = StaffRole | "client";
  */
 export const PUBLIC_PREFIXES = [
   // 3 LYEN OFISYÈL YO: /admin-login (admin) · /login (kliyan) · /employe (anplwaye)
-  "/login", "/admin-login", "/employe", "/setup", "/reception-login",
+  "/login", "/admin-login", "/employe", "/setup", "/reception-login", "/comptable-login",
   "/inscription",                       // ansyen lyen -> redirije sou /login?tab=signup
   "/reset-password", "/nouveau-mot-de-passe", "/confidentialite",
   "/espace-client/connexion",            // koneksyon APLIKASYON an (anndan scope PWA)
@@ -65,11 +65,14 @@ export const PICKUP_AGENT_PREFIXES = ["/espace-remise"];
 /** Paj travay ajan resepsyon an (Conduce + chèche kliyan). Pòt koneksyon an piblik. */
 export const RECEPTION_AGENT_PREFIXES = ["/reception"];
 
+/** Comptabilité : le comptable n'a accès qu'à cet espace ; l'administrateur aussi. */
+export const ACCOUNTING_PREFIXES = ["/comptabilite"];
+
 /**
  * Paj ADMIN sèlman (Employé bloke). Tout lòt paj staff yo louvri pou
  * admin + employé (koli, kliyan, fakti, sync, historique, journal, retraits).
  */
-export const ADMIN_ONLY_PREFIXES = ["/annonces", "/challenge", "/settings", "/reviews", "/points-retrait", "/rapports-financiers", "/recu-paiement", "/affiliates"];
+export const ADMIN_ONLY_PREFIXES = ["/annonces", "/challenge", "/settings", "/reviews", "/points-retrait", "/rapports-financiers", "/recu-paiement", "/affiliates", "/comptabilite"];
 
 /**
  * Match yon prefiks ak yon fwontyè segman: "/login" matche "/login" ak
@@ -102,6 +105,11 @@ export function isReceptionAgentPath(path: string): boolean {
   return underPrefix(path, RECEPTION_AGENT_PREFIXES);
 }
 
+/** Espace comptabilité (comptable + administrateur). */
+export function isAccountingPath(path: string): boolean {
+  return underPrefix(path, ACCOUNTING_PREFIXES);
+}
+
 /** Èske chemen sa a admin-sèlman? */
 export function isAdminOnlyPath(path: string): boolean {
   return underPrefix(path, ADMIN_ONLY_PREFIXES);
@@ -122,6 +130,7 @@ export function resolveAccess(path: string, role: AppRole | null): {
     if (isClientPath(path)) return { allowed: false, redirect: "/login" };
     if (isPickupAgentPath(path)) return { allowed: false, redirect: "/point-retrait" };
     if (isReceptionAgentPath(path)) return { allowed: false, redirect: "/reception-login" };
+    if (isAccountingPath(path)) return { allowed: false, redirect: "/comptable-login" };
     // Jamais la porte administrateur pour un visiteur : seule l'URL /admin-login tapée à la main y mène.
     return { allowed: false, redirect: "/login" };
   }
@@ -150,6 +159,13 @@ export function resolveAccess(path: string, role: AppRole | null): {
     if (isReceptionAgentPath(path)) return { allowed: true, redirect: null };
     if (isClientPath(path)) return { allowed: false, redirect: "/login" };
     return { allowed: false, redirect: "/reception" };
+  }
+
+  // Comptable : seulement /comptabilite (chiffres), rien d'autre.
+  if (role === "comptable") {
+    if (isAccountingPath(path)) return { allowed: true, redirect: null };
+    if (isClientPath(path)) return { allowed: false, redirect: "/login" };
+    return { allowed: false, redirect: "/comptabilite" };
   }
 
   // Staff (admin/employe) pa gen dwa nan espas kliyan an

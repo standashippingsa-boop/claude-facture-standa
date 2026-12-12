@@ -816,3 +816,11 @@ create policy "staff read notification outbox" on public.notification_outbox
 -- Secrets serveur (ex. secret pg_cron → /api/notify-dispatch) : AUCUNE politique,
 -- donc illisibles pour anon et authenticated.
 alter table if exists public.app_secrets enable row level security;
+
+-- ── Comptabilité (20261212140000_accounting_comptable.sql) ──
+-- Dépenses : AUCUNE politique navigateur. Lecture/écriture seulement via
+-- /api/accounting (clé service, rôle admin / comptable / réception vérifié).
+-- Le rôle `comptable` n'entre pas dans is_staff() : il ne lit rien en direct.
+alter table if exists public.accounting_expenses enable row level security;
+do $$ begin execute 'drop policy if exists "anon all accounting_expenses" on public.accounting_expenses';
+exception when undefined_table then null; end $$;

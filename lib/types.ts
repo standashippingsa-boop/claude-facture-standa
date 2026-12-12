@@ -348,7 +348,7 @@ export interface RetraitItem {
  * Ni youn ni lòt pa antre nan `is_staff()` nan bazdone a: yo itilize sèlman
  * yon wout sèvè ki bay yo kantite enfòmasyon ki nesesè pou travay yo.
  */
-export type StaffRole = "admin" | "employe" | "agent_retrait" | "agent_reception";
+export type StaffRole = "admin" | "employe" | "agent_retrait" | "agent_reception" | "comptable";
 export interface Staff {
   id?: string;
   auth_user_id?: string | null;

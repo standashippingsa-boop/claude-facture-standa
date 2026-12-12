@@ -15,6 +15,7 @@ import ConduceManualPaste from "@/components/ConduceManualPaste";
 import ConducePaymentControl from "@/components/ConducePaymentControl";
 import RefreshButton from "@/components/RefreshButton";
 import ConduceReportButton from "@/components/ConduceReportButton";
+import ConduceExpenses from "@/components/ConduceExpenses";
 import Loader from "@/components/Loader";
 import { getConduceById, getConduceStats } from "@/lib/db";
 import { dateFr, usd } from "@/lib/utils";
@@ -168,6 +169,9 @@ export default function ConduceDetail({ params }: { params: Promise<{ id: string
 
       {/* Rezime — PLEINE LARGEUR, anlè tablo a (li te twò sere nan kwen an) */}
       <ConduceSummaryPanel conduceId={conduce.id} />
+
+      {/* Dépenses du dossier (camion, DGA, manutention…) → comptabilité */}
+      <div className="mb-4"><ConduceExpenses conduceId={conduce.id} conduceNumber={conduce.conduce_number} /></div>
 
       <PackagesEngine conduceId={conduce.id} hideHeader packageListFilter={packageListFilter} />
     </div>

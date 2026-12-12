@@ -1,12 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
-import { isClientPath, isPickupAgentPath, isPublicPath, isReceptionAgentPath } from "./access";
+import { isAccountingPath, isClientPath, isPickupAgentPath, isPublicPath, isReceptionAgentPath } from "./access";
 
 /**
  * Chak espas travay kenbe pwòp sesyon li nan navigatè a. Konsa yon admin ka
  * rete konekte nan yon onglet pandan yon ajan retrè konekte nan yon lòt,
  * san youn pa ranplase kont lòt la.
  */
-export type AuthRealm = "admin" | "employe" | "agent_retrait" | "agent_reception" | "client";
+export type AuthRealm = "admin" | "employe" | "agent_retrait" | "agent_reception" | "comptable" | "client";
 const AUTH_REALM_KEY = "standa:auth-realm";
 const PORTAL_HISTORY_KEY_PREFIX = "standa:portal-history-boundary:";
 
@@ -38,6 +38,7 @@ function realmFromPath(path: string): AuthRealm | null {
   if (isClientPath(path)) return hasStoredSession("client") ? "client" : null;
   if (isPickupAgentPath(path)) return hasStoredSession("agent_retrait") ? "agent_retrait" : null;
   if (isReceptionAgentPath(path)) return hasStoredSession("agent_reception") ? "agent_reception" : null;
+  if (isAccountingPath(path) && hasStoredSession("comptable")) return "comptable";
   // Toute autre page protégée appartient à l'administration.
   if (hasStoredSession("admin")) return "admin";
   if (hasStoredSession("employe")) return "employe";
@@ -60,7 +61,7 @@ function activeAuthRealm() {
 /** Espace actif dans cet onglet (jamais partagé avec un nouvel onglet). */
 export function getAuthRealm(): AuthRealm | null {
   const realm = activeAuthRealm();
-  return realm === "admin" || realm === "employe" || realm === "agent_retrait" || realm === "agent_reception" || realm === "client" ? realm : null;
+  return realm === "admin" || realm === "employe" || realm === "agent_retrait" || realm === "agent_reception" || realm === "comptable" || realm === "client" ? realm : null;
 }
 
 export function setAuthRealm(realm: AuthRealm) {

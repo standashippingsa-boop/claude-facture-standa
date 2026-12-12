@@ -18,7 +18,7 @@ import { isClientPath, isPickupAgentPath, isPublicPath, isReceptionAgentPath } f
  *    redirije soti www: Capacitor ta louvri lòt domèn nan nan Chrome.
  * Si ADMIN_HOST pa defini, anyen pa chanje (deplwaman an san danje).
  */
-const STAFF_GATES = ["/admin-login", "/employe", "/setup"];
+const STAFF_GATES = ["/admin-login", "/employe", "/setup", "/comptable-login"];
 
 function underGate(path: string): boolean {
   return STAFF_GATES.some((g) => path === g || path.startsWith(g + "/"));

@@ -635,10 +635,10 @@ function McpackErgensSection({ onNotice }: { onNotice: (s: string) => void }) {
 
 // ================= EMPLOYÉS (v9 — admin sèlman) =================
 const ROLE_LOGIN_PATH: Record<string, string> = {
-  admin: "/admin-login", agent_retrait: "/point-retrait", agent_reception: "/reception-login", employe: "/employe"
+  admin: "/admin-login", agent_retrait: "/point-retrait", agent_reception: "/reception-login", comptable: "/comptable-login", employe: "/employe"
 };
 const ROLE_LABEL: Record<string, string> = {
-  admin: "Administrateur", agent_retrait: "Agent de remise", agent_reception: "Agent de réception", employe: "Employé"
+  admin: "Administrateur", agent_retrait: "Agent de remise", agent_reception: "Agent de réception", comptable: "Comptable", employe: "Employé"
 };
 function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
   const [list, setList] = useState<Staff[]>([]);
@@ -646,7 +646,7 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [f, setF] = useState({ nom: "", prenom: "", email: "", phone: "", id_number: "",
-    username: "", password: "", role: "employe" as "employe" | "admin" | "agent_retrait" | "agent_reception", pickup_ville_id: "" });
+    username: "", password: "", role: "employe" as "employe" | "admin" | "agent_retrait" | "agent_reception" | "comptable", pickup_ville_id: "" });
   const [photo, setPhoto] = useState<File | null>(null);
   const [resetting, setResetting] = useState<Staff | null>(null);
   const [newPassword, setNewPassword] = useState("");
@@ -791,6 +791,7 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
                 <option value="employe">Employé</option>
                 <option value="agent_retrait">Agent de remise</option>
                 <option value="agent_reception">Agent de réception</option>
+                <option value="comptable">Comptable</option>
                 <option value="admin">Administrateur</option>
               </select></label>
             {f.role === "agent_retrait" && <label className="block"><span className="text-xs font-medium text-slate-500">Zone / agence *</span>
@@ -890,7 +891,7 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
               <tr key={s.id} className={i % 2 ? "bg-mist" : ""}>
                 <td className="td font-bold text-navy">{s.username}</td>
                 <td className="td">{s.prenom} {s.nom}</td>
-                <td className="td"><span className={`badge ${s.role === "admin" ? "bg-blue-100 text-blue-700" : s.role === "agent_retrait" ? "bg-orange-100 text-orange-700" : s.role === "agent_reception" ? "bg-purple-100 text-purple-700" : "bg-emerald-100 text-emerald-700"}`}>
+                <td className="td"><span className={`badge ${s.role === "admin" ? "bg-blue-100 text-blue-700" : s.role === "agent_retrait" ? "bg-orange-100 text-orange-700" : s.role === "agent_reception" ? "bg-purple-100 text-purple-700" : s.role === "comptable" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-700"}`}>
                   {ROLE_LABEL[s.role] ?? "Employé"}</span></td>
                 <td className="td text-xs">{s.role === "agent_retrait" ? (zones.find((v) => v.id === s.pickup_ville_id)?.name ?? "À configurer") : "·"}</td>
                 <td className="td">{s.phone}</td>

@@ -30,6 +30,7 @@ const MAIN: NavItem[] = [
 
 /** Menu « Plus ». */
 const MORE: NavItem[] = [
+  { href: "/comptabilite", label: "Comptabilité" },
   { href: "/bon-remise", label: "Bordereaux de livraison" },
   { href: "/historique", label: "Colis livrés" },
   { href: "/sync", label: "Synchronisation MCPACK" },
