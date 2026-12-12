@@ -161,6 +161,9 @@ export default function CameraScanner({ onDetect, beep = true, className = "" }:
   const [error, setError] = useState("");
   const [hit, setHit] = useState("");
   const [ready, setReady] = useState(false);
+  const [denied, setDenied] = useState(false);
+  // Chaque essai relance getUserMedia : le téléphone affiche sa demande d'autorisation caméra.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let stopped = false;
@@ -231,7 +234,14 @@ export default function CameraScanner({ onDetect, beep = true, className = "" }:
           await new Promise((r) => window.setTimeout(r, det ? 120 : 40));
         }
       } catch (e) {
-        if (!stopped) setError(e instanceof Error && e.name === "NotAllowedError" ? "Autorisez l'accès à la caméra dans le navigateur." : e instanceof Error ? e.message : "Caméra indisponible.");
+        if (stopped) return;
+        const name = e instanceof Error ? e.name : "";
+        setDenied(name === "NotAllowedError" || name === "SecurityError");
+        setError(name === "NotAllowedError" || name === "SecurityError"
+          ? "l'accès à la caméra a été refusé."
+          : name === "NotFoundError" || name === "OverconstrainedError" ? "aucune caméra trouvée sur cet appareil."
+          : name === "NotReadableError" ? "la caméra est utilisée par une autre application. Fermez-la puis réessayez."
+          : e instanceof Error ? e.message : "caméra indisponible.");
       }
     })();
 
@@ -240,9 +250,21 @@ export default function CameraScanner({ onDetect, beep = true, className = "" }:
       window.clearTimeout(clearTimer);
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, []);
+  }, [attempt]);
 
-  if (error) return <p className={`text-sm text-red-700 ${className}`}>Caméra : {error}</p>;
+  if (error) return (
+    <div className={`rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 ${className}`}>
+      <p className="font-semibold">Caméra : {error}</p>
+      {denied && <p className="mt-1 text-[13px] text-red-700">
+        Appuyez sur « Autoriser la caméra » puis acceptez la demande du téléphone. Si aucune demande n&apos;apparaît,
+        ouvrez Paramètres du téléphone → Applications → Standa (ou votre navigateur) → Autorisations → Caméra → Autoriser.
+      </p>}
+      <button type="button" onClick={() => { setError(""); setDenied(false); setReady(false); setAttempt((n) => n + 1); }}
+        className="mt-3 h-10 rounded-lg bg-red-700 px-4 text-[13px] font-bold text-white">
+        {denied ? "Autoriser la caméra" : "Réessayer"}
+      </button>
+    </div>
+  );
 
   return (
     <div className={`relative aspect-video w-full overflow-hidden rounded-xl bg-black ${className}`}>
