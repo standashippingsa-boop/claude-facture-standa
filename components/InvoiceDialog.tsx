@@ -396,13 +396,33 @@ export default function InvoiceDialog({
   const totalWeight = comp?.totalWeight ?? 0;
 
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4"
+    <div className="fixed inset-0 bg-black/40 z-50 flex items-start justify-center overflow-y-auto p-2 sm:items-center sm:p-4"
       onClick={requestClose}>
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[92vh] overflow-y-auto"
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg px-6 pb-6 max-h-[calc(100dvh-1rem)] overflow-y-auto sm:max-h-[92dvh]"
         onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-extrabold text-navy">{askDelivery ? "Remise des colis" : pending ? "Facture créée · Livraison" : "Générer la facture · options"}</h2>
-          <button className="text-slate-400 hover:text-slate-600" onClick={requestClose} disabled={busy}><X size={18} /></button>
+        {/* En-tête fixe : les boutons d'action restent visibles même quand l'écran est zoomé. */}
+        <div className="sticky top-0 z-10 -mx-6 mb-4 border-b border-line bg-white px-6 pb-3 pt-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-lg font-extrabold text-navy">{askDelivery ? "Remise des colis" : pending ? "Facture créée · Livraison" : "Générer la facture · options"}</h2>
+            <button className="text-slate-400 hover:text-slate-600" onClick={requestClose} disabled={busy} aria-label="Fermer"><X size={18} /></button>
+          </div>
+          {!askDelivery && <div className="mt-3 flex gap-2">
+            {pending ? (
+              <button className="btn flex-1" onClick={imprimer} disabled={busy}>
+                {busy ? "..." : "Imprimer / Télécharger"}
+              </button>
+            ) : (
+              <button className="btn flex-1" onClick={creerFacture} disabled={busy || !comp || !comp.ok || centralMissing.length > 0}
+                title={centralMissing.length ? `À compléter : ${centralMissing.join(" et ")}` : undefined}>
+                {busy ? "Création..." : "Confirmer la facture"}
+              </button>
+            )}
+            <button
+              className={pending ? "btn border border-red-200 text-red-600 hover:bg-red-50" : "btn btn-ghost border border-line"}
+              onClick={pending ? annulerFacture : requestClose} disabled={busy}>
+              {pending ? "Annuler cette facture" : "Annuler"}
+            </button>
+          </div>}
         </div>
         <p className="text-sm text-slate-600 mb-3">
           <b className="text-navy">{client.customer_code}</b> · {clientName} · {pkgs.length} colis
@@ -787,23 +807,6 @@ export default function InvoiceDialog({
             Facture bloquée : renseignez {centralMissing.join(" et ")} du compte central.
           </p>
         )}
-        {!askDelivery && <div className="mt-5 flex gap-3">
-          {pending ? (
-            <button className="btn flex-1" onClick={imprimer} disabled={busy}>
-              {busy ? "..." : "Imprimer / Télécharger"}
-            </button>
-          ) : (
-            <button className="btn flex-1" onClick={creerFacture} disabled={busy || !comp || !comp.ok || centralMissing.length > 0}
-              title={centralMissing.length ? `À compléter : ${centralMissing.join(" et ")}` : undefined}>
-              {busy ? "Création..." : "Confirmer la facture"}
-            </button>
-          )}
-          <button
-            className={pending ? "btn border border-red-200 text-red-600 hover:bg-red-50" : "btn btn-ghost border border-line"}
-            onClick={pending ? annulerFacture : requestClose} disabled={busy}>
-            {pending ? "Annuler cette facture" : "Annuler"}
-          </button>
-        </div>}
       </div>
     </div>
   );

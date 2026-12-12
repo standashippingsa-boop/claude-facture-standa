@@ -1,14 +1,17 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { CheckCircle2, X } from "@/components/icons";
+import { AlertCircle, Banknote, CheckCircle2, FileText, Landmark, PackageCheck, Smartphone, Wallet, X } from "@/components/icons";
+import Logo from "@/components/Logo";
 import { Spinner } from "@/components/Loader";
 import { parsePaymentAmount } from "@/lib/invoice-payable";
 import { PAYMENT_METHODS } from "@/lib/payment-allocation";
 import { cn } from "@/lib/cn";
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * FENÊTRE DE REMISE — modèle « néo-banque » (choisi par la direction, modèle A).
+ * FENÊTRE DE REMISE — modèle « caisse » : en-tête de marque, montant à
+ * encaisser, détail façon reçu, paiement avec billets rapides et barre de
+ * progression, bouton qui rappelle le montant.
  * Partagée par l'app du point de retrait et l'administration : même écran,
  * même règle. Montant au centre, choix Livrer / Facturer, montant reçu ; ce
  * qui n'est pas payé devient le solde du client. Aucun appel réseau ici.
@@ -41,17 +44,20 @@ export function summarizeDelivery(parcels: DeliverParcel[], invoiceRemaining: (i
   return { count: parcels.length, normal, special, invoiced, due: add(add(normal, special), invoiced) };
 }
 
-/** Pastille de chaque moyen de paiement (couleurs sobres, sans logo de marque). */
-const METHOD_LOOK: Record<string, { mark: string; tint: string; ink: string }> = {
-  "Espèces": { mark: "HTG", tint: "#dcfce7", ink: "#166534" },
-  "MonCash": { mark: "MC", tint: "#fee2e2", ink: "#b91c1c" },
-  "NatCash": { mark: "NC", tint: "#ffedd5", ink: "#c2410c" },
-  "Zelle": { mark: "Z", tint: "#ede9fe", ink: "#6d28d9" },
-  "Virement bancaire": { mark: "VB", tint: "#e0e7ff", ink: "#122B5C" },
+/** Moyens de paiement : icône + couleur d'accent sobre (sans logo de marque). */
+const METHOD_LOOK: Record<string, { icon: typeof Banknote; accent: string; label: string }> = {
+  "Espèces": { icon: Banknote, accent: "#15803d", label: "Espèces" },
+  "MonCash": { icon: Smartphone, accent: "#c81e1e", label: "MonCash" },
+  "NatCash": { icon: Smartphone, accent: "#d9480f", label: "NatCash" },
+  "Zelle": { icon: Wallet, accent: "#6d28d9", label: "Zelle" },
+  "Virement bancaire": { icon: Landmark, accent: "#122B5C", label: "Virement" },
 };
-const fmtUsd = (value: number) => "$" + Number(value || 0).toFixed(2);
+/** Billets courants : un toucher ajoute le billet au montant reçu. */
+const NOTES: Record<"USD" | "HTG", number[]> = { HTG: [250, 500, 1000, 5000], USD: [5, 10, 20, 100] };
+const NAVY = "#0B2350";
+const ORANGE = "#E85E19";
+const fmtUsd = (value: number) => "$" + Number(value || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtHtg = (value: number) => new Intl.NumberFormat("fr-CA", { maximumFractionDigits: 2 }).format(Number(value || 0)) + " HTG";
-const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "SC";
 
 export default function DeliverSheet({ customerName, customerCode, summary, priorBalanceUsd = 0, busy, onCancel, onConfirm, showModes = true, title = "Remise", cancelLabel = "Annuler", note, error }: {
   customerName: string; customerCode: string; summary: DeliverSummary; priorBalanceUsd?: number; busy: boolean;
@@ -74,83 +80,171 @@ export default function DeliverSheet({ customerName, customerCode, summary, prio
   const tooMuch = currency === "USD" ? value > due.usd + 0.4 : value > due.htg + 50;
   const canConfirm = !busy && amountOk && !tooMuch;
   const submit = () => { if (canConfirm) onConfirm(mode, value > 0 ? [{ amount: value, currency, method, reference: reference.trim() }] : []); };
-  const row = (label: ReactNode, val: ReactNode, tone = "") => <div className="flex items-baseline justify-between gap-3 border-b border-[#f0f1f3] py-2.5 text-[14px] last:border-b-0">
-    <span className="text-[#6b7280]">{label}</span><span className={cn("text-right font-semibold tabular-nums", tone)}>{val}</span>
+  const paidShare = due.usd > 0.009 ? Math.min(1, Math.max(0, 1 - leftUsd / due.usd)) : 1;
+  const fullyPaid = due.usd <= 0.009 || leftUsd <= 0.01;
+  const addNote = (note: number) => { const next = Math.round((value + note) * 100) / 100; setAmountText(String(next)); };
+  const fmtIn = (n: number) => currency === "USD" ? fmtUsd(n) : fmtHtg(n);
+
+  const line = (label: ReactNode, val: ReactNode, tone = "") => <div className="flex items-baseline gap-2 py-2 text-[13.5px]">
+    <span className="shrink-0 text-slate-600">{label}</span>
+    <span aria-hidden className="mb-1 min-w-4 flex-1 border-b border-dotted border-slate-300" />
+    <span className={cn("shrink-0 text-right font-semibold tabular-nums text-slate-900", tone)}>{val}</span>
   </div>;
-  const both = (a: Amount) => <>{fmtUsd(a.usd)}<span className="block text-[11.5px] font-normal text-[#6b7280]">{fmtHtg(a.htg)}</span></>;
+  const both = (a: Amount) => <>{fmtUsd(a.usd)} <span className="font-normal text-slate-500">· {fmtHtg(a.htg)}</span></>;
 
-  return <div role="dialog" aria-modal="true" aria-labelledby="deliver-sheet-title" className="fixed inset-0 z-[150] flex items-end justify-center bg-[rgba(10,14,25,0.55)] sm:items-center sm:p-4" onClick={() => { if (!busy) onCancel(); }}>
-    <div onClick={(event) => event.stopPropagation()} className="sd-pop flex max-h-[96vh] w-full max-w-[420px] flex-col overflow-hidden rounded-t-[28px] bg-[#f4f5f7] text-[#101318] shadow-[0_30px_80px_rgba(2,6,23,0.4)] sm:rounded-[28px]">
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex items-center justify-between px-5 pt-4">
-          <span id="deliver-sheet-title" className="text-[15px] font-bold">{title}</span>
-          <button type="button" onClick={onCancel} disabled={busy} aria-label="Fermer" className="grid h-9 w-9 place-items-center rounded-full bg-[#e6e8ec] text-[#101318] disabled:opacity-40"><X size={16} /></button>
+  const statusTone = !amountOk || tooMuch ? "text-red-600" : fullyPaid ? "text-emerald-700" : value > 0 ? "text-amber-700" : "text-slate-600";
+  const statusText = !amountOk ? "Montant invalide" : tooMuch ? "Le montant dépasse le total dû"
+    : fullyPaid ? "Payé en totalité" : value > 0 ? `Reste ${fmtUsd(leftUsd)} · ${fmtHtg(leftHtg)} → solde du client` : "Rien reçu : tout ira au solde du client";
+
+  return <div role="dialog" aria-modal="true" aria-labelledby="deliver-sheet-title" className="fixed inset-0 z-[150] flex items-end justify-center bg-[rgba(8,15,35,0.6)] backdrop-blur-[2px] sm:items-center sm:p-4" onClick={() => { if (!busy) onCancel(); }}>
+    <div onClick={(event) => event.stopPropagation()} className="sd-pop flex max-h-[96dvh] w-full max-w-[460px] flex-col overflow-hidden rounded-t-[22px] bg-[#F5F6F8] text-slate-900 shadow-[0_30px_80px_rgba(2,6,23,0.45)] sm:rounded-[22px] md:max-w-[860px]">
+
+      {/* ===== En-tête de marque ===== */}
+      <div className="relative shrink-0 overflow-hidden px-5 pb-5 pt-4 text-white" style={{ background: `linear-gradient(135deg, ${NAVY} 0%, #12336F 100%)` }}>
+        <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px]" style={{ background: ORANGE }} />
+        <div className="flex items-center gap-3">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white p-0.5"><Logo size={32} rounded="rounded-md" /></span>
+          <div className="min-w-0 flex-1">
+            <p id="deliver-sheet-title" className="text-[15px] font-extrabold leading-tight">{title}</p>
+            <p className="text-[11.5px] font-medium uppercase tracking-[0.12em] text-white/60">Encaissement</p>
+          </div>
+          <button type="button" onClick={onCancel} disabled={busy} aria-label="Fermer" className="grid h-9 w-9 place-items-center rounded-full bg-white/10 text-white transition hover:bg-white/20 disabled:opacity-40"><X size={17} /></button>
         </div>
-        <div className="px-5 pt-2 text-center">
-          <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-gradient-to-br from-[#122B5C] to-[#1E4A8F] text-[19px] font-extrabold text-white">{initials(customerName)}</div>
-          <p className="mt-2 font-bold">{customerName || "Client"}</p>
-          <p className="text-[13px] text-[#6b7280]">{customerCode} · {summary.count} colis</p>
-          <p className="mt-3 text-[44px] font-extrabold leading-none tracking-[-0.03em] tabular-nums">{fmtUsd(due.usd)}</p>
-          <p className="mt-1 text-[14px] text-[#6b7280] tabular-nums">{fmtHtg(due.htg)}</p>
+        <div className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0">
+            <p className="truncate text-[16px] font-bold">{customerName || "Client"}</p>
+            <p className="mt-1 flex items-center gap-2 text-[12.5px] text-white/70">
+              <span className="rounded-md bg-white/12 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-white ring-1 ring-white/20">{customerCode}</span>
+              <span className="inline-flex items-center gap-1"><PackageCheck size={14} />{summary.count} colis</span>
+            </p>
+          </div>
+          <div className="sm:text-right">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60">À encaisser</p>
+            <p className="text-[34px] font-extrabold leading-none tracking-[-0.02em] tabular-nums">{fmtUsd(due.usd)}</p>
+            <p className="mt-1 text-[13px] font-semibold tabular-nums text-white/80">{fmtHtg(due.htg)}{rate > 0 && <span className="font-normal text-white/50"> · 1 USD = {rate.toFixed(2)} HTG</span>}</p>
+          </div>
         </div>
-
-        {showModes && <>
-          <div className="mx-5 mt-4 grid grid-cols-2 rounded-[14px] bg-[#e6e8ec] p-1" role="radiogroup" aria-label="Type de remise">
-            {(["livrer", "facturer"] as const).map((id) => <button key={id} type="button" role="radio" aria-checked={mode === id} disabled={busy} onClick={() => setMode(id)}
-              className={cn("h-10 rounded-[11px] text-[14px] font-bold transition", mode === id ? "bg-white text-[#101318] shadow-[0_2px_8px_rgba(0,0,0,0.08)]" : "text-[#4b5563]")}>{id === "livrer" ? "Livrer" : "Facturer"}</button>)}
-          </div>
-          <p className="mx-6 mt-2 text-center text-[12.5px] text-[#6b7280]">{mode === "livrer" ? "Facture enregistrée en arrière-plan" : "La facture PDF s'ouvre pour le client"}</p>
-        </>}
-
-        <div className="mx-5 mt-3 rounded-[18px] bg-white px-4 py-1">
-          {summary.normal.count > 0 && row(`Colis normaux · ${summary.normal.count}`, both(summary.normal))}
-          {summary.special.count > 0 && row(`Colis spéciaux · ${summary.special.count}`, both(summary.special))}
-          {summary.invoiced.count > 0 && row(`Déjà facturé · ${summary.invoiced.count}`, summary.invoiced.usd > 0.009 ? both(summary.invoiced) : <span className="text-emerald-600">payé</span>)}
-          {row("Solde antérieur", fmtUsd(priorBalanceUsd), priorBalanceUsd > 0.01 ? "text-red-600" : "text-emerald-600")}
-        </div>
-        {note && <div className="mx-5 mt-3 rounded-[14px] bg-emerald-50 px-4 py-2.5 text-[12.5px] text-emerald-900">{note}</div>}
-
-        {due.usd > 0.009 && <div className="px-5 pb-2">
-          <div className="mt-3 flex items-center gap-2 rounded-[18px] bg-white px-4 py-3 focus-within:ring-2 focus-within:ring-[#122B5C]/30">
-            <input inputMode="decimal" value={amountText} disabled={busy} onChange={(event) => setAmountText(event.target.value)} placeholder="Montant reçu" aria-label="Montant reçu"
-              className="w-0 flex-1 bg-transparent text-[22px] font-bold text-[#101318] outline-none placeholder:text-[16px] placeholder:font-semibold placeholder:text-[#9ca3af]" />
-            <div className="flex rounded-[10px] bg-[#f0f1f3] p-[3px]">
-              {(["HTG", "USD"] as const).map((c) => <button key={c} type="button" disabled={busy} onClick={() => setCurrency(c)} className={cn("rounded-lg px-2.5 py-1.5 text-[13px] font-bold", currency === c ? "bg-[#122B5C] text-white" : "text-[#6b7280]")}>{c}</button>)}
-            </div>
-          </div>
-          <p className="mt-4 px-1 text-[12px] font-semibold text-[#6b7280]">Moyen de paiement</p>
-          <div className="mt-1.5 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Moyen de paiement">
-            {PAYMENT_METHODS.map((m) => {
-              const look = METHOD_LOOK[m] ?? { mark: m.slice(0, 2), tint: "#e5e7eb", ink: "#374151" };
-              const on = method === m;
-              return <button key={m} type="button" role="radio" aria-checked={on} disabled={busy} onClick={() => setMethod(m)}
-                className={cn("relative flex flex-col items-center gap-1.5 rounded-[14px] border-2 bg-white px-1 py-2.5 transition", on ? "border-[#122B5C] shadow-[0_4px_14px_-6px_rgba(18,43,92,0.45)]" : "border-transparent hover:border-[#d1d5db]")}>
-                {on && <span className="absolute right-1.5 top-1.5 grid h-4 w-4 place-items-center rounded-full bg-[#122B5C] text-white"><CheckCircle2 size={11} /></span>}
-                <span className="grid h-8 w-8 place-items-center rounded-full text-[11px] font-extrabold" style={{ background: look.tint, color: look.ink }}>{look.mark}</span>
-                <span className={cn("text-center text-[11.5px] font-bold leading-tight", on ? "text-[#122B5C]" : "text-[#374151]")}>{m === "Virement bancaire" ? "Virement" : m}</span>
-              </button>;
-            })}
-          </div>
-          {method !== "Espèces" && <input value={reference} disabled={busy} onChange={(event) => setReference(event.target.value)} placeholder={`Référence ${method}`} aria-label="Référence du paiement"
-            className="mt-2 h-11 w-full rounded-[14px] border-0 bg-white px-4 text-[14px] text-[#101318] outline-none focus:ring-2 focus:ring-[#122B5C]/30" />}
-          <div className="mt-2 flex flex-wrap justify-center gap-1.5">
-            <button type="button" disabled={busy} onClick={() => { setCurrency("HTG"); setAmountText(String(Math.round(due.htg * 100) / 100)); }} className="rounded-full bg-white px-3 py-1.5 text-[12px] font-bold text-[#374151]">Tout · {fmtHtg(due.htg)}</button>
-            <button type="button" disabled={busy} onClick={() => { setCurrency("USD"); setAmountText(due.usd.toFixed(2)); }} className="rounded-full bg-white px-3 py-1.5 text-[12px] font-bold text-[#374151]">Tout · {fmtUsd(due.usd)}</button>
-          </div>
-          <p className={cn("mt-2 text-center text-[13px] font-semibold", !amountOk || tooMuch || leftUsd > 0.01 ? "text-red-600" : "text-emerald-600")}>
-            {!amountOk ? "Montant invalide" : tooMuch ? "Le montant dépasse le total dû"
-              : leftUsd <= 0.01 ? <span className="inline-flex items-center gap-1"><CheckCircle2 size={15} />Payé en totalité</span>
-                : value > 0 ? `Reste ${fmtUsd(leftUsd)} · ${fmtHtg(leftHtg)} → solde du client` : "Rien reçu : tout ira au solde du client"}
-          </p>
-        </div>}
       </div>
 
-      <div className="shrink-0 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3">
-        {error && <p role="alert" className="mb-2 rounded-[14px] bg-red-50 px-4 py-2.5 text-[13px] font-semibold text-red-700">{error}</p>}
-        <button type="button" onClick={submit} disabled={!canConfirm} className="flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#122B5C] text-[16px] font-extrabold text-white shadow-[0_12px_24px_-10px_rgba(18,43,92,0.6)] transition hover:bg-[#0C1F44] disabled:cursor-not-allowed disabled:bg-[#9aa6bf] disabled:shadow-none">
-          {busy && <Spinner size={18} />}{showModes && mode === "facturer" ? "Remettre et facturer" : "Confirmer la remise"}
-        </button>
-        <button type="button" onClick={onCancel} disabled={busy} className="mt-1.5 h-11 w-full rounded-2xl text-[14px] font-bold text-[#6b7280] hover:bg-[#e6e8ec] disabled:opacity-50">{cancelLabel}</button>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="grid gap-4 p-4 md:grid-cols-2 md:gap-5 md:p-5">
+
+          {/* ===== Colonne 1 : type de remise + détail ===== */}
+          <div className="space-y-4">
+            {showModes && <section>
+              <p className="mb-2 text-[11.5px] font-bold uppercase tracking-[0.1em] text-slate-500">Type de remise</p>
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Type de remise">
+                {(["livrer", "facturer"] as const).map((id) => {
+                  const on = mode === id;
+                  const Icon = id === "livrer" ? PackageCheck : FileText;
+                  return <button key={id} type="button" role="radio" aria-checked={on} disabled={busy} onClick={() => setMode(id)}
+                    className={cn("flex items-start gap-2.5 rounded-xl border bg-white p-3 text-left transition", on ? "border-[#0B2350] ring-1 ring-[#0B2350]" : "border-slate-200 hover:border-slate-300")}>
+                    <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-lg", on ? "bg-[#0B2350] text-white" : "bg-slate-100 text-slate-600")}><Icon size={16} /></span>
+                    <span className="min-w-0">
+                      <span className="block text-[14px] font-bold">{id === "livrer" ? "Livrer" : "Facturer"}</span>
+                      <span className="block text-[11.5px] leading-snug text-slate-500">{id === "livrer" ? "Facture enregistrée en arrière-plan" : "La facture PDF s'ouvre pour le client"}</span>
+                    </span>
+                  </button>;
+                })}
+              </div>
+            </section>}
+
+            <section className="rounded-xl border border-slate-200 bg-white">
+              <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
+                <p className="text-[11.5px] font-bold uppercase tracking-[0.1em] text-slate-500">Détail</p>
+                <p className="text-[11.5px] font-semibold text-slate-400">{summary.count} colis</p>
+              </div>
+              <div className="px-4 py-1">
+                {summary.normal.count > 0 && line(`Colis normaux (${summary.normal.count})`, both(summary.normal))}
+                {summary.special.count > 0 && line(`Colis spéciaux (${summary.special.count})`, both(summary.special))}
+                {summary.invoiced.count > 0 && line(`Déjà facturé (${summary.invoiced.count})`, summary.invoiced.usd > 0.009 ? both(summary.invoiced) : <span className="text-emerald-700">payé</span>)}
+                {line("Solde antérieur", fmtUsd(priorBalanceUsd), priorBalanceUsd > 0.01 ? "text-red-600" : "text-emerald-700")}
+              </div>
+              <div className="flex items-baseline justify-between rounded-b-xl border-t border-slate-200 bg-slate-50 px-4 py-2.5">
+                <span className="text-[13px] font-bold text-slate-700">Total à encaisser</span>
+                <span className="text-right text-[15px] font-extrabold tabular-nums" style={{ color: NAVY }}>{fmtUsd(due.usd)} <span className="text-[12px] font-semibold text-slate-500">· {fmtHtg(due.htg)}</span></span>
+              </div>
+            </section>
+            {note && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[12.5px] text-emerald-900">{note}</div>}
+          </div>
+
+          {/* ===== Colonne 2 : paiement ===== */}
+          {due.usd > 0.009 ? <section className="space-y-3">
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-[11.5px] font-bold uppercase tracking-[0.1em] text-slate-500">Montant reçu</p>
+                <div className="flex rounded-lg border border-slate-200 bg-white p-0.5" role="radiogroup" aria-label="Devise">
+                  {(["HTG", "USD"] as const).map((c) => <button key={c} type="button" role="radio" aria-checked={currency === c} disabled={busy} onClick={() => setCurrency(c)}
+                    className={cn("rounded-md px-3 py-1 text-[12.5px] font-bold transition", currency === c ? "text-white" : "text-slate-500 hover:text-slate-800")} style={currency === c ? { background: NAVY } : undefined}>{c}</button>)}
+                </div>
+              </div>
+              <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 focus-within:border-[#0B2350] focus-within:ring-2 focus-within:ring-[#0B2350]/15">
+                <span className="text-[15px] font-bold text-slate-400">{currency === "USD" ? "$" : "G"}</span>
+                <input inputMode="decimal" value={amountText} disabled={busy} onChange={(event) => setAmountText(event.target.value)} placeholder="0" aria-label="Montant reçu"
+                  className="w-0 flex-1 bg-transparent text-[26px] font-extrabold tabular-nums text-slate-900 outline-none placeholder:text-slate-300" />
+                {amountText && <button type="button" disabled={busy} onClick={() => setAmountText("")} className="rounded-md px-2 py-1 text-[12px] font-bold text-slate-500 hover:bg-slate-100">Effacer</button>}
+              </label>
+              <div className="mt-2 grid grid-cols-4 gap-1.5">
+                {NOTES[currency].map((n) => <button key={n} type="button" disabled={busy} onClick={() => addNote(n)}
+                  className="h-9 rounded-lg border border-slate-200 bg-white text-[12.5px] font-bold tabular-nums text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 active:scale-[0.97]">+{currency === "USD" ? "$" + n : n.toLocaleString("fr-CA")}</button>)}
+              </div>
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                <button type="button" disabled={busy} onClick={() => { setCurrency("HTG"); setAmountText(String(Math.round(due.htg * 100) / 100)); }} className="h-9 rounded-lg text-[12.5px] font-bold text-white transition hover:opacity-90" style={{ background: NAVY }}>Tout · {fmtHtg(due.htg)}</button>
+                <button type="button" disabled={busy} onClick={() => { setCurrency("USD"); setAmountText(due.usd.toFixed(2)); }} className="h-9 rounded-lg border text-[12.5px] font-bold transition hover:bg-white" style={{ borderColor: NAVY, color: NAVY }}>Tout · {fmtUsd(due.usd)}</button>
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-2 text-[11.5px] font-bold uppercase tracking-[0.1em] text-slate-500">Moyen de paiement</p>
+              <div className="grid grid-cols-2 gap-1.5 min-[400px]:grid-cols-3" role="radiogroup" aria-label="Moyen de paiement">
+                {PAYMENT_METHODS.map((m) => {
+                  const look = METHOD_LOOK[m] ?? { icon: Wallet, accent: "#374151", label: m };
+                  const Icon = look.icon;
+                  const on = method === m;
+                  return <button key={m} type="button" role="radio" aria-checked={on} disabled={busy} onClick={() => setMethod(m)}
+                    className={cn("flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition", on ? "bg-white" : "border-slate-200 bg-white hover:border-slate-300")}
+                    style={on ? { borderColor: look.accent, boxShadow: `inset 3px 0 0 ${look.accent}, 0 0 0 1px ${look.accent}` } : undefined}>
+                    <Icon size={16} style={{ color: look.accent }} />
+                    <span className={cn("truncate text-[12.5px] font-bold", on ? "text-slate-900" : "text-slate-600")}>{look.label}</span>
+                  </button>;
+                })}
+              </div>
+              {method !== "Espèces" && <input value={reference} disabled={busy} onChange={(event) => setReference(event.target.value)} placeholder={`Référence ${method} (n° de transaction)`} aria-label="Référence du paiement"
+                className="mt-2 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-[13.5px] text-slate-900 outline-none focus:border-[#0B2350] focus:ring-2 focus:ring-[#0B2350]/15" />}
+            </div>
+
+            {/* Suivi en direct : part payée + reste qui ira au solde. */}
+            <div className="rounded-xl border border-slate-200 bg-white p-3">
+              <div className="flex items-center justify-between text-[12.5px]">
+                <span className="font-semibold text-slate-500">Reçu</span>
+                <span className="font-extrabold tabular-nums text-slate-900">{fmtIn(value)}</span>
+              </div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(paidShare * 100)}>
+                <div className="h-full rounded-full transition-[width] duration-500 ease-out" style={{ width: `${paidShare * 100}%`, background: tooMuch || !amountOk ? "#dc2626" : fullyPaid ? "#15803d" : ORANGE }} />
+              </div>
+              <p className={cn("mt-2 flex items-center gap-1.5 text-[12.5px] font-semibold", statusTone)}>
+                {!amountOk || tooMuch ? <AlertCircle size={14} /> : fullyPaid ? <CheckCircle2 size={14} /> : null}{statusText}
+              </p>
+            </div>
+          </section> : <section className="grid place-items-center rounded-xl border border-emerald-200 bg-emerald-50 p-6 text-center text-emerald-800">
+            <CheckCircle2 size={28} />
+            <p className="mt-2 text-[14px] font-bold">Rien à encaisser</p>
+            <p className="text-[12.5px]">Ces colis sont déjà payés.</p>
+          </section>}
+        </div>
+      </div>
+
+      {/* ===== Pied fixe : action principale ===== */}
+      <div className="shrink-0 border-t border-slate-200 bg-white px-4 pb-[calc(0.85rem+env(safe-area-inset-bottom))] pt-3 md:px-5">
+        {error && <p role="alert" className="mb-2 flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-[13px] font-semibold text-red-700"><AlertCircle size={15} />{error}</p>}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+          <button type="button" onClick={onCancel} disabled={busy} className="h-12 rounded-xl px-5 text-[14px] font-bold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50">{cancelLabel}</button>
+          <button type="button" onClick={submit} disabled={!canConfirm} className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl text-[15px] font-extrabold text-white shadow-[0_10px_22px_-10px_rgba(11,35,80,0.7)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none" style={{ background: NAVY }}>
+            {busy ? <Spinner size={18} /> : <CheckCircle2 size={18} />}
+            {showModes && mode === "facturer" ? "Remettre et facturer" : "Confirmer la remise"}
+            {value > 0 && amountOk && !tooMuch && <span className="rounded-md bg-white/15 px-2 py-0.5 text-[13px] font-bold tabular-nums">{fmtIn(value)}</span>}
+          </button>
+        </div>
       </div>
     </div>
   </div>;
