@@ -1,5 +1,6 @@
 "use client";
 
+import SelectAllToggle from "@/components/SelectAllToggle";
 import { ChangeEvent, useEffect, useRef, useState } from "react";
 import {
   AlertCircle, CheckCircle2, CircleDollarSign, FileSearch, FileText,
@@ -182,6 +183,8 @@ export default function McpackInvoiceWorkspace({
             </div>
 
             {analysis.conduces.length > 0 && (<>
+              {analysis.conduces.length > 1 && <SelectAllToggle selected={analysis.conduces.filter((line) => !excluded.has(line.conduce.id)).length} total={analysis.conduces.length}
+                onChange={(all) => setExcluded(all ? new Set() : new Set(analysis.conduces.map((line) => line.conduce.id)))} />}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {analysis.conduces.map((line) => {
                   const on = !excluded.has(line.conduce.id);

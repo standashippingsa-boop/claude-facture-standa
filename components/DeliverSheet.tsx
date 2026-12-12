@@ -5,7 +5,7 @@ import { AlertCircle, Banknote, CheckCircle2, FileText, Landmark, PackageCheck, 
 import Logo from "@/components/Logo";
 import { Spinner } from "@/components/Loader";
 import { parsePaymentAmount } from "@/lib/invoice-payable";
-import { PAYMENT_METHODS } from "@/lib/payment-allocation";
+import { PAYMENT_METHODS, currenciesForMethod, methodAcceptsCurrency } from "@/lib/payment-allocation";
 import { cn } from "@/lib/cn";
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -84,6 +84,12 @@ export default function DeliverSheet({ customerName, customerCode, summary, prio
   const fullyPaid = due.usd <= 0.009 || leftUsd <= 0.01;
   const addNote = (note: number) => { const next = Math.round((value + note) * 100) / 100; setAmountText(String(next)); };
   const fmtIn = (n: number) => currency === "USD" ? fmtUsd(n) : fmtHtg(n);
+  /** Zelle = USD seulement ; MonCash / NatCash = HTG seulement : la devise suit le moyen choisi. */
+  const pickMethod = (m: string) => {
+    setMethod(m);
+    if (!methodAcceptsCurrency(m, currency)) { setCurrency(currenciesForMethod(m)[0]); setAmountText(""); }
+  };
+  const single = currenciesForMethod(method).length === 1;
 
   const line = (label: ReactNode, val: ReactNode, tone = "") => <div className="flex items-baseline gap-2 py-2 text-[13.5px]">
     <span className="shrink-0 text-slate-600">{label}</span>
@@ -174,8 +180,8 @@ export default function DeliverSheet({ customerName, customerCode, summary, prio
               <div className="mb-2 flex items-center justify-between">
                 <p className="text-[11.5px] font-bold uppercase tracking-[0.1em] text-slate-500">Montant reçu</p>
                 <div className="flex rounded-lg border border-slate-200 bg-white p-0.5" role="radiogroup" aria-label="Devise">
-                  {(["HTG", "USD"] as const).map((c) => <button key={c} type="button" role="radio" aria-checked={currency === c} disabled={busy} onClick={() => setCurrency(c)}
-                    className={cn("rounded-md px-3 py-1 text-[12.5px] font-bold transition", currency === c ? "text-white" : "text-slate-500 hover:text-slate-800")} style={currency === c ? { background: NAVY } : undefined}>{c}</button>)}
+                  {(["HTG", "USD"] as const).map((c) => <button key={c} type="button" role="radio" aria-checked={currency === c} disabled={busy || !methodAcceptsCurrency(method, c)} onClick={() => setCurrency(c)}
+                    className={cn("rounded-md px-3 py-1 text-[12.5px] font-bold transition disabled:cursor-not-allowed disabled:opacity-35", currency === c ? "text-white" : "text-slate-500 hover:text-slate-800")} style={currency === c ? { background: NAVY } : undefined}>{c}</button>)}
                 </div>
               </div>
               <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 focus-within:border-[#0B2350] focus-within:ring-2 focus-within:ring-[#0B2350]/15">
@@ -189,8 +195,8 @@ export default function DeliverSheet({ customerName, customerCode, summary, prio
                   className="h-9 rounded-lg border border-slate-200 bg-white text-[12.5px] font-bold tabular-nums text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 active:scale-[0.97]">+{currency === "USD" ? "$" + n : n.toLocaleString("fr-CA")}</button>)}
               </div>
               <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                <button type="button" disabled={busy} onClick={() => { setCurrency("HTG"); setAmountText(String(Math.round(due.htg * 100) / 100)); }} className="h-9 rounded-lg text-[12.5px] font-bold text-white transition hover:opacity-90" style={{ background: NAVY }}>Tout · {fmtHtg(due.htg)}</button>
-                <button type="button" disabled={busy} onClick={() => { setCurrency("USD"); setAmountText(due.usd.toFixed(2)); }} className="h-9 rounded-lg border text-[12.5px] font-bold transition hover:bg-white" style={{ borderColor: NAVY, color: NAVY }}>Tout · {fmtUsd(due.usd)}</button>
+                <button type="button" disabled={busy || !methodAcceptsCurrency(method, "HTG")} onClick={() => { setCurrency("HTG"); setAmountText(String(Math.round(due.htg * 100) / 100)); }} className="h-9 rounded-lg text-[12.5px] font-bold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-35" style={{ background: NAVY }}>Tout · {fmtHtg(due.htg)}</button>
+                <button type="button" disabled={busy || !methodAcceptsCurrency(method, "USD")} onClick={() => { setCurrency("USD"); setAmountText(due.usd.toFixed(2)); }} className="h-9 rounded-lg border text-[12.5px] font-bold transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-35" style={{ borderColor: NAVY, color: NAVY }}>Tout · {fmtUsd(due.usd)}</button>
               </div>
             </div>
 
@@ -201,7 +207,7 @@ export default function DeliverSheet({ customerName, customerCode, summary, prio
                   const look = METHOD_LOOK[m] ?? { icon: Wallet, accent: "#374151", label: m };
                   const Icon = look.icon;
                   const on = method === m;
-                  return <button key={m} type="button" role="radio" aria-checked={on} disabled={busy} onClick={() => setMethod(m)}
+                  return <button key={m} type="button" role="radio" aria-checked={on} disabled={busy} onClick={() => pickMethod(m)}
                     className={cn("flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition", on ? "bg-white" : "border-slate-200 bg-white hover:border-slate-300")}
                     style={on ? { borderColor: look.accent, boxShadow: `inset 3px 0 0 ${look.accent}, 0 0 0 1px ${look.accent}` } : undefined}>
                     <Icon size={16} style={{ color: look.accent }} />
@@ -209,6 +215,7 @@ export default function DeliverSheet({ customerName, customerCode, summary, prio
                   </button>;
                 })}
               </div>
+              {single && <p className="mt-1.5 text-[11.5px] font-semibold text-slate-500">{method} : paiement en {method === "Zelle" ? "dollars (USD)" : "gourdes (HTG)"} seulement.</p>}
               {method !== "Espèces" && <input value={reference} disabled={busy} onChange={(event) => setReference(event.target.value)} placeholder={`Référence ${method} (n° de transaction)`} aria-label="Référence du paiement"
                 className="mt-2 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-[13.5px] text-slate-900 outline-none focus:border-[#0B2350] focus:ring-2 focus:ring-[#0B2350]/15" />}
             </div>

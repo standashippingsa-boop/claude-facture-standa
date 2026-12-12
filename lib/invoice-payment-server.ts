@@ -10,7 +10,7 @@
  * par la route après la vérification de la session et du rôle.
  */
 import { parsePaymentAmount, paymentStatusFromAmounts } from "@/lib/invoice-payable";
-import { MAX_PAYMENT_LINES, PAYMENT_METHOD_SET, type PaymentAllocation, type PaymentLine } from "@/lib/payment-allocation";
+import { MAX_PAYMENT_LINES, PAYMENT_METHOD_SET, methodCurrencyError, type PaymentAllocation, type PaymentLine } from "@/lib/payment-allocation";
 
 export { PAYMENT_INVOICE_COLUMNS, PAYMENT_METHOD_SET, PAYMENT_METHODS, planPaymentAllocation, planPaymentLines } from "@/lib/payment-allocation";
 export type { PaymentAllocation, PaymentInvoice, PaymentLine } from "@/lib/payment-allocation";
@@ -96,6 +96,8 @@ export function readPaymentLines(body: any): { ok: true; lines: PaymentLine[] } 
     if (amount === null || amount <= 0) return { ok: false, reason: label + "entrez un montant valide." };
     if (currency !== "USD" && currency !== "HTG") return { ok: false, reason: label + "devise invalide." };
     if (!PAYMENT_METHOD_SET.has(method)) return { ok: false, reason: label + "choisissez le moyen de paiement." };
+    const currencyError = methodCurrencyError(method, currency);
+    if (currencyError) return { ok: false, reason: label + currencyError };
     if ((currency === "USD" && amount > 100000) || (currency === "HTG" && amount > 50000000)) {
       return { ok: false, reason: label + "montant trop élevé : vérifiez votre encodage." };
     }

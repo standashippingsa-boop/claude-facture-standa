@@ -9,6 +9,25 @@ import { hasSignificantInvoiceBalance, invoicePayableAmounts, money, paymentIsWi
 export const PAYMENT_METHODS = ["Espèces", "MonCash", "NatCash", "Zelle", "Virement bancaire"] as const;
 export const PAYMENT_METHOD_SET = new Set<string>(PAYMENT_METHODS);
 
+/**
+ * Devises acceptées par chaque moyen de paiement (même règle pour l'admin et
+ * les points de retrait) : Zelle = dollars seulement ; MonCash et NatCash =
+ * gourdes seulement ; Espèces et Virement = dollars ou gourdes.
+ */
+export type PaymentCurrency = "USD" | "HTG";
+export function currenciesForMethod(method: string): PaymentCurrency[] {
+  if (method === "Zelle") return ["USD"];
+  if (method === "MonCash" || method === "NatCash") return ["HTG"];
+  return ["HTG", "USD"];
+}
+export function methodAcceptsCurrency(method: string, currency: string) {
+  return (currenciesForMethod(method) as string[]).includes(currency);
+}
+export function methodCurrencyError(method: string, currency: string) {
+  if (methodAcceptsCurrency(method, currency)) return "";
+  return method === "Zelle" ? "Zelle se paie en dollars (USD) seulement." : `${method} se paie en gourdes (HTG) seulement.`;
+}
+
 export const PAYMENT_INVOICE_COLUMNS = "id, invoice_number, customer_code, grand_total, total_usd, total_htg, exchange_rate_used, order_deposit, balance_due, has_pdf, payment_paid_usd, payment_paid_htg, created_at";
 
 export type PaymentInvoice = {

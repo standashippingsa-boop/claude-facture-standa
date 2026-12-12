@@ -14,6 +14,7 @@
  *  • Sèlman koli ki "Disponible" epi ki POKO fakti ka seleksyone.
  *  • Yon fwa fakti: koli a soti nan lis la epi ale nan Historique/Factures.
  */
+import SelectAllToggle from "@/components/SelectAllToggle";
 import PageHeader from "@/components/PageHeader";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -178,6 +179,7 @@ export default function RetraitsPage() {
                 sel={sel[r.id] ?? new Set()}
                 onToggle={() => toggle(r)}
                 onToggleSel={(pid) => toggleSel(r.id, pid)}
+                onSelectAll={(ids) => setSel((prev) => ({ ...prev, [r.id]: new Set(ids) }))}
                 onStatus={(s) => changer(r, s)}
                 onFacturer={() => facturer(r)} />
             ))}
@@ -201,16 +203,17 @@ export default function RetraitsPage() {
 }
 
 function RetraitRow({
-  r, zebra, open, pkgs, loading, sel, onToggle, onToggleSel, onStatus, onFacturer
+  r, zebra, open, pkgs, loading, sel, onToggle, onToggleSel, onSelectAll, onStatus, onFacturer
 }: {
   r: Retrait; zebra: boolean; open: boolean; pkgs?: Pkg[]; loading: boolean;
   sel: Set<string>;
-  onToggle: () => void; onToggleSel: (pkgId: string) => void;
+  onToggle: () => void; onToggleSel: (pkgId: string) => void; onSelectAll: (pkgIds: string[]) => void;
   onStatus: (s: RetraitStatus) => void; onFacturer: () => void;
 }) {
   /** Yon koli ka fakti sèlman si li Disponible epi li poko fakti. */
   const facturable = (p: Pkg) => p.status === "Disponible" && !p.invoice_id;
   const choisis = (pkgs ?? []).filter((p) => sel.has(p.id));
+  const selectable = (pkgs ?? []).filter(facturable);
   const totalSel = choisis.reduce((s, p) => s + (Number(p.weight) || 0), 0);
 
   return (
@@ -251,6 +254,8 @@ function RetraitRow({
               </p>
             ) : (
               <>
+                {selectable.length > 1 && <SelectAllToggle className="mb-2" selected={choisis.length} total={selectable.length}
+                  onChange={(all) => onSelectAll(all ? selectable.map((p) => p.id) : [])} />}
                 <table className="w-full text-xs">
                   <thead><tr className="text-slate-500 text-left">
                     <th className="py-1 pr-2 w-8"></th>

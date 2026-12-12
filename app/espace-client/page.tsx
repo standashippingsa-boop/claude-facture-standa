@@ -22,6 +22,7 @@
  *
  * ⚠️ TOUT hooks yo deklare ANVAN nenpòt `return` kondisyonèl (règ React).
  */
+import SelectAllToggle from "@/components/SelectAllToggle";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -1077,6 +1078,18 @@ export default function EspaceClientPage() {
                   shipping={dispoSum.normal.count ? dispoSum.normal.shipping : null} fixedTax={dispoSum.normal.taxes}
                   normalTotal={dispoSum.normal.total} specialCount={dispoSum.special.count} specialTotal={dispoSum.special.total} specialPending={dispoSum.special.pending}
                   footer={dispoSum.normal.unpriced > 0 ? <p className="border-t border-line px-5 py-3 text-xs text-amber-700">Le tarif de votre ville n&apos;est pas encore configuré. Contactez STANDA sur WhatsApp.</p> : undefined} />
+                {(() => {
+                  // Mêmes règles que la case de chaque colis : Disponible et prix connu.
+                  const selectableIds = disponiblesOnly.filter((p) => {
+                    const facture = Number(p.total_usd) > 0 && isInvoiced(p);
+                    const specialPending = specialPackageInfo(p).isSpecial && !facture && pkgPrice(p) == null;
+                    return p.status === "Disponible" && !specialPending;
+                  }).map((p) => p.id);
+                  return selectableIds.length > 1 ? <div className="flex justify-end px-1 pb-2 pt-1">
+                    <SelectAllToggle selected={selectableIds.filter((id) => sel.has(id)).length} total={selectableIds.length}
+                      onChange={(all) => setSel(all ? new Set(selectableIds) : new Set())} />
+                  </div> : null;
+                })()}
                 <div>
                   {disponiblesOnly.map((p) => <PkgCard key={p.id} p={p} check price={pkgPrice(p)} />)}
                 </div>

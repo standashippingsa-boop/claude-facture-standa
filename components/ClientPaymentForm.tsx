@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Check, CircleDollarSign, Plus, Trash2, X } from "@/components/icons";
 import { parsePaymentAmount } from "@/lib/invoice-payable";
-import { MAX_PAYMENT_LINES, PAYMENT_METHODS, outstandingOf, planPaymentLines, type PaymentInvoice, type PaymentLine } from "@/lib/payment-allocation";
+import { MAX_PAYMENT_LINES, PAYMENT_METHODS, currenciesForMethod, methodAcceptsCurrency, outstandingOf, planPaymentLines, type PaymentInvoice, type PaymentLine } from "@/lib/payment-allocation";
 import { Spinner } from "@/components/Loader";
 import { notify } from "@/lib/notify";
 
@@ -78,6 +78,11 @@ export default function ClientPaymentForm({ customerCode, customerName, invoices
 
   const toggle = (id: string) => { setSelected((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]); };
   const patch = (id: number, change: Partial<DraftLine>) => setLines((current) => current.map((line) => line.id === id ? { ...line, ...change } : line));
+  /** Zelle = USD seulement ; MonCash / NatCash = HTG seulement : la devise suit le moyen choisi. */
+  const pickMethod = (draft: DraftLine, method: PaymentMethod) => {
+    if (methodAcceptsCurrency(method, draft.currency)) return patch(draft.id, { method });
+    patch(draft.id, { method, currency: currenciesForMethod(method)[0], amount: "" });
+  };
   const fillRest = (index: number) => {
     const rest = remainingBefore(index);
     const draft = lines[index];
@@ -163,14 +168,15 @@ export default function ClientPaymentForm({ customerCode, customerName, invoices
               <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
                 <input value={draft.amount} disabled={busy} onChange={(event) => patch(draft.id, { amount: event.target.value })} type="text" inputMode="decimal" aria-label={`Montant ${index + 1}`}
                   className={cn("input", badAmount && "!border-red-400")} placeholder={draft.currency === "HTG" ? "ex. 13 200" : "ex. 100"} />
-                <select value={draft.currency} disabled={busy} onChange={(event) => patch(draft.id, { currency: event.target.value as "USD" | "HTG" })} aria-label={`Devise ${index + 1}`} className="input"><option value="HTG">Gourdes (HTG)</option><option value="USD">Dollars (USD)</option></select>
+                <select value={draft.currency} disabled={busy} onChange={(event) => patch(draft.id, { currency: event.target.value as "USD" | "HTG" })} aria-label={`Devise ${index + 1}`} className="input"><option value="HTG" disabled={!!draft.method && !methodAcceptsCurrency(draft.method, "HTG")}>Gourdes (HTG)</option><option value="USD" disabled={!!draft.method && !methodAcceptsCurrency(draft.method, "USD")}>Dollars (USD)</option></select>
                 <button type="button" disabled={busy || !chosen.length} onClick={() => fillRest(index)} className="min-h-10 rounded-xl border-2 border-slate-200 bg-white px-3 text-xs font-black text-[#0a2b61] hover:border-[#0b3270]/40 disabled:opacity-40">{index === 0 ? "Tout le solde" : "Le reste"}</button>
               </div>
               {badAmount && <p className="mt-1 text-xs font-semibold text-red-600">Montant invalide.</p>}
               <div className="mt-2 flex flex-wrap gap-1.5">{PAYMENT_METHODS.map((value) => {
                 const active = draft.method === value;
-                return <button key={value} type="button" disabled={busy} aria-pressed={active} onClick={() => patch(draft.id, { method: value })} className={cn("min-h-9 rounded-lg border-2 px-3 text-[12px] font-bold transition", active ? "border-[#0b3270] bg-[#0b3270] text-white" : "border-slate-200 bg-white text-slate-700 hover:border-[#0b3270]/40")}>{value}</button>;
+                return <button key={value} type="button" disabled={busy} aria-pressed={active} onClick={() => pickMethod(draft, value)} className={cn("min-h-9 rounded-lg border-2 px-3 text-[12px] font-bold transition", active ? "border-[#0b3270] bg-[#0b3270] text-white" : "border-slate-200 bg-white text-slate-700 hover:border-[#0b3270]/40")}>{value}</button>;
               })}</div>
+              {draft.method && currenciesForMethod(draft.method).length === 1 && <p className="mt-1 text-[11.5px] font-semibold text-slate-500">{draft.method} : paiement en {draft.method === "Zelle" ? "dollars (USD)" : "gourdes (HTG)"} seulement.</p>}
               {draft.method && <input value={draft.reference} disabled={busy} onChange={(event) => patch(draft.id, { reference: event.target.value.slice(0, 120) })} aria-label={`Référence ${index + 1}`} className="input mt-2"
                 placeholder={draft.method === "Zelle" ? "Nom de l’expéditeur ou n° de confirmation Zelle" : needsReference(draft.method) ? "N° de transaction" : "Note (facultatif)"} />}
             </div>;

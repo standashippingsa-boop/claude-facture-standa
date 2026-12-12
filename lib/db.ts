@@ -12,6 +12,7 @@ import { specialPackageInfo, specialPriceOf, tarifPriceFor, withSpecialPrice, wi
 import { computePrice, computeLinePrice, DEFAULT_SMALL_PARCEL, DEFAULT_SMALL_PARCEL_PRICE, isSmallParcel, round2, SmallParcelConfig, SpecialArticle, parseSpecialArticles, DEFAULT_SPECIAL_ARTICLES, OrderFeeTier, parseOrderFeeTiers, serializeOrderFeeTiers, DEFAULT_ORDER_FEE_TIERS, villeForClient } from "./pricing";
 import type { PdfPkgRow } from "./pdfimport";
 import { ergensMatcher } from "./invoice-brand";
+import { methodCurrencyError } from "./payment-allocation";
 import { computeInvoice, invoiceLineContent, InvoiceComputation, verifyTotal } from "./invoice-engine";
 import { insertInvoiceRecord } from "./invoice-record";
 import { invoicePayableAmounts, parsePaymentAmount, paymentIsWithinRoundingMargin, paymentStatusFromAmounts } from "./invoice-payable";
@@ -2219,6 +2220,8 @@ export async function recordInvoicePayment(input: RecordInvoicePaymentInput): Pr
   if (!["USD", "HTG"].includes(input.currency)) throw new Error("Devise invalide.");
   const method = input.paymentMethod || "Espèces";
   if (!PAYMENT_METHODS.has(method)) throw new Error("Méthode de paiement invalide.");
+  const currencyError = methodCurrencyError(method, input.currency);
+  if (currencyError) throw new Error(currencyError);
 
   const { data: invoice, error } = await supabase.from("invoices")
     .select("id, invoice_number, customer_code, grand_total, total_usd, total_htg, exchange_rate_used, order_deposit, balance_due, has_pdf, payment_paid_usd, payment_paid_htg")
