@@ -565,6 +565,8 @@ function PlatformLinksSection() {
 function McpackErgensSection({ onNotice }: { onNotice: (s: string) => void }) {
   const [rate, setRate] = useState("3");
   const [dokasav, setDokasav] = useState("");
+  // Liste lue à l'ouverture : sert à garder les codes ajoutés entre-temps par le compte Dokasav.
+  const [loadedDokasav, setLoadedDokasav] = useState<string[]>([]);
   const [blic, setBlic] = useState("");
   const [brand, setBrand] = useState<DokasavBrand>(parseDokasavBrand(""));
   const [busy, setBusy] = useState(false);
@@ -574,7 +576,7 @@ function McpackErgensSection({ onNotice }: { onNotice: (s: string) => void }) {
       loadMcpackSettings(),
       supabase.from("app_settings").select("value").eq("key", DOKASAV_BRAND_KEY).maybeSingle(),
     ]).then(([settings, brandRow]) => {
-      setRate(String(settings.rate)); setDokasav(settings.codes.dokasav.join("\n")); setBlic(settings.codes.blic.join(", "));
+      setRate(String(settings.rate)); setDokasav(settings.codes.dokasav.join("\n")); setLoadedDokasav(settings.codes.dokasav); setBlic(settings.codes.blic.join(", "));
       setBrand(parseDokasavBrand((brandRow as { data: { value?: string } | null }).data?.value ?? ""));
       setReady(true);
     }).catch(() => setReady(true));
@@ -584,12 +586,17 @@ function McpackErgensSection({ onNotice }: { onNotice: (s: string) => void }) {
   const save = async () => {
     setBusy(true);
     try {
-      const codes = { dokasav: parseCodeList(dokasav), blic: parseCodeList(blic) };
+      // Codes créés depuis l'espace Dokasav pendant que cette page était ouverte : on les garde
+      // (seuls les codes que l'administrateur a vus puis retirés sont supprimés).
+      const latest = await loadMcpackSettings();
+      const typed = parseCodeList(dokasav);
+      const addedMeanwhile = latest.codes.dokasav.filter((c) => !loadedDokasav.includes(c) && !typed.includes(c));
+      const codes = { dokasav: [...typed, ...addedMeanwhile], blic: parseCodeList(blic) };
       await saveMcpackConfig(Number(rate.replace(",", ".")), codes);
       const clean = parseDokasavBrand(brand);
       const { error } = await supabase.from("app_settings").upsert({ key: DOKASAV_BRAND_KEY, value: JSON.stringify(clean) });
       if (error) throw new Error(error.message);
-      setDokasav(codes.dokasav.join("\n")); setBlic(codes.blic.join(", ")); setBrand(clean);
+      setDokasav(codes.dokasav.join("\n")); setLoadedDokasav(codes.dokasav); setBlic(codes.blic.join(", ")); setBrand(clean);
       onNotice(`Réglages enregistrés : ${codes.dokasav.length} client(s) Dokasav.`);
     } catch (error) { onNotice("Erè: " + (error instanceof Error ? error.message : "enregistrement impossible")); }
     finally { setBusy(false); }
@@ -635,10 +642,10 @@ function McpackErgensSection({ onNotice }: { onNotice: (s: string) => void }) {
 
 // ================= EMPLOYÉS (v9 — admin sèlman) =================
 const ROLE_LOGIN_PATH: Record<string, string> = {
-  admin: "/admin-login", agent_retrait: "/point-retrait", agent_reception: "/reception-login", comptable: "/comptable-login", employe: "/employe"
+  admin: "/admin-login", agent_retrait: "/point-retrait", agent_reception: "/reception-login", comptable: "/comptable-login", dokasav: "/dokasav-login", employe: "/employe"
 };
 const ROLE_LABEL: Record<string, string> = {
-  admin: "Administrateur", agent_retrait: "Agent de remise", agent_reception: "Agent de réception", comptable: "Comptable", employe: "Employé"
+  admin: "Administrateur", agent_retrait: "Agent de remise", agent_reception: "Agent de réception", comptable: "Comptable", dokasav: "Partenaire Dokasav", employe: "Employé"
 };
 function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
   const [list, setList] = useState<Staff[]>([]);
@@ -646,7 +653,7 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [f, setF] = useState({ nom: "", prenom: "", email: "", phone: "", id_number: "",
-    username: "", password: "", role: "employe" as "employe" | "admin" | "agent_retrait" | "agent_reception" | "comptable", pickup_ville_id: "" });
+    username: "", password: "", role: "employe" as "employe" | "admin" | "agent_retrait" | "agent_reception" | "comptable" | "dokasav", pickup_ville_id: "" });
   const [photo, setPhoto] = useState<File | null>(null);
   const [resetting, setResetting] = useState<Staff | null>(null);
   const [newPassword, setNewPassword] = useState("");
@@ -792,6 +799,7 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
                 <option value="agent_retrait">Agent de remise</option>
                 <option value="agent_reception">Agent de réception</option>
                 <option value="comptable">Comptable</option>
+                <option value="dokasav">Partenaire Dokasav (ses clients seulement)</option>
                 <option value="admin">Administrateur</option>
               </select></label>
             {f.role === "agent_retrait" && <label className="block"><span className="text-xs font-medium text-slate-500">Zone / agence *</span>
@@ -891,7 +899,7 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
               <tr key={s.id} className={i % 2 ? "bg-mist" : ""}>
                 <td className="td font-bold text-navy">{s.username}</td>
                 <td className="td">{s.prenom} {s.nom}</td>
-                <td className="td"><span className={`badge ${s.role === "admin" ? "bg-blue-100 text-blue-700" : s.role === "agent_retrait" ? "bg-orange-100 text-orange-700" : s.role === "agent_reception" ? "bg-purple-100 text-purple-700" : s.role === "comptable" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-700"}`}>
+                <td className="td"><span className={`badge ${s.role === "admin" ? "bg-blue-100 text-blue-700" : s.role === "agent_retrait" ? "bg-orange-100 text-orange-700" : s.role === "agent_reception" ? "bg-purple-100 text-purple-700" : s.role === "comptable" ? "bg-amber-100 text-amber-800" : s.role === "dokasav" ? "bg-sky-100 text-sky-800" : "bg-emerald-100 text-emerald-700"}`}>
                   {ROLE_LABEL[s.role] ?? "Employé"}</span></td>
                 <td className="td text-xs">{s.role === "agent_retrait" ? (zones.find((v) => v.id === s.pickup_ville_id)?.name ?? "À configurer") : "·"}</td>
                 <td className="td">{s.phone}</td>

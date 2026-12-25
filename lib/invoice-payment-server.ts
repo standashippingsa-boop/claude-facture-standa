@@ -15,7 +15,7 @@ import { MAX_PAYMENT_LINES, PAYMENT_METHOD_SET, methodCurrencyError, type Paymen
 export { PAYMENT_INVOICE_COLUMNS, PAYMENT_METHOD_SET, PAYMENT_METHODS, planPaymentAllocation, planPaymentLines } from "@/lib/payment-allocation";
 export type { PaymentAllocation, PaymentInvoice, PaymentLine } from "@/lib/payment-allocation";
 
-export type PaymentRecorder = { staffId: string; staffName: string; role: "admin" | "agent_retrait" };
+export type PaymentRecorder = { staffId: string; staffName: string; role: "admin" | "agent_retrait" | "dokasav" };
 export type CommittedPayment = { payment_id: string; invoice_id: string; invoice_number: string; amount: number; currency: "USD" | "HTG"; method: string; payment_status: string; overpayment_amount: number };
 
 /**

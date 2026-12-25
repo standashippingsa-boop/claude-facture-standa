@@ -5,6 +5,8 @@ import { clientIp, rateLimit, tooMany } from "@/lib/ratelimit";
 import { generateBonRemise } from "@/lib/bonremise";
 import type { ClientTarifInfo } from "@/lib/db";
 import type { Pkg } from "@/lib/types";
+import { dokasavCodesFrom } from "@/lib/invoice-brand";
+import { normalizeMcCode } from "@/lib/utils";
 
 type RouteContext = { params: Promise<{ kind: string; id: string }> };
 type Staff = { role: string; pickup_ville_id: string | null };
@@ -86,6 +88,11 @@ export async function GET(req: Request, context: RouteContext) {
 
       let allowed = staff?.role === "admin" || staff?.role === "employe";
       if (staff?.role === "agent_retrait") allowed = await agentCanReadInvoice(db, staff, String(invoice.customer_code ?? ""));
+      // Partenaire Dokasav : seulement les factures de ses clients (liste Dokasav, par code).
+      if (staff?.role === "dokasav") {
+        const { data: setting } = await db.from("app_settings").select("value").eq("key", "mcpack_ergens_codes").maybeSingle();
+        allowed = dokasavCodesFrom(setting?.value).has(normalizeMcCode(String(invoice.customer_code ?? "")));
+      }
       if (!staff) {
         const { data: client } = await db.from("clients").select("customer_code")
           .eq("auth_user_id", auth.user.id).maybeSingle();

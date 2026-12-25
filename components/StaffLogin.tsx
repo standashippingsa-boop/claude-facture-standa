@@ -80,7 +80,9 @@ export default function StaffLogin({
               ? "réception"
               : requiredRole === "comptable"
                 ? "comptabilité"
-                : "point de retrait";
+                : requiredRole === "dokasav"
+                  ? "Dokasav"
+                  : "point de retrait";
         setErr(`Ce lien est réservé à l’espace ${roleName}. Utilisez le lien correspondant à votre fonction.`);
         return;
       }

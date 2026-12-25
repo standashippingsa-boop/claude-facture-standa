@@ -45,7 +45,7 @@ async function isStaffToken(svc: SupabaseClient, token: string): Promise<boolean
   const { data: au } = await svc.auth.getUser(token);
   if (!au?.user) return false;
   const { data: staff } = await svc.from("staff").select("role").eq("auth_user_id", au.user.id).maybeSingle();
-  return !!staff;
+  return !!staff && staff.role !== "dokasav";
 }
 
 export async function POST(req: Request) {

@@ -32,7 +32,7 @@ export type AppRole = StaffRole | "client";
  */
 export const PUBLIC_PREFIXES = [
   // 3 LYEN OFISYÈL YO: /admin-login (admin) · /login (kliyan) · /employe (anplwaye)
-  "/login", "/admin-login", "/employe", "/setup", "/reception-login", "/comptable-login",
+  "/login", "/admin-login", "/employe", "/setup", "/reception-login", "/comptable-login", "/dokasav-login",
   "/inscription",                       // ansyen lyen -> redirije sou /login?tab=signup
   "/reset-password", "/nouveau-mot-de-passe", "/confidentialite",
   "/espace-client/connexion",            // koneksyon APLIKASYON an (anndan scope PWA)
@@ -67,6 +67,9 @@ export const RECEPTION_AGENT_PREFIXES = ["/reception"];
 
 /** Comptabilité : le comptable n'a accès qu'à cet espace ; l'administrateur aussi. */
 export const ACCOUNTING_PREFIXES = ["/comptabilite"];
+
+/** Espace partenaire Dokasav : ses clients seulement, via /api/dokasav-portal. */
+export const DOKASAV_PREFIXES = ["/espace-dokasav"];
 
 /**
  * Paj ADMIN sèlman (Employé bloke). Tout lòt paj staff yo louvri pou
@@ -110,6 +113,11 @@ export function isAccountingPath(path: string): boolean {
   return underPrefix(path, ACCOUNTING_PREFIXES);
 }
 
+/** Espace partenaire Dokasav (compte « dokasav » seulement). */
+export function isDokasavPath(path: string): boolean {
+  return underPrefix(path, DOKASAV_PREFIXES);
+}
+
 /** Èske chemen sa a admin-sèlman? */
 export function isAdminOnlyPath(path: string): boolean {
   return underPrefix(path, ADMIN_ONLY_PREFIXES);
@@ -131,6 +139,7 @@ export function resolveAccess(path: string, role: AppRole | null): {
     if (isPickupAgentPath(path)) return { allowed: false, redirect: "/point-retrait" };
     if (isReceptionAgentPath(path)) return { allowed: false, redirect: "/reception-login" };
     if (isAccountingPath(path)) return { allowed: false, redirect: "/comptable-login" };
+    if (isDokasavPath(path)) return { allowed: false, redirect: "/dokasav-login" };
     // Jamais la porte administrateur pour un visiteur : seule l'URL /admin-login tapée à la main y mène.
     return { allowed: false, redirect: "/login" };
   }
@@ -167,6 +176,16 @@ export function resolveAccess(path: string, role: AppRole | null): {
     if (isClientPath(path)) return { allowed: false, redirect: "/login" };
     return { allowed: false, redirect: "/comptabilite" };
   }
+
+  // Partenaire Dokasav : seulement son espace, aucune page de l'administration.
+  if (role === "dokasav") {
+    if (isDokasavPath(path)) return { allowed: true, redirect: null };
+    if (isClientPath(path)) return { allowed: false, redirect: "/login" };
+    return { allowed: false, redirect: "/espace-dokasav" };
+  }
+
+  // L'espace Dokasav n'est pas un écran du personnel Standa.
+  if (isDokasavPath(path)) return { allowed: false, redirect: "/dokasav-login" };
 
   // Staff (admin/employe) pa gen dwa nan espas kliyan an
   if (isClientPath(path)) return { allowed: false, redirect: "/login" };

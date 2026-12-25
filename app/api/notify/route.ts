@@ -44,7 +44,8 @@ async function requireStaff(token: string): Promise<{ ok: true } | { ok: false; 
   const { data: au } = await svc.auth.getUser(token);
   if (!au?.user) return { ok: false, status: 401, error: "Sesyon obligatwa." };
   const { data: staff } = await svc.from("staff").select("role").eq("auth_user_id", au.user.id).maybeSingle();
-  if (!staff) return { ok: false, status: 403, error: "Rezève pou pèsonèl STANDA." };
+  // Le partenaire Dokasav n'est pas du personnel STANDA : pas d'envoi aux clients depuis ici.
+  if (!staff || staff.role === "dokasav") return { ok: false, status: 403, error: "Rezève pou pèsonèl STANDA." };
   return { ok: true };
 }
 

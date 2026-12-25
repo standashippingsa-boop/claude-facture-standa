@@ -11,7 +11,7 @@ import { getAuthRealm, hasStoredSession } from "@/lib/supabase";
 import { useUiStore } from "@/lib/ui-store";
 import { Staff } from "@/lib/types";
 import { isOffline, rememberedAgent } from "@/lib/reception-offline";
-import { AppRole, isAccountingPath, isClientPath, isPublicPath, isPickupAgentPath, isReceptionAgentPath, resolveAccess } from "@/lib/access";
+import { AppRole, isAccountingPath, isClientPath, isDokasavPath, isPublicPath, isPickupAgentPath, isReceptionAgentPath, resolveAccess } from "@/lib/access";
 
 /**
  * SÉPARATION ADMINISTRATION / APP CLIENT : un membre du personnel déconnecté
@@ -24,6 +24,7 @@ function staffGateFor(path: string, role: AppRole | null): string | null {
   if (role || isPublicPath(path) || isClientPath(path) || isPickupAgentPath(path) || isReceptionAgentPath(path)) return null;
   const realm = getAuthRealm();
   if (isAccountingPath(path) && (realm === "comptable" || (!realm && hasStoredSession("comptable")))) return "/comptable-login";
+  if (isDokasavPath(path)) return "/dokasav-login";
   if (realm === "admin" || (!realm && hasStoredSession("admin"))) return "/admin-login";
   if (realm === "employe" || (!realm && hasStoredSession("employe"))) return "/employe";
   return null;
@@ -121,6 +122,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   // Comptable : son propre espace plein écran, sans menu administrateur.
   if (role === "comptable") {
     return <PortalHistoryBoundary realm="comptable" homePath="/comptabilite"><main className="min-h-screen">{children}<ScrollToTopButton /></main></PortalHistoryBoundary>;
+  }
+  // Partenaire Dokasav : son propre espace plein écran, sans menu de l'administration.
+  if (role === "dokasav" || isDokasavPath(path)) {
+    return <PortalHistoryBoundary realm="dokasav" homePath="/espace-dokasav"><main className="min-h-screen">{children}<ScrollToTopButton /></main></PortalHistoryBoundary>;
   }
   if (role === "agent_reception" || isReceptionAgentPath(path)) {
     return <PortalHistoryBoundary realm="agent_reception" homePath="/reception"><main className="min-h-screen">{children}<ScrollToTopButton /></main></PortalHistoryBoundary>;
