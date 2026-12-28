@@ -143,7 +143,7 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
     .reduce((s, p) => s + p.price_usd + p.tax_usd, 0));
 
   // ===== Aktivite pa mwa — menm dat ak grafik dashboard la (resepsyon Miami, sinon antre nan sistèm nan) =====
-  const activitySeries = bucketByMonth(pkgs.map((p) => p.received_at ?? (p as { created_at?: string }).created_at ?? p.created_date), 12);
+  const activitySeries = bucketByMonth(pkgs.map((p) => p.received_at ?? (p as { created_at?: string }).created_at ?? p.created_date), 12, pkgs.map((p) => p.weight));
   const activityPeak = activitySeries[peakIndex(activitySeries)];
 
   // ===== Tarification (menm règ ak paj Packages) =====
@@ -408,7 +408,7 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
           <h2 className="text-xs font-bold text-navy uppercase tracking-wide">Activité par mois</h2>
           <p className="text-xs text-mute">
             {activityPeak
-              ? <>Mois le plus actif : <b className="text-ink">{activityPeak.label}</b> · <b className="text-ink">{activityPeak.value} colis</b></>
+              ? <>Mois le plus actif : <b className="text-ink">{activityPeak.label}</b> · <b className="text-ink">{activityPeak.value} colis{activityPeak.weight !== undefined ? ` · ${activityPeak.weight.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} lb` : ""}</b></>
               : "Aucun colis sur les 12 derniers mois."}
           </p>
         </div>

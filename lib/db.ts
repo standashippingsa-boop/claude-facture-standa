@@ -2665,6 +2665,8 @@ export async function getStats(): Promise<DashboardStats> {
 export interface ChartsData {
   /** Yon dat (ISO) pa koli — reçu si li konnen, sinon kreyasyon. Pou grafik volim. */
   packageDates: string[];
+  /** Pwa (lb) chak koli, menm lòd ak `packageDates` — pou montre liv yo akote kantite koli yo. */
+  packageWeights?: number[];
   /** Kòd kliyan (customer_code) chak koli ki gen yon kòd — pou konnen ki kliyan ki te voye omwen yon koli. */
   packageCustomerCodes: string[];
   clientSignups: { created_at: string; customer_code: string | null }[];
@@ -2681,23 +2683,26 @@ export function mcpackDateIso(raw: string | null | undefined): string | null {
 export async function getChartsData(): Promise<ChartsData> {
   // Lekti paj pa paj: chak koli ajoute (ekstansyon, Excel, alamen) antre nan grafik la.
   const [pkgs, cls] = await Promise.all([
-    fetchAllRows<{ created_date: string | null; created_at: string; customer_code: string | null }>(() =>
-      supabase.from("packages").select("id, created_date, created_at, customer_code").order("id", { ascending: true })),
+    fetchAllRows<{ created_date: string | null; created_at: string; customer_code: string | null; weight: number | null }>(() =>
+      supabase.from("packages").select("id, created_date, created_at, customer_code, weight").order("id", { ascending: true })),
     fetchAllRows<{ created_at: string; customer_code: string | null }>(() =>
       supabase.from("clients").select("id, created_at, customer_code").order("id", { ascending: true })),
   ]);
   // Date d'arrivée réelle à Miami = « Creado » MCPACK (jj/mm/aaaa). received_at est réécrit à
   // chaque passage de l'extension : l'utiliser gonflait le mois en cours.
-  const packageDates = (pkgs ?? [])
-    .map((p: { created_date: string | null; created_at: string }) => mcpackDateIso(p.created_date) ?? p.created_at)
-    .filter((d): d is string => !!d);
+  // Dat ak pwa rete ansanm (menm pozisyon) : yon koli san dat pa antre ni nan youn ni nan lòt.
+  const dated = (pkgs ?? [])
+    .map((p: { created_date: string | null; created_at: string; weight: number | null }) => ({ date: mcpackDateIso(p.created_date) ?? p.created_at, weight: Number(p.weight) || 0 }))
+    .filter((row) => !!row.date);
+  const packageDates = dated.map((row) => row.date);
+  const packageWeights = dated.map((row) => row.weight);
   const packageCustomerCodes = (pkgs ?? [])
     .map((p: { customer_code: string | null }) => p.customer_code)
     .filter((c): c is string => !!c);
   const clientSignups = (cls ?? []).map((c: { created_at: string; customer_code: string | null }) => ({
     created_at: c.created_at, customer_code: c.customer_code ?? null
   }));
-  return { packageDates, packageCustomerCodes, clientSignups };
+  return { packageDates, packageWeights, packageCustomerCodes, clientSignups };
 }
 
 export async function getImports(): Promise<ImportLog[]> {

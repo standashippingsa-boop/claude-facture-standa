@@ -19,6 +19,8 @@ export default function TimeSeriesBarChart({
   const [pos, setPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const max = Math.max(1, ...series.map((p) => p.value));
   const peak = peakIndex(series);
+  /** « 12 colis · 85,4 lb » quand la série porte les livres. */
+  const describe = (p: SeriesPoint) => `${p.value} ${unit}${p.weight !== undefined ? ` · ${p.weight.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} lb` : ""}`;
   const showLabel = (i: number) =>
     series.length <= 8 || i === 0 || i === series.length - 1 || i === peak;
 
@@ -26,7 +28,7 @@ export default function TimeSeriesBarChart({
     <div className="relative">
       <div
         role="img"
-        aria-label={series.map((p) => `${p.label} : ${p.value} ${unit}`).join(", ")}
+        aria-label={series.map((p) => `${p.label} : ${describe(p)}`).join(", ")}
         className="flex items-end gap-[3px]"
         style={{ height }}
       >
@@ -63,13 +65,13 @@ export default function TimeSeriesBarChart({
 
       {hoverI !== null && (
         <div
-          className="pointer-events-none fixed z-50 rounded-lg bg-navy px-2.5 py-1.5 text-xs font-semibold text-white shadow-lift"
+          className="pointer-events-none fixed z-50 whitespace-nowrap rounded-lg bg-navy px-2.5 py-1.5 text-xs font-semibold text-white shadow-lift"
           style={{
-            left: Math.min(pos.x + 12, (typeof window !== "undefined" ? window.innerWidth : 1200) - 170),
+            left: Math.min(pos.x + 12, (typeof window !== "undefined" ? window.innerWidth : 1200) - 240),
             top: Math.max(8, pos.y - 44),
           }}
         >
-          {series[hoverI].label} · {series[hoverI].value} {unit}
+          {series[hoverI].label} · {describe(series[hoverI])}
         </div>
       )}
     </div>

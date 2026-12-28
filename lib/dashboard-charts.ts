@@ -11,6 +11,8 @@ export interface SeriesPoint {
   /** Tèks pou afiche (ex: "Mar 2026" oswa "14 mar"). */
   label: string;
   value: number;
+  /** Total liv (lb) koli ki nan peryòd la — sèlman lè yo bay pwa yo. */
+  weight?: number;
 }
 
 const MOIS_FR = ["Jan", "Fév", "Mar", "Avr", "Mai", "Jun", "Jul", "Aoû", "Sep", "Oct", "Nov", "Déc"];
@@ -29,41 +31,56 @@ function parseDate(raw: string | null | undefined): Date | null {
   return Number.isNaN(t.getTime()) ? null : t;
 }
 
-/** Konte evenman yo pa MWA, sou `months` dènye mwa (jodi a enkli, pi ansyen an premye). */
-export function bucketByMonth(dates: (string | null | undefined)[], months = 12): SeriesPoint[] {
+/** Liv (lb) arondi a 0,01 — pou total pwa nan yon peryòd. */
+const round2 = (n: number) => Math.round(n * 100) / 100;
+/** Pwa valab nan pozisyon `i` (0 si li manke oswa li pa yon nonb pozitif). */
+const weightAt = (weights: (number | null | undefined)[] | undefined, i: number) => {
+  const w = Number(weights?.[i] ?? 0);
+  return Number.isFinite(w) && w > 0 ? w : 0;
+};
+
+/**
+ * Konte evenman yo pa MWA, sou `months` dènye mwa (jodi a enkli, pi ansyen an premye).
+ * `weights` (opsyonèl, menm lòd ak `dates`) : total liv chak mwa nan `weight`.
+ */
+export function bucketByMonth(dates: (string | null | undefined)[], months = 12, weights?: (number | null | undefined)[]): SeriesPoint[] {
   const now = new Date();
   const buckets = new Map<string, SeriesPoint>();
   for (let i = months - 1; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
     const key = ymKey(d);
-    buckets.set(key, { key, label: `${MOIS_FR[d.getMonth()]} ${d.getFullYear()}`, value: 0 });
+    buckets.set(key, { key, label: `${MOIS_FR[d.getMonth()]} ${d.getFullYear()}`, value: 0, ...(weights ? { weight: 0 } : {}) });
   }
-  for (const raw of dates) {
+  dates.forEach((raw, i) => {
     const d = parseDate(raw);
-    if (!d) continue;
+    if (!d) return;
     const b = buckets.get(ymKey(d));
-    if (b) b.value++;
-  }
+    if (!b) return;
+    b.value++;
+    if (weights) b.weight = round2((b.weight ?? 0) + weightAt(weights, i));
+  });
   return Array.from(buckets.values());
 }
 
-/** Konte evenman yo pa JOU, sou `days` dènye jou (jodi a enkli, pi ansyen an premye). */
-export function bucketByDay(dates: (string | null | undefined)[], days = 30): SeriesPoint[] {
+/** Konte evenman yo pa JOU, sou `days` dènye jou (jodi a enkli, pi ansyen an premye). `weights` : menm jan ak bucketByMonth. */
+export function bucketByDay(dates: (string | null | undefined)[], days = 30, weights?: (number | null | undefined)[]): SeriesPoint[] {
   const now = new Date();
   now.setHours(0, 0, 0, 0);
   const buckets = new Map<string, SeriesPoint>();
   for (let i = days - 1; i >= 0; i--) {
     const d = new Date(now);
     d.setDate(d.getDate() - i);
-    buckets.set(ymdKey(d), { key: ymdKey(d), label: `${d.getDate()} ${MOIS_FR[d.getMonth()]}`, value: 0 });
+    buckets.set(ymdKey(d), { key: ymdKey(d), label: `${d.getDate()} ${MOIS_FR[d.getMonth()]}`, value: 0, ...(weights ? { weight: 0 } : {}) });
   }
-  for (const raw of dates) {
+  dates.forEach((raw, i) => {
     const d = parseDate(raw);
-    if (!d) continue;
+    if (!d) return;
     d.setHours(0, 0, 0, 0);
     const b = buckets.get(ymdKey(d));
-    if (b) b.value++;
-  }
+    if (!b) return;
+    b.value++;
+    if (weights) b.weight = round2((b.weight ?? 0) + weightAt(weights, i));
+  });
   return Array.from(buckets.values());
 }
 

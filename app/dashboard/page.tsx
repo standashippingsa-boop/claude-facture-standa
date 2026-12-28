@@ -100,8 +100,8 @@ export default function Dashboard() {
   const pkgSeries = useMemo(() => {
     if (!charts) return [];
     return pkgGranularity === "month"
-      ? bucketByMonth(charts.packageDates, 12)
-      : bucketByDay(charts.packageDates, 30);
+      ? bucketByMonth(charts.packageDates, 12, charts.packageWeights)
+      : bucketByDay(charts.packageDates, 30, charts.packageWeights);
   }, [charts, pkgGranularity]);
   const clientSeries = useMemo(
     () => (charts ? bucketByMonth(charts.clientSignups.map((c) => c.created_at), 12) : []),
@@ -117,6 +117,9 @@ export default function Dashboard() {
   const barMax = Math.max(1, ...pkgSeries.map((p) => p.value));
   const today = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
   const tile = "card card-hover block p-5";
+  /** « 1 234,5 lb » — liv yo akote kantite koli yo (absan si done ansyen yo pa gen pwa). */
+  const lbOf = (p?: { weight?: number }) => p?.weight === undefined ? "" : `${p.weight.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} lb`;
+  const pkgTip = (p: { label: string; value: number; weight?: number }) => `${p.label} : ${p.value} colis${lbOf(p) ? ` · ${lbOf(p)}` : ""}`;
 
   return (
     <div className="space-y-5">
@@ -132,8 +135,11 @@ export default function Dashboard() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-sm text-[#b9c8e6]">Colis reçus · {current?.label ?? "·"} (en cours)</p>
-              <p className="mt-1.5 text-[44px] font-semibold leading-none tracking-tight">{charts ? (current?.value ?? 0).toLocaleString("fr-FR") : "·"}</p>
-              {previous && <p className="mt-2 text-[13px] text-[#b9c8e6]">{previous.label} : {previous.value.toLocaleString("fr-FR")}</p>}
+              <p className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span className="text-[44px] font-semibold leading-none tracking-tight">{charts ? (current?.value ?? 0).toLocaleString("fr-FR") : "·"}</span>
+                {charts && lbOf(current) && <span className="text-[22px] font-semibold leading-none text-[#b9c8e6]">· {lbOf(current)}</span>}
+              </p>
+              {previous && <p className="mt-2 text-[13px] text-[#b9c8e6]">{previous.label} : {previous.value.toLocaleString("fr-FR")} colis{lbOf(previous) ? ` · ${lbOf(previous)}` : ""}</p>}
             </div>
             <div className="inline-flex rounded-[10px] bg-white/10 p-1 text-[13px]">
               {(["month", "day"] as const).map((g) => (
@@ -147,9 +153,9 @@ export default function Dashboard() {
           {charts ? (
             <>
               <div className="mt-6 flex min-h-[170px] flex-1 items-end gap-[3px]" role="img"
-                aria-label={pkgSeries.map((p) => `${p.label} : ${p.value} colis`).join(", ")}>
+                aria-label={pkgSeries.map(pkgTip).join(", ")}>
                 {pkgSeries.map((p, i) => (
-                  <div key={p.key} title={`${p.label} : ${p.value} colis`}
+                  <div key={p.key} title={pkgTip(p)}
                     className={`dash-bar min-w-0 flex-1 rounded-t-md ${i === pkgSeries.length - 1 ? "bg-white" : "bg-white/25"}`}
                     style={{ height: `${Math.max(2, (p.value / barMax) * 100)}%`, animationDelay: `${0.15 + i * 0.03}s` }} />
                 ))}
