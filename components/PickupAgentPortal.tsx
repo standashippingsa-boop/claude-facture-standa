@@ -35,7 +35,7 @@ type ZonePackage = {
   quantity: number; content: string; created_date: string; received_at: string; delivered_at: string; status: string;
   invoice_id: string; invoice_number: string; invoice_payment_status: string; invoice_payment_details: string;
   is_central_account: boolean;
-  is_special: boolean; special_reason: string; special_price_pending?: boolean;
+  is_special: boolean; special_reason: string; special_price_pending?: boolean; price_locked?: boolean;
   /** Colis d'un lot précédent : son prix est dans le solde du client (lib/ready-batches.ts). */
   in_balance?: boolean;
   weight?: number; created_at?: string; status_dates?: Record<string, string> | null;
@@ -100,7 +100,7 @@ const atCounter = (item: ZonePackage) => READY_STATUSES.has(item.status);
  */
 const canReleaseParcel = (item: ZonePackage) => atCounter(item) && !item.special_price_pending
   && (!item.is_central_account || (isReadyForPickup(item) && item.invoice_payment_status === "Payé"));
-const releaseBlockReason = (item: ZonePackage) => item.special_price_pending ? "Colis spécial : prix en attente de l'administration"
+const releaseBlockReason = (item: ZonePackage) => item.special_price_pending ? "Colis spécial : ouvrez le colis pour fixer son prix"
   : item.is_central_account && !item.invoice_id ? "En attente de facture"
     : item.is_central_account && item.invoice_payment_status !== "Payé" ? "Facture impayée" : "";
 const dateTimestamp = (value: string) => { const parsed = value ? Date.parse(value) : 0; return Number.isFinite(parsed) ? parsed : 0; };
@@ -430,6 +430,21 @@ export default function PickupAgentPortal() {
     .filter((invoice) => invoice.customer_code === customerCode && invoice.has_pdf && invoice.payment_status !== "Payé")
     .map(toPaymentInvoice);
 
+  /** Prix d'un colis spécial fixé au comptoir. */
+  const setSpecialPrice = async (item: ZonePackage, price: number) => {
+    try {
+      if (!window.confirm(`Prix du colis spécial ${packageReference(item)} : ${fmtUsd(price)}\n\nUne fois enregistré, seule l'administration pourra le modifier. Confirmer ?`)) return false;
+      const result = await call({ action: "set_special_price", package_id: item.id, price });
+      if (!result) return false;
+      notify.success(`Prix enregistré : ${fmtUsd(Number(result.price_usd) || price)}`, { title: packageReference(item), small: true });
+      await load(true);
+      return true;
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : "Prix non enregistré.", { title: "Colis spécial" });
+      return false;
+    }
+  };
+
   const recordPayment = async (payload: ClientPaymentSubmit) => {
     setPaymentBusy(true);
     try {
@@ -506,7 +521,8 @@ export default function PickupAgentPortal() {
 
             {subPage === "payment" && paymentTarget && <ClientPaymentForm plain key={paymentTarget.customerCode + (paymentTarget.invoiceIds ?? []).join()} title="Encaissement" customerCode={paymentTarget.customerCode} customerName={files.get(paymentTarget.customerCode)?.name} invoices={paymentInvoicesFor(paymentTarget.customerCode)} initialSelected={paymentTarget.invoiceIds} busy={paymentBusy} onSubmit={(payload) => void recordPayment(payload)} onClose={goBack} />}
             {subPage === "invoice" && selectedInvoice && <InvoicePage invoice={selectedInvoice} packages={packages.filter((item) => item.invoice_id === selectedInvoice.id)} onOpenParcel={openParcel} onOpenClient={() => openClient(selectedInvoice.customer_code)} onPdf={() => void openDocument("invoice", selectedInvoice.id)} onPay={selectedInvoice.payment_status !== "Payé" && selectedInvoice.has_pdf ? () => startPayment(selectedInvoice.customer_code, [selectedInvoice.id]) : undefined} />}
-            {subPage === "parcel" && openParcelRow && <ParcelPage item={openParcelRow} zoneName={data.zone.name} onOpenClient={() => openClient(openParcelRow.customer_code)} onOpenInvoice={openInvoice} onPay={() => startPayment(openParcelRow.customer_code, openParcelRow.invoice_id ? [openParcelRow.invoice_id] : undefined)} onRelease={() => setDeliverIds([openParcelRow.id])} releasing={releasing} onTicket={() => setTicketPackageId(openParcelRow.id)} onCopy={copyText} />}
+            {subPage === "parcel" && openParcelRow && <ParcelPage item={openParcelRow} zoneName={data.zone.name} onOpenClient={() => openClient(openParcelRow.customer_code)} onOpenInvoice={openInvoice} onPay={() => startPayment(openParcelRow.customer_code, openParcelRow.invoice_id ? [openParcelRow.invoice_id] : undefined)} onRelease={() => setDeliverIds([openParcelRow.id])} releasing={releasing} onTicket={() => setTicketPackageId(openParcelRow.id)} onCopy={copyText}
+              onSetSpecialPrice={(price) => setSpecialPrice(openParcelRow, price)} />}
             {subPage === "client" && openFile && <ClientPage file={openFile} zoneName={data.zone.name} balance={balanceOf(openFile.code)} ready={readyOf(openFile.code)} activeTab={clientTab} onTab={setClientTab}
               selectedPackageIds={selectedPackageIds} locked={releasing || Boolean(releasedInfo)} onToggle={togglePackageSelection} onSelectAll={selectAllFor}
               onOpenParcel={openParcel} onOpenInvoice={openInvoice} onPay={(ids) => startPayment(openFile.code, ids)} onTicket={setTicketPackageId}
@@ -891,7 +907,7 @@ function ParcelLine({ item, selectable = false, selected = false, onToggle, onOp
       <span className="min-w-0 flex-1">
         <span className="agent-mono block truncate text-[12.5px] font-semibold">{packageReference(item)}</span>
         <span className={cn("block truncate text-[12px]", old ? "font-bold text-red-700" : "text-slate-500")}>
-          {Number(item.weight || 0).toFixed(2)} lb{item.content ? " · " + item.content : ""}{atCounter(item) ? ` · ${days} j` : ""}{item.is_special ? " · spécial" : ""}{item.in_balance ? " · dans le solde" : ""}
+          {Number(item.weight || 0).toFixed(2)} lb{item.content ? " · " + item.content : ""}{atCounter(item) ? ` · ${days} j` : ""}{item.is_special ? (item.special_price_pending ? " · spécial · prix ?" : " · spécial") : ""}{item.in_balance ? " · dans le solde" : ""}
         </span>
       </span>
       {client}
@@ -904,10 +920,49 @@ function ParcelLine({ item, selectable = false, selected = false, onToggle, onOp
   </div>;
 }
 
+/**
+ * COLIS SPÉCIAL — l'agent fixe le prix au comptoir (même enregistrement que
+ * l'administration). Facturé ou remis : prix affiché, plus modifiable.
+ */
+function SpecialPriceBox({ item, onSave }: { item: ZonePackage; onSave: (price: number) => Promise<boolean> }) {
+  // L'agent fixe seulement un prix manquant ; un prix déjà fixé se modifie dans l'administration.
+  const editable = !item.price_locked && !item.invoice_id && item.status !== DONE && Boolean(item.special_price_pending);
+  // Prix connu (colis en agence) ; avant l'agence le serveur ne transmet pas le montant.
+  const current = item.special_price_pending ? null : Number(item.price_usd || 0) > 0 ? Number(item.price_usd) : null;
+  const known = !item.special_price_pending;
+  const [open, setOpen] = useState(Boolean(item.special_price_pending && editable));
+  const [value, setValue] = useState(current ? current.toFixed(2) : "");
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    const price = Number(value.trim().replace(",", "."));
+    if (!value.trim() || !Number.isFinite(price) || price <= 0) { notify.error("Entrez un prix supérieur à 0.", { small: true }); return; }
+    setBusy(true);
+    try { if (await onSave(price)) setOpen(false); } finally { setBusy(false); }
+  };
+  return <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="min-w-0 flex-1"><span className="font-extrabold">Colis spécial</span>{item.special_reason ? ` · ${item.special_reason}` : ""}</p>
+      <span className={cn("agent-mono font-bold", known ? "text-emerald-800" : "text-red-700")}>{current !== null ? fmtUsd(current) : known ? "Prix fixé" : "Prix ?"}</span>
+      {editable && !open && <button type="button" onClick={() => { setValue(current ? current.toFixed(2) : ""); setOpen(true); }} className="h-8 rounded-md border border-amber-500 bg-white px-3 text-[12px] font-extrabold text-amber-900">Fixer le prix</button>}
+    </div>
+    {editable && open && <form className="mt-2 flex gap-2" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <label className="flex h-11 min-w-0 flex-1 items-center gap-1 rounded-md border border-amber-400 bg-white px-3 focus-within:ring-2 focus-within:ring-amber-400">
+        <span className="font-bold text-slate-400">$</span>
+        <input inputMode="decimal" value={value} onChange={(event) => setValue(event.target.value)} placeholder="Prix en USD" aria-label="Prix du colis spécial (USD)" disabled={busy}
+          className="w-0 flex-1 bg-transparent text-[16px] font-bold text-slate-900 outline-none" />
+      </label>
+      <button type="submit" disabled={busy || !value.trim()} className="h-11 shrink-0 rounded-md bg-[#e85e19] px-4 text-[13px] font-extrabold text-white disabled:opacity-50">{busy ? <Spinner size={16} /> : "Enregistrer"}</button>
+    </form>}
+    {editable && open && <p className="mt-1.5 text-[11.5px] text-amber-800">Le poids ne compte pas : ce prix est celui que le client paie et que la facture reprend.</p>}
+  </div>;
+}
+
 /* ─────────────────────────── FICHE COLIS ─────────────────────────── */
-function ParcelPage({ item, zoneName, onOpenClient, onOpenInvoice, onPay, onRelease, releasing, onTicket, onCopy }: {
+function ParcelPage({ item, zoneName, onOpenClient, onOpenInvoice, onPay, onRelease, releasing, onTicket, onCopy, onSetSpecialPrice }: {
   item: ZonePackage; zoneName: string; onOpenClient: () => void; onOpenInvoice: (id: string) => void; onPay: () => void;
   onRelease: () => void; releasing: boolean; onTicket: () => void; onCopy: (value: string, label: string) => void;
+  /** Colis spécial encore au comptoir (ni facturé ni remis) : l'agent fixe son prix. */
+  onSetSpecialPrice: (price: number) => Promise<boolean>;
 }) {
   const days = atCounter(item) ? daysSince(counterSince(item)) : null;
   const price = parcelPrice(item);
@@ -935,7 +990,7 @@ function ParcelPage({ item, zoneName, onOpenClient, onOpenInvoice, onPay, onRele
       </div>
     </Box>
 
-    {item.is_special && <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900"><span className="font-extrabold">Colis spécial</span>{item.special_reason ? ` · ${item.special_reason}` : ""}</div>}
+    {item.is_special && <SpecialPriceBox key={item.id} item={item} onSave={onSetSpecialPrice} />}
 
     <dl className="grid grid-cols-[112px_minmax(0,1fr)] border-y border-slate-200 text-[13px]">
       <dt className="py-2 text-slate-500">Client</dt>

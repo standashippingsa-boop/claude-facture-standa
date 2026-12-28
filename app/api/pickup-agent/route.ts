@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdminConfig } from "@/lib/supabase-server";
 import { clientIp, rateLimit, tooMany } from "@/lib/ratelimit";
 import { hasSignificantInvoiceBalance, invoicePayableAmounts, invoiceRemainingAmounts, paymentStatusFromAmounts } from "@/lib/invoice-payable";
-import { specialPackageInfo, specialPriceOf, tarifPriceFor } from "@/lib/special-package";
+import { SPECIAL_PACKAGE_PRICE, specialPackageInfo, specialPriceOf, tarifPriceFor, withSpecialPrice } from "@/lib/special-package";
 import { computePrice, round2, villeForClient } from "@/lib/pricing";
 import type { AccountType, Ville } from "@/lib/types";
 import { assetOrigin, completePreparedRetraits, counterDeliver, invoiceCounterParcels, markDelivered, readPackageIds } from "@/lib/counter-deliver-server";
@@ -497,6 +497,8 @@ export async function GET(req: Request) {
         is_central_account: code(parcel.customer_code).toUpperCase() === centralCode,
         is_special: special.isSpecial, special_reason: special.reason, in_balance: staleIds.has(code(parcel.id)),
         special_price_pending: special.isSpecial && !invoice && specialPriceOf(parcel) === null,
+        // Facture déjà créée (même sans PDF) ou colis remis : le prix ne change plus.
+        price_locked: Boolean(code(parcel.invoice_id)) || code(parcel.status) === "Livré",
         weight: Number(parcel.weight ?? 0) || 0, created_at: code(parcel.created_at), status_dates: parcel.status_dates ?? null,
         // Prix visible dès que le colis est en agence (Disponible, Facturé, Livré)
         // ou dès que sa facture est émise.
@@ -691,6 +693,48 @@ export async function POST(req: Request) {
       // Courriel + push « Disponible » : envoyés par la file d'attente des
       // notifications (trigger sur le statut du colis, /api/notify-dispatch).
       return NextResponse.json({ ok: true, updated, alreadyReady, remaining, bonClosed: remaining === 0 });
+    }
+
+    // Prix d'un colis spécial fixé au comptoir (même enregistrement que l'administration,
+    // lib/db.ts setSpecialPackagePrice) : colis de la zone, spécial, ni facturé ni remis,
+    // et SANS prix. Un prix déjà fixé ne se modifie que dans l'administration.
+    if (body?.action === "set_special_price") {
+      const packageId = code(body?.package_id);
+      const raw = String(body?.price ?? "").trim().replace(",", ".");
+      const price = Math.round(Number(raw) * 100) / 100;
+      if (!uuid.test(packageId)) return NextResponse.json({ ok: false, reason: "Colis invalide." }, { status: 400 });
+      if (!raw || !Number.isFinite(price) || price <= 0) return NextResponse.json({ ok: false, reason: "Entrez un prix supérieur à 0." }, { status: 400 });
+      if (price > 100000) return NextResponse.json({ ok: false, reason: "Prix trop élevé : vérifiez le montant (en USD)." }, { status: 400 });
+      const parcelResult = await db.from("packages").select("id, tracking_number, tracking_manual, customer_code, invoice_id, status, archived, content, mcpack_data").eq("id", packageId).maybeSingle();
+      if (parcelResult.error) throw parcelResult.error;
+      const parcel = parcelResult.data as Parcel | null;
+      if (!parcel) return NextResponse.json({ ok: false, reason: "Colis introuvable." }, { status: 404 });
+      const customerCode = code(parcel.customer_code);
+      const inZone = customerCode.toUpperCase() === centralCode
+        ? await centralPackagesBelongToZone(db, centralCode, [packageId], zoneName)
+        : await customerBelongsToZone(db, customerCode, agent.pickup_ville_id!);
+      if (!inZone) return NextResponse.json({ ok: false, reason: "Ce colis n'appartient pas à votre zone de retrait." }, { status: 403 });
+      if (!specialPackageInfo(parcel).isSpecial) return NextResponse.json({ ok: false, reason: "Ce colis n'est pas un colis spécial." }, { status: 409 });
+      if (code(parcel.invoice_id) || code(parcel.status) === "Livré" || (parcel as { archived?: boolean }).archived) {
+        return NextResponse.json({ ok: false, reason: "Ce colis est déjà facturé ou remis : son prix ne peut plus changer." }, { status: 409 });
+      }
+      const rateResult = await db.from("exchange_rate").select("usd_rate").eq("id", 1).maybeSingle();
+      const rate = Number(rateResult.data?.usd_rate) || 0;
+      if (rate <= 0) return NextResponse.json({ ok: false, reason: "Taux du dollar introuvable. Contactez l'administration." }, { status: 409 });
+      if (specialPriceOf(parcel) !== null) {
+        return NextResponse.json({ ok: false, reason: "Ce colis a déjà un prix. Seule l'administration peut le modifier." }, { status: 409 });
+      }
+      // Garde-fous répétés dans la mise à jour : toujours sans facture, pas remis, pas archivé, toujours sans prix.
+      const update = await db.from("packages")
+        .update({ mcpack_data: withSpecialPrice((parcel as { mcpack_data?: Record<string, string> | null }).mcpack_data, price), price_usd: price, price_htg: money(price * rate) })
+        .eq("id", packageId).is("invoice_id", null).neq("status", "Livré").or("archived.is.null,archived.eq.false")
+        .is(`mcpack_data->>${SPECIAL_PACKAGE_PRICE}`, null).select("id").maybeSingle();
+      if (update.error) throw update.error;
+      if (!update.data) return NextResponse.json({ ok: false, reason: "Le colis vient de changer (facturé, remis ou prix déjà fixé). Actualisez." }, { status: 409 });
+      await writeAudit(db, req, agent, "Prix colis spécial",
+        `Prix ${price.toFixed(2)} USD · 1 colis · point de retrait ${zoneName}`,
+        code(parcel.tracking_manual || parcel.tracking_number), customerCode);
+      return NextResponse.json({ ok: true, price_usd: price, price_htg: money(price * rate) });
     }
 
     if (body?.action === "record_payment") {
