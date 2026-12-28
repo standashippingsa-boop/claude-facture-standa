@@ -10,6 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { notify } from "@/lib/notify";
 import { openSecureDocument } from "@/lib/secure-document";
 import { PAYMENT_METHODS, currenciesForMethod } from "@/lib/payment-allocation";
+import { DUPLICATE_CANCELLED_REASON, DUPLICATE_CANCELLED_REMISE, sendWithDuplicateGuard } from "@/lib/duplicate-payment";
 
 /**
  * ESPACE PARTENAIRE DOKASAV
@@ -50,12 +51,13 @@ async function api<T>(method: "GET" | "POST", query = "", body?: unknown): Promi
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new Error("Session expirée : reconnectez-vous.");
-  const res = await fetch(`/api/dokasav-portal${query}`, {
+  // Paiement identique déjà enregistré il y a peu : le serveur demande confirmation (lib/duplicate-payment.ts).
+  const { result: json } = await sendWithDuplicateGuard((allowDuplicate) => fetch(`/api/dokasav-portal${query}`, {
     method, cache: "no-store",
     headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const json = await res.json().catch(() => null);
+    body: body ? JSON.stringify(allowDuplicate ? { ...(body as Record<string, unknown>), allow_duplicate: true } : body) : undefined,
+  }), "Réponse du serveur illisible. Actualisez avant de réessayer.",
+    (body as { action?: string } | undefined)?.action === "counter_deliver" ? DUPLICATE_CANCELLED_REMISE : DUPLICATE_CANCELLED_REASON);
   if (!json?.ok) throw new Error(json?.reason || "Opération impossible.");
   return json as T;
 }

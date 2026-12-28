@@ -117,6 +117,8 @@ export type CounterDeliverInput = {
   mode: "livrer" | "facturer";
   lines: PaymentLine[];
   recorder: PaymentRecorder;
+  /** Le caissier a confirmé qu'un paiement identique récent n'est pas un doublon. */
+  allowDuplicate?: boolean;
   /** Auteur affiché sur le ticket de remise (« Prénom Nom · Point de retrait »). */
   deliveredBy: string;
   /** Lieu affiché dans le journal (zone de l'agent ou « Administration »). */
@@ -133,7 +135,7 @@ export type CounterDeliverInput = {
 export type CounterDeliverResult =
   | { ok: true; mode: "livrer" | "facturer"; delivered: number; delivered_at: string; package_ids: string[];
       invoice: { id: string; invoice_number: string } | null; payments: unknown[]; balance_usd: number; balance_htg: number }
-  | { ok: false; status: number; reason: string };
+  | { ok: false; status: number; reason: string; duplicate?: boolean };
 
 export async function counterDeliver(db: any, input: CounterDeliverInput): Promise<CounterDeliverResult> {
   const { packageIds, mode, lines } = input;
@@ -199,8 +201,11 @@ export async function counterDeliver(db: any, input: CounterDeliverInput): Promi
     if (result.error) { await rollbackInvoice(); throw result.error; }
     const plan = planPaymentLines((result.data ?? []) as PaymentInvoice[], lines);
     if (!plan.ok) { await rollbackInvoice(); return fail(409, plan.reason); }
-    const committed = await commitPaymentAllocations(db, plan.allocations, { recorder: input.recorder });
-    if (!committed.ok) { await rollbackInvoice(); return fail(committed.conflict ? 409 : 500, committed.reason); }
+    const committed = await commitPaymentAllocations(db, plan.allocations, { recorder: input.recorder, allowDuplicate: input.allowDuplicate });
+    if (!committed.ok) {
+      await rollbackInvoice();
+      return { ok: false, status: committed.conflict ? 409 : 500, reason: committed.reason, duplicate: committed.duplicate };
+    }
     payments = committed.payments;
     const numbers = Array.from(new Set(committed.payments.map((payment) => payment.invoice_number))).join(", ");
     await input.audit("Paiement client reçu", `${numbers} · ${describePaymentLines(lines)} · ${input.place}`, numbers, customerCode);

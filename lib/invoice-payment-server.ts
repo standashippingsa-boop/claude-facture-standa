@@ -25,8 +25,12 @@ export type CommittedPayment = { payment_id: string; invoice_id: string; invoice
  */
 export async function commitPaymentAllocations(
   db: any, allocations: Array<PaymentAllocation & { line: PaymentLine }>,
-  meta: { recorder: PaymentRecorder }
-): Promise<{ ok: true; payments: CommittedPayment[] } | { ok: false; conflict: boolean; reason: string }> {
+  meta: { recorder: PaymentRecorder; allowDuplicate?: boolean }
+): Promise<{ ok: true; payments: CommittedPayment[] } | { ok: false; conflict: boolean; duplicate?: boolean; reason: string }> {
+  if (!meta.allowDuplicate) {
+    const duplicate = await findRecentDuplicate(db, allocations);
+    if (duplicate) return { ok: false, conflict: true, duplicate: true, reason: duplicate };
+  }
   const done: Array<{ allocation: PaymentAllocation & { line: PaymentLine }; paymentId: string }> = [];
   const rollback = async () => {
     for (const { allocation, paymentId } of done.reverse()) {
@@ -75,6 +79,39 @@ export async function commitPaymentAllocations(
       payment_status: allocation.status, overpayment_amount: allocation.overpayment
     }))
   };
+}
+
+/** Fenêtre pendant laquelle un même montant sur la même facture est considéré comme un doublon. */
+export const DUPLICATE_PAYMENT_WINDOW_MINUTES = 30;
+
+/**
+ * Garde-fou anti-doublon : le même montant, dans la même devise, sur la même
+ * facture, déjà enregistré il y a moins de 30 minutes (ex. « Encaisser » puis
+ * de nouveau dans la fenêtre de remise / ticket, ou un envoi répété après une
+ * coupure réseau). Retourne le message à montrer, ou null. L'écran peut
+ * renvoyer `allow_duplicate: true` si le client a vraiment payé deux fois.
+ */
+async function findRecentDuplicate(db: any, allocations: Array<PaymentAllocation & { line: PaymentLine }>): Promise<string | null> {
+  const ids = Array.from(new Set(allocations.map((allocation) => allocation.invoice.id)));
+  if (!ids.length) return null;
+  const since = new Date(Date.now() - DUPLICATE_PAYMENT_WINDOW_MINUTES * 60_000).toISOString();
+  const recent = await db.from("invoice_payments").select("invoice_id, amount, currency, payment_method, received_by_name, created_at")
+    .in("invoice_id", ids).gte("created_at", since);
+  // Lecture impossible : on ne bloque pas l'encaissement (le contrôle du solde reste actif).
+  if (recent.error) { console.error("[invoice-payment] duplicate check", recent.error); return null; }
+  for (const allocation of allocations) {
+    const match = ((recent.data ?? []) as Array<Record<string, unknown>>).find((row) =>
+      String(row.invoice_id) === allocation.invoice.id && String(row.currency) === allocation.line.currency
+      && Math.abs(Number(row.amount) - allocation.amount) < 0.01);
+    if (!match) continue;
+    const minutes = Math.max(0, Math.round((Date.now() - new Date(String(match.created_at)).getTime()) / 60_000));
+    const when = minutes < 1 ? "il y a moins d'une minute" : `il y a ${minutes} min`;
+    const who = String(match.received_by_name ?? "").trim();
+    const method = String(match.payment_method ?? "").trim();
+    const amount = new Intl.NumberFormat("fr-HT", { maximumFractionDigits: 2 }).format(allocation.amount);
+    return `Paiement déjà enregistré : ${amount} ${allocation.line.currency}${method ? ` (${method})` : ""} sur la facture ${allocation.invoice.invoice_number}, ${when}${who ? ` par ${who}` : ""}. Ne l'enregistrez pas une deuxième fois.`;
+  }
+  return null;
 }
 
 /**

@@ -723,9 +723,9 @@ export async function POST(req: Request) {
       const plan = planPaymentLines(invoices, lines);
       if (!plan.ok) return NextResponse.json({ ok: false, reason: plan.reason }, { status: 409 });
       const committed = await commitPaymentAllocations(db, plan.allocations, {
-        recorder: { staffId: agent.id, staffName: agentName(agent), role: "agent_retrait" }
+        recorder: { staffId: agent.id, staffName: agentName(agent), role: "agent_retrait" }, allowDuplicate: body?.allow_duplicate === true
       });
-      if (!committed.ok) return NextResponse.json({ ok: false, reason: committed.reason }, { status: committed.conflict ? 409 : 500 });
+      if (!committed.ok) return NextResponse.json({ ok: false, reason: committed.reason, duplicate: committed.duplicate === true }, { status: committed.conflict ? 409 : 500 });
       const numbers = Array.from(new Set(committed.payments.map((payment) => payment.invoice_number))).join(", ");
       await writeAudit(db, req, agent, "Paiement client reçu", `${numbers} · ${describePaymentLines(lines)} · ${zoneName}`, numbers, code(invoices[0].customer_code));
       const last = committed.payments[committed.payments.length - 1];
@@ -763,7 +763,7 @@ export async function POST(req: Request) {
       if (!parsedLines.ok) return NextResponse.json({ ok: false, reason: parsedLines.reason }, { status: 400 });
       const result = await counterDeliver(db, {
         packageIds, mode: code(body?.mode) === "facturer" ? "facturer" : "livrer", lines: parsedLines.lines,
-        recorder: { staffId: agent.id, staffName: agentName(agent), role: "agent_retrait" },
+        recorder: { staffId: agent.id, staffName: agentName(agent), role: "agent_retrait" }, allowDuplicate: body?.allow_duplicate === true,
         deliveredBy: `${agentName(agent)} · Point de retrait`, place: `point de retrait ${zoneName}`,
         assetOrigin: assetOrigin(req), centralCode,
         checkPackages: async (customerCode, isCentral, ids) => {
@@ -776,7 +776,7 @@ export async function POST(req: Request) {
         checkInvoice: (invoice) => invoiceBelongsToAgentZone(db, invoice.id, invoice.customer_code, agent.pickup_ville_id!, zoneName, centralCode),
         audit: (action, details, ref, customerCode) => writeAudit(db, req, agent, action, details, ref, customerCode),
       });
-      if (!result.ok) return NextResponse.json({ ok: false, reason: result.reason }, { status: result.status });
+      if (!result.ok) return NextResponse.json({ ok: false, reason: result.reason, duplicate: result.duplicate === true }, { status: result.status });
       return NextResponse.json(result);
     }
 

@@ -20,6 +20,7 @@ import { cn } from "@/lib/cn";
 import StaffNotifications from "@/components/StaffNotifications";
 import { MessageScreen } from "@/components/Toaster";
 import PwaInstallButton from "@/components/PwaInstallButton";
+import { DUPLICATE_CANCELLED_REASON, DUPLICATE_CANCELLED_REMISE, sendWithDuplicateGuard } from "@/lib/duplicate-payment";
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * STANDA RETRAIT — application des agents des points de retrait.
@@ -251,14 +252,15 @@ export default function PickupAgentPortal() {
     });
   }, [packages]);
 
-  const call = async (body: Record<string, unknown>) => {
+  const call = async (body: Record<string, unknown>): Promise<any> => {
     const session = await supabase.auth.getSession();
     const token = session.data.session?.access_token;
     if (!token) { router.replace("/point-retrait"); return null; }
-    const response = await fetch("/api/pickup-agent", {
-      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify(body)
-    });
-    const json = await response.json();
+    // Paiement identique déjà enregistré il y a peu : le serveur demande confirmation (lib/duplicate-payment.ts).
+    const { response, result: json } = await sendWithDuplicateGuard((allowDuplicate) => fetch("/api/pickup-agent", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify(allowDuplicate ? { ...body, allow_duplicate: true } : body)
+    }), "Réponse du serveur illisible. Actualisez avant de réessayer.", body.action === "counter_deliver" ? DUPLICATE_CANCELLED_REMISE : DUPLICATE_CANCELLED_REASON);
     if (!response.ok || !json.ok) throw new Error(json.reason || "Opération impossible.");
     return json;
   };

@@ -19,6 +19,7 @@ import { useNoticeToast } from "@/lib/notify";
 import { supabase } from "@/lib/supabase";
 import ClientPaymentForm, { PaymentModal, type ClientPaymentSubmit } from "@/components/ClientPaymentForm";
 import { invoiceStatusLines, type PaymentInvoice } from "@/lib/payment-allocation";
+import { sendWithDuplicateGuard } from "@/lib/duplicate-payment";
 const PAYMENT_TONE: Record<string, string> = {
   "Payé": "bg-emerald-100 text-emerald-700",
   "Payé partiel": "bg-amber-100 text-amber-800",
@@ -142,12 +143,11 @@ export default function InvoicesPage() {
     try {
       const { data } = await supabase.auth.getSession();
       const token = data.session?.access_token ?? "";
-      const response = await fetch("/api/admin-invoice-payment", {
+      const { response, result } = await sendWithDuplicateGuard((allowDuplicate) => fetch("/api/admin-invoice-payment", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ token, invoice_ids: payload.invoiceIds, lines: payload.lines.map((line) => ({ amount: line.amount, currency: line.currency, payment_method: line.method, payment_reference: line.reference })) })
-      });
-      const result = await response.json().catch(() => ({ ok: false, reason: "Réponse du serveur illisible. Actualisez avant de réessayer." }));
+        body: JSON.stringify({ token, invoice_ids: payload.invoiceIds, allow_duplicate: allowDuplicate, lines: payload.lines.map((line) => ({ amount: line.amount, currency: line.currency, payment_method: line.method, payment_reference: line.reference })) })
+      }), "Réponse du serveur illisible. Actualisez avant de réessayer.");
       if (!response.ok || !result.ok) throw new Error(result.reason || "Paiement impossible.");
       setNotice(`✅ Paiement enregistré · ${payload.summary}\n${invoiceStatusLines(result.payments ?? [])}`);
       setPaymentTarget(null);

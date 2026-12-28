@@ -37,7 +37,7 @@ export async function POST(req: Request) {
     const central = await db.from("app_settings").select("value").eq("key", "central_account_code").maybeSingle();
     const result = await counterDeliver(db, {
       packageIds, mode: text(body?.mode) === "facturer" ? "facturer" : "livrer", lines: parsed.lines,
-      recorder: { staffId: staff.id, staffName, role: "admin" },
+      recorder: { staffId: staff.id, staffName, role: "admin" }, allowDuplicate: body?.allow_duplicate === true,
       deliveredBy: `${staffName} · Administration`, place: "administration",
       assetOrigin: assetOrigin(req), centralCode: text(central.data?.value).toUpperCase(),
       audit: (action, details, ref, customerCode) => safeJournal(db, {
@@ -45,7 +45,7 @@ export async function POST(req: Request) {
         package_ref: ref.slice(0, 120), customer_code: customerCode.slice(0, 60),
       }),
     });
-    if (!result.ok) return NextResponse.json({ ok: false, reason: result.reason }, { status: result.status });
+    if (!result.ok) return NextResponse.json({ ok: false, reason: result.reason, duplicate: result.duplicate === true }, { status: result.status });
     return NextResponse.json(result);
   } catch (error) {
     console.error("[admin-counter-deliver]", error);

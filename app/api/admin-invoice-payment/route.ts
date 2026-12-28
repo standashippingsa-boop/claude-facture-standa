@@ -50,9 +50,9 @@ export async function POST(req: Request) {
 
     const staffName = [text(staff.prenom), text(staff.nom)].filter(Boolean).join(" ") || text(staff.username) || "Administrateur";
     const committed = await commitPaymentAllocations(db, plan.allocations, {
-      recorder: { staffId: staff.id, staffName, role: "admin" }
+      recorder: { staffId: staff.id, staffName, role: "admin" }, allowDuplicate: body?.allow_duplicate === true
     });
-    if (!committed.ok) return NextResponse.json({ ok: false, reason: committed.reason }, { status: committed.conflict ? 409 : 500 });
+    if (!committed.ok) return NextResponse.json({ ok: false, reason: committed.reason, duplicate: committed.duplicate === true }, { status: committed.conflict ? 409 : 500 });
 
     const customerCode = text(invoices[0].customer_code);
     const numbers = Array.from(new Set(committed.payments.map((payment) => payment.invoice_number))).join(", ");

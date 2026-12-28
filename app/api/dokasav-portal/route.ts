@@ -40,7 +40,7 @@ const INVOICE_COLUMNS = "id, invoice_number, customer_code, customer_name, packa
 const code = (value: unknown) => String(value ?? "").trim();
 const money = (value: unknown) => Math.round(Number(value ?? 0) * 100) / 100;
 const text = (value: unknown, max: number) => code(value).slice(0, max);
-const fail = (reason: string, status = 400) => NextResponse.json({ ok: false, reason }, { status });
+const fail = (reason: string, status = 400, duplicate = false) => NextResponse.json({ ok: false, reason, ...(duplicate ? { duplicate: true } : {}) }, { status });
 
 function bearer(req: Request) {
   const value = req.headers.get("authorization") ?? "";
@@ -385,9 +385,9 @@ export async function POST(req: Request) {
       const plan = planPaymentLines(invoices, parsed.lines);
       if (!plan.ok) return fail(plan.reason, 409);
       const committed = await commitPaymentAllocations(db, plan.allocations, {
-        recorder: { staffId: partner.id, staffName: partnerName(partner), role: "dokasav" },
+        recorder: { staffId: partner.id, staffName: partnerName(partner), role: "dokasav" }, allowDuplicate: body?.allow_duplicate === true,
       });
-      if (!committed.ok) return fail(committed.reason, committed.conflict ? 409 : 500);
+      if (!committed.ok) return fail(committed.reason, committed.conflict ? 409 : 500, committed.duplicate === true);
       const numbers = Array.from(new Set(committed.payments.map((p) => p.invoice_number))).join(", ");
       await audit("Paiement client reçu", `${numbers} · ${describePaymentLines(parsed.lines)} · espace Dokasav`, numbers, code(invoices[0].customer_code));
       return NextResponse.json({ ok: true, payments: committed.payments });
@@ -403,14 +403,14 @@ export async function POST(req: Request) {
       const isDokasav = (customerCode: string) => codes.has(normalizeMcCode(customerCode));
       const result = await counterDeliver(db, {
         packageIds, mode: code(body?.mode) === "facturer" ? "facturer" : "livrer", lines: parsed.lines,
-        recorder: { staffId: partner.id, staffName: partnerName(partner), role: "dokasav" },
+        recorder: { staffId: partner.id, staffName: partnerName(partner), role: "dokasav" }, allowDuplicate: body?.allow_duplicate === true,
         deliveredBy: `${partnerName(partner)} · Dokasav`, place: "espace Dokasav",
         assetOrigin: assetOrigin(req), centralCode: "",
         checkPackages: async (customerCode) => (isDokasav(customerCode) ? null : "Ces colis ne sont pas à un client Dokasav."),
         checkInvoice: async (invoice) => isDokasav(invoice.customer_code),
         audit,
       });
-      if (!result.ok) return fail(result.reason, result.status);
+      if (!result.ok) return fail(result.reason, result.status, result.duplicate === true);
       return NextResponse.json(result);
     }
 

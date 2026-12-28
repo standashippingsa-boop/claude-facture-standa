@@ -9,6 +9,7 @@ import type { Pkg } from "@/lib/types";
 import { specialPackageInfo } from "@/lib/special-package";
 import DeliverSheet, { summarizeDelivery, type DeliverLine, type DeliverMode, type DeliverSummary } from "@/components/DeliverSheet";
 import Loader from "@/components/Loader";
+import { DUPLICATE_CANCELLED_REMISE, sendWithDuplicateGuard } from "@/lib/duplicate-payment";
 
 export type AdminDeliverResult = {
   mode: DeliverMode; delivered: number; package_ids: string[];
@@ -52,12 +53,11 @@ export default function AdminDeliverSheet({ customerCode, customerName, pkgs, on
     setBusy(true); setError("");
     try {
       const { data } = await supabase.auth.getSession();
-      const response = await fetch("/api/admin-counter-deliver", {
+      const { response, result } = await sendWithDuplicateGuard((allowDuplicate) => fetch("/api/admin-counter-deliver", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
-        body: JSON.stringify({ mode, package_ids: pkgs.map((p) => p.id), lines: lines.map((l) => ({ amount: l.amount, currency: l.currency, payment_method: l.method, payment_reference: l.reference })) }),
-      });
-      const result = await response.json().catch(() => ({ ok: false, reason: "Réponse du serveur illisible. Vérifiez les colis avant de réessayer." }));
+        body: JSON.stringify({ mode, package_ids: pkgs.map((p) => p.id), allow_duplicate: allowDuplicate, lines: lines.map((l) => ({ amount: l.amount, currency: l.currency, payment_method: l.method, payment_reference: l.reference })) }),
+      }), "Réponse du serveur illisible. Vérifiez les colis avant de réessayer.", DUPLICATE_CANCELLED_REMISE);
       if (!response.ok || !result.ok) throw new Error(result.reason || "Remise impossible.");
       if (mode === "facturer" && result.invoice?.id) openSecureDocument("invoice", result.invoice.id).catch(() => undefined);
       onDone(result as AdminDeliverResult);
