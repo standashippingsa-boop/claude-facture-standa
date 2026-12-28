@@ -67,6 +67,32 @@ export async function markClientImportSeen(id: string): Promise<void> {
   const { error } = await supabase.from("clients").update({ import_new: false }).eq("id", id).eq("import_new", true);
   if (error) throw error;
 }
+/**
+ * Ajoute un code à la liste des clients Dokasav (app_settings.mcpack_ergens_codes)
+ * depuis l'administration. Écriture optimiste : si la liste change entre-temps
+ * (le compte Dokasav crée aussi des clients), on relit et on recommence.
+ */
+export async function addDokasavClientCode(customerCode: string): Promise<void> {
+  const wanted = normalizeMcCode(customerCode);
+  if (!wanted) throw new Error("Code client invalide.");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data, error } = await supabase.from("app_settings").select("value").eq("key", "mcpack_ergens_codes").maybeSingle();
+    if (error) throw error;
+    const raw = typeof data?.value === "string" ? data.value : "";
+    let value: Record<string, unknown> = {};
+    try { value = raw.trim() ? JSON.parse(raw) : {}; } catch { value = {}; }
+    const list = Array.isArray(value.dokasav) ? (value.dokasav as unknown[]).map((c) => String(c ?? "").trim()).filter(Boolean) : [];
+    if (list.some((c) => normalizeMcCode(c) === wanted)) return;
+    const next = JSON.stringify({ ...value, dokasav: [...list, wanted], blic: Array.isArray(value.blic) ? value.blic : [] });
+    const write = raw
+      ? await supabase.from("app_settings").update({ value: next }).eq("key", "mcpack_ergens_codes").eq("value", raw).select("key")
+      : await supabase.from("app_settings").upsert({ key: "mcpack_ergens_codes", value: next }, { onConflict: "key" }).select("key");
+    if (write.error) throw write.error;
+    if ((write.data ?? []).length) { await logAction("Client Dokasav ajouté", `${wanted} ajouté à la liste Dokasav`, "", wanted); return; }
+  }
+  throw new Error("La liste Dokasav vient de changer. Réessayez.");
+}
+
 export async function upsertClient(c: Client): Promise<void> {
   // La ville choisie décide de l'agence : même règle que l'inscription en ligne.
   let pickupLocation = c.pickup_location.trim();

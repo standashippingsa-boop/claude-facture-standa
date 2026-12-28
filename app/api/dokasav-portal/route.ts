@@ -8,6 +8,9 @@ import { pickupLabel, pickupLocationForCity } from "@/lib/pickup-location";
 import { decryptPII, encryptPII } from "@/lib/pii-crypto";
 import { hasSignificantInvoiceBalance, invoiceRemainingAmounts } from "@/lib/invoice-payable";
 import { specialPackageInfo, specialPriceOf } from "@/lib/special-package";
+import {
+  archiveParcel, markParcelSpecial, readMoney, setParcelSpecialPrice, setVipPrice, updateParcel
+} from "@/lib/dokasav-parcels-server";
 import { assetOrigin, counterDeliver, invoiceCounterParcels, readPackageIds } from "@/lib/counter-deliver-server";
 import {
   commitPaymentAllocations, describePaymentLines, PAYMENT_INVOICE_COLUMNS, planPaymentLines,
@@ -32,7 +35,7 @@ type Row = Record<string, any>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const MC_CODE = /^MC-\d{3,}$/;
-const ACCOUNT_TYPES = new Set(["Personnel", "Business"]);
+const ACCOUNT_TYPES = new Set(["Personnel", "Business", "VIP"]);
 const CLIENT_COLUMNS = "id, customer_code, fullname, surname, whatsapp, whatsapp_encrypted, phone, phone_encrypted, email, ville_id, account_type, vip_price_per_lb, pickup_location, created_at";
 const PACKAGE_COLUMNS = "id, tracking_number, tracking_manual, customer_code, quantity, content, weight, status, price_usd, tax_usd, price_htg, tax_htg, invoice_id, archived, created_at, received_at, delivered_at, mcpack_data";
 const INVOICE_COLUMNS = "id, invoice_number, customer_code, customer_name, package_count, grand_total, total_usd, total_htg, exchange_rate_used, order_deposit, balance_due, has_pdf, created_at, payment_status, payment_paid_usd, payment_paid_htg";
@@ -191,6 +194,7 @@ export async function GET(req: Request) {
           weight: Number(p.weight) || 0, quantity: Number(p.quantity) || 1, status: code(p.status), archived: Boolean(p.archived),
           price_usd: money(p.price_usd), tax_usd: money(p.tax_usd), price_htg: money(p.price_htg), tax_htg: money(p.tax_htg), invoice_id: code(p.invoice_id) || null,
           invoice_number: numberById.get(code(p.invoice_id)) ?? "", invoiceable: isInvoiceable(p),
+          special: specialPackageInfo(p).isSpecial, special_kind: specialPackageInfo(p).kind ?? "",
           special_pending: specialPackageInfo(p).isSpecial && specialPriceOf(p) === null,
           created_at: p.created_at, delivered_at: p.delivered_at ?? null
         })),
@@ -293,16 +297,22 @@ export async function POST(req: Request) {
       const fullname = text(body?.fullname, 120);
       if (!fullname) return fail("Le nom du client est obligatoire.");
       const accountType = code(body?.account_type) || "Personnel";
-      if (!ACCOUNT_TYPES.has(accountType) && accountType !== "VIP") return fail("Type de compte invalide.");
+      if (!ACCOUNT_TYPES.has(accountType)) return fail("Type de compte invalide.");
       const villeId = code(body?.ville_id);
       if (villeId && !UUID.test(villeId)) return fail("Ville invalide.");
       const email = text(body?.email, 160);
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("Adresse e-mail invalide.");
 
-      const existing = await db.from("clients").select("id, customer_code, account_type").eq("customer_code", customerCode).maybeSingle();
+      const existing = await db.from("clients").select("id, customer_code, account_type, vip_price_per_lb").eq("customer_code", customerCode).maybeSingle();
       if (existing.error) throw existing.error;
-      // Le type VIP (tarif au livre propre au client) est réservé à l'administration STANDA.
-      if (accountType === "VIP" && code(existing.data?.account_type) !== "VIP") return fail("Le compte VIP est fixé par l'administration STANDA.", 403);
+      // Compte VIP : Dokasav fixe lui-même le prix au livre de chacun de ses clients.
+      let vipPrice: number | null = null;
+      if (accountType === "VIP") {
+        const typed = code(body?.vip_price_per_lb);
+        vipPrice = typed ? readMoney(typed, 1000) : (Number(existing.data?.vip_price_per_lb) > 0 ? money(existing.data?.vip_price_per_lb) : null);
+        if (typed && vipPrice === null) return fail("Prix par livre invalide (ex. 2,50).");
+        if (!(Number(vipPrice) > 0)) return fail("Encodez le prix par livre de ce client (ex. 2,50).");
+      }
       if (action === "create_client") {
         // Un code déjà connu de STANDA n'est jamais repris par Dokasav.
         if (existing.data && !codes.has(customerCode)) return fail("Ce code appartient déjà à un client STANDA. Contactez l'administration.", 409);
@@ -321,8 +331,6 @@ export async function POST(req: Request) {
       } else {
         if (!codes.has(customerCode)) return fail("Ce client ne fait pas partie des clients Dokasav.", 403);
         if (!existing.data) return fail("Fiche client introuvable.", 404);
-        // Le tarif VIP est fixé par l'administration STANDA : on ne le retire pas ici.
-        if (code(existing.data.account_type) === "VIP" && accountType !== "VIP") return fail("Compte VIP : seul l'administrateur STANDA peut changer ce type de compte.", 403);
       }
 
       let pickupLocation = "";
@@ -342,7 +350,7 @@ export async function POST(req: Request) {
         fullname, surname: text(body?.surname, 120), whatsapp: text(body?.whatsapp, 40), phone: text(body?.phone, 40),
         email: email || null, ville_id: villeId || null, ...(cityName ? { city: cityName } : {}),
         ...(pickupLocation ? { pickup_location: pickupLocation } : {}),
-        ...(code(existing.data?.account_type) === "VIP" ? {} : { account_type: accountType, vip_price_per_lb: null }),
+        account_type: accountType, vip_price_per_lb: accountType === "VIP" ? vipPrice : null,
       };
       // Miroir chiffré des numéros (même règle que l'inscription : actif seulement si la clé est définie).
       if (process.env.PII_ENCRYPTION_KEY?.trim()) {
@@ -367,8 +375,36 @@ export async function POST(req: Request) {
       }
       const updated = await db.from("clients").update(row).eq("id", existing.data.id).select("id");
       if (updated.error) throw updated.error;
-      await audit("Fiche client Dokasav modifiée", `${customerCode} · ${fullname}`, "", customerCode);
+      const priceNote = vipPrice !== null && money(existing.data?.vip_price_per_lb) !== vipPrice ? ` · prix VIP ${vipPrice.toFixed(2)} USD/lb` : "";
+      await audit("Fiche client Dokasav modifiée", `${customerCode} · ${fullname}${priceNote}`, "", customerCode);
       return NextResponse.json({ ok: true, customer_code: customerCode });
+    }
+
+    // ── Colis : corrections, colis spécial, archives, prix VIP. Le statut des colis reste à STANDA. ──
+    const one = code(body?.package_id);
+    const scope = { codes, normalize: normalizeMcCode, audit };
+    if (action === "set_vip_price") {
+      const customerCode = normalizeMcCode(body?.customer_code);
+      if (!codes.has(customerCode)) return fail("Ce client ne fait pas partie des clients Dokasav.", 403);
+      const r = await setVipPrice(db, { customerCode, price: body?.price_per_lb, reprice: body?.reprice === true, audit });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
+    if (["update_parcel", "set_special_price", "mark_special", "archive_parcel"].includes(action) && !UUID.test(one)) return fail("Colis invalide.");
+    if (action === "update_parcel") {
+      const r = await updateParcel(db, { id: one, body: body ?? {}, ...scope });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
+    if (action === "set_special_price") {
+      const r = await setParcelSpecialPrice(db, { id: one, price: body?.price ?? null, ...scope });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
+    if (action === "mark_special") {
+      const r = await markParcelSpecial(db, { id: one, kind: body?.kind, note: body?.note, ...scope });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
+    if (action === "archive_parcel") {
+      const r = await archiveParcel(db, { id: one, archived: body?.archived !== false, by: `${partnerName(partner)} · Dokasav`, ...scope });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
     }
 
     // ── Facturer les colis disponibles d'un client (même moteur et même PDF que l'administration) ──

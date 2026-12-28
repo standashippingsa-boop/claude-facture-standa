@@ -14,6 +14,7 @@ import { DUPLICATE_CANCELLED_REASON, DUPLICATE_CANCELLED_REMISE, sendWithDuplica
 import { DOKASAV_LOGO } from "@/lib/invoice-brand";
 import { parsePaymentAmount } from "@/lib/invoice-payable";
 import { cn } from "@/lib/cn";
+import { MANUAL_SPECIAL_PACKAGE_KINDS } from "@/lib/special-package";
 
 /**
  * ESPACE PARTENAIRE DOKASAV — modèle « Comptoir » : l'accueil ouvre sur le
@@ -24,14 +25,14 @@ type Ville = { id: string; name: string };
 type ClientRow = {
   customer_code: string; fullname: string; surname: string; missing?: boolean;
   whatsapp?: string; phone?: string; email?: string; ville_id?: string; ville_name?: string;
-  account_type?: string; pickup_location?: string; created_at?: string | null;
+  account_type?: string; vip_price_per_lb?: number | null; pickup_location?: string; created_at?: string | null;
   transit: number; ready: number; unpriced?: number; pending_invoice?: number; invoiced: number; ready_usd: number; balance_usd: number; balance_htg: number;
 };
 type RecentPayment = { id: string; customer_code: string; name: string; invoice_number: string; amount: number; currency: string; method: string; created_at: string };
 type Parcel = {
   id: string; tracking: string; content: string; weight: number; quantity: number; status: string; archived: boolean;
   price_usd: number; tax_usd: number; price_htg?: number; tax_htg?: number; invoice_id: string | null; invoice_number: string; invoiceable: boolean;
-  special_pending: boolean; created_at: string; delivered_at: string | null;
+  special?: boolean; special_kind?: string; special_pending: boolean; created_at: string; delivered_at: string | null;
 };
 type InvoiceRow = {
   id: string; invoice_number: string; package_count: number; total_usd: number; total_htg: number; has_pdf: boolean;
@@ -66,6 +67,7 @@ const dueOf = (c: ClientRow) => c.balance_usd + c.ready_usd;
 const readAmount = (raw: string): number | null => raw.trim() ? parsePaymentAmount(raw) : 0;
 const MAX_PAY_INVOICES = 50;
 const MAX_DELIVER_PARCELS = 100;
+const lockedParcel = (p: Parcel) => Boolean(p.invoice_id) || p.status === "Livré" || p.status === "Facturé";
 
 async function api<T>(method: "GET" | "POST", query = "", body?: unknown): Promise<T> {
   const { data } = await supabase.auth.getSession();
@@ -299,7 +301,9 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
   const [detail, setDetail] = useState<Detail | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [tab, setTab] = useState<"colis" | "factures" | "paiements" | "historique">("colis");
-  const [dialog, setDialog] = useState<"pay" | "deliver" | null>(null);
+  const [dialog, setDialog] = useState<"pay" | "deliver" | "vip" | null>(null);
+  const [parcel, setParcel] = useState<Parcel | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   const [autoDone, setAutoDone] = useState(false);
 
   const load = useCallback(async () => {
@@ -336,6 +340,8 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
   const handable = counter.filter((p) => !(p.special_pending && !p.invoice_id)).length;
   const current = live.filter((p) => p.status !== "Livré");
   const delivered = live.filter((p) => p.status === "Livré");
+  const archived = detail.packages.filter((p) => p.archived);
+  const vip = c.account_type === "VIP" && Number(c.vip_price_per_lb) > 0;
   const openInvoices = detail.invoices.filter((i) => i.has_pdf && i.remaining_usd > 0.009);
   const balance = openInvoices.reduce((t, i) => t + i.remaining_usd, 0);
 
@@ -350,6 +356,9 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
           <div className="min-w-0 flex-1">
             <h1 className="text-[22px] font-extrabold leading-tight sm:text-[26px]">{fullName(c) || "Fiche à compléter"}</h1>
             <p className="mt-1 text-[15px] text-[#4F5B78]">{c.customer_code}{c.ville_name ? ` · ${c.ville_name}` : ""}</p>
+            {!c.missing && <button type="button" onClick={() => setDialog("vip")}
+              className={cn("mt-1.5 inline-flex h-11 items-center gap-2 rounded-xl border px-3 text-[15px] font-bold", vip ? "border-[#D4AF37] bg-[#FBF6E4] text-[#0E1B3D]" : "border-amber-300 bg-amber-50 text-amber-900")}>
+              <Pencil size={15} />{vip ? `VIP · ${usd(Number(c.vip_price_per_lb))} / lb` : "Prix par livre à fixer"}</button>}
             <p className="mt-0.5 text-[15px]">{[c.whatsapp && `WhatsApp ${c.whatsapp}`, c.phone && `Tél. ${c.phone}`].filter(Boolean).join(" · ") || <span className="text-[#4F5B78]">Aucun contact</span>}</p>
             {(c.email || c.pickup_location) && <p className="mt-0.5 truncate text-[14px] text-[#4F5B78]">{[c.email, c.pickup_location && `Retrait : ${c.pickup_location}`].filter(Boolean).join(" · ")}</p>}
           </div>
@@ -361,7 +370,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
         <div className="mt-4 grid gap-2 sm:grid-cols-[1.4fr_1fr_auto]">
           <button type="button" disabled={!handable} onClick={() => setDialog("deliver")}
             className="inline-flex h-14 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[17px] font-extrabold text-white hover:bg-[#1A2A55] disabled:opacity-40">
-            <Package size={20} />{handable ? `Remettre ${handable} colis` : counter.length ? "Prix à fixer par STANDA" : "Aucun colis au comptoir"}</button>
+            <Package size={20} />{handable ? `Remettre ${handable} colis` : counter.length ? "Prix des colis spéciaux à fixer" : "Aucun colis au comptoir"}</button>
           <button type="button" disabled={!openInvoices.length} onClick={() => setDialog("pay")}
             className="inline-flex h-14 items-center justify-center gap-2 rounded-xl border-2 border-[#0E1B3D] bg-white text-[17px] font-extrabold disabled:opacity-40">
             <Wallet size={20} />Encaisser</button>
@@ -380,18 +389,28 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
         </div>
 
         {(tab === "colis" || tab === "historique") && ((tab === "colis" ? current : delivered).length ? (tab === "colis" ? current : delivered).map((p) => (
-          <div key={p.id} className="flex items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
+          <button key={p.id} type="button" onClick={() => setParcel(p)} className="flex w-full items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 text-left first:border-t-0 hover:bg-[#F6F8FB] sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{p.tracking || "—"}</p>
               <p className="truncate text-[14px] text-[#4F5B78]">{p.content || "—"} · {p.weight ? `${p.weight} lb` : "—"} · {day(tab === "historique" ? p.delivered_at : p.created_at)}{p.invoice_number ? ` · ${p.invoice_number}` : ""}</p>
-              {p.special_pending && !p.invoice_id && <p className="text-[13px] font-bold text-amber-800">Colis spécial : prix à fixer par STANDA</p>}
+              {p.special_pending && !p.invoice_id && <p className="text-[13px] font-bold text-amber-800">Colis spécial : prix à fixer</p>}
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
               <span className="font-extrabold tabular-nums">{p.price_usd ? usd(p.price_usd + p.tax_usd) : "—"}</span>
               <StatusTag status={p.status} />
             </div>
-          </div>
+          </button>
         )) : <Empty>{tab === "colis" ? "Aucun colis en cours." : "Aucun colis remis."}</Empty>)}
+        {tab === "colis" && archived.length > 0 && (
+          <div className="border-t border-[#EEF1F6]">
+            <button type="button" onClick={() => setShowArchived((v) => !v)} className="h-12 w-full px-4 text-left font-bold text-[#4F5B78] sm:px-5">{showArchived ? "Masquer" : "Voir"} les colis archivés · {archived.length}</button>
+            {showArchived && archived.map((p) => (
+              <button key={p.id} type="button" onClick={() => setParcel(p)} className="flex w-full items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 text-left opacity-75 hover:bg-[#F6F8FB] sm:px-5">
+                <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.tracking || "—"}</span><span className="block truncate text-[14px] text-[#4F5B78]">{p.content || "—"} · archivé</span></span>
+              </button>
+            ))}
+          </div>
+        )}
 
         {tab === "factures" && (detail.invoices.length ? detail.invoices.map((i) => (
           <div key={i.id} className="flex items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
@@ -419,6 +438,8 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
 
       {dialog === "deliver" && <DeliverDialog parcels={counter} invoices={detail.invoices} onClose={() => setDialog(null)} onDone={finish} />}
       {dialog === "pay" && <PayDialog invoices={openInvoices} onClose={() => setDialog(null)} onDone={finish} />}
+      {dialog === "vip" && <VipDialog customerCode={c.customer_code} current={Number(c.vip_price_per_lb) || 0} onClose={() => setDialog(null)} onDone={finish} />}
+      {parcel && <ParcelDialog parcel={parcel} onClose={() => setParcel(null)} onDone={async () => { setParcel(null); await finish(); }} />}
     </section>
   );
 }
@@ -484,7 +505,7 @@ function DeliverDialog({ parcels, invoices, onClose, onDone }: { parcels: Parcel
         {parcels.map((p) => (
           <label key={p.id} className={cn("flex min-h-[48px] items-center gap-3 px-3 py-2.5", blocked(p) ? "opacity-60" : "cursor-pointer")}>
             <input type="checkbox" className="h-5 w-5 accent-[#0E1B3D]" checked={picked.has(p.id)} disabled={blocked(p)} onChange={() => toggle(p.id)} />
-            <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.tracking}</span><span className="block truncate text-[14px] text-[#4F5B78]">{blocked(p) ? "Prix à fixer par STANDA" : p.content || "—"}{p.invoice_number ? ` · ${p.invoice_number}` : ""}</span></span>
+            <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.tracking}</span><span className="block truncate text-[14px] text-[#4F5B78]">{blocked(p) ? "Colis spécial : prix à fixer" : p.content || "—"}{p.invoice_number ? ` · ${p.invoice_number}` : ""}</span></span>
             <span className="shrink-0 font-bold tabular-nums">{p.price_usd ? usd(p.price_usd + p.tax_usd) : "—"}</span>
           </label>
         ))}
@@ -585,14 +606,16 @@ function ClientForm({ mode, client, villes, onClose, onSaved }: {
   const [f, setF] = useState({
     customer_code: client?.customer_code ?? "", fullname: client?.fullname ?? "", surname: client?.surname ?? "",
     whatsapp: client?.whatsapp ?? "", phone: client?.phone ?? "", email: client?.email ?? "",
-    ville_id: client?.ville_id ?? "", account_type: client?.account_type === "Business" ? "Business" : client?.account_type === "VIP" ? "VIP" : "Personnel",
+    ville_id: client?.ville_id ?? "",
+    vip_price_per_lb: Number(client?.vip_price_per_lb) > 0 ? String(client?.vip_price_per_lb).replace(".", ",") : "",
   });
   const [busy, setBusy] = useState(false);
   const set = (key: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [key]: e.target.value });
   const save = async () => {
     setBusy(true);
     try {
-      const json = await api<{ customer_code: string }>("POST", "", { action: creating ? "create_client" : "update_client", ...f });
+      // Tous les clients Dokasav sont VIP : chacun a son propre prix au livre.
+      const json = await api<{ customer_code: string }>("POST", "", { action: creating ? "create_client" : "update_client", ...f, account_type: "VIP" });
       notify.success(creating ? "Client créé" : "Fiche enregistrée");
       onSaved(json.customer_code);
     } catch (e) { notify.error((e as Error).message); }
@@ -601,16 +624,11 @@ function ClientForm({ mode, client, villes, onClose, onSaved }: {
   const input = "h-12 w-full rounded-xl border border-[#D5DBE7] bg-white px-3 text-[16px] outline-none focus:border-[#0E1B3D] disabled:bg-[#F6F8FB]";
   return (
     <Modal title={creating ? "Nouveau client" : "Modifier la fiche"} busy={busy} onClose={onClose} footer={
-      <button type="button" disabled={busy || !f.fullname.trim() || !f.customer_code.trim()} onClick={save}
+      <button type="button" disabled={busy || !f.fullname.trim() || !f.customer_code.trim() || !f.vip_price_per_lb.trim()} onClick={save}
         className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Enregistrer</button>}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Code client MCPACK *"><input className={input} value={f.customer_code} onChange={set("customer_code")} placeholder="MC-12345" disabled={!creating || Boolean(client?.missing)} autoCapitalize="characters" /></Field>
-        <Field label="Type de compte">
-          <select className={input} value={f.account_type} onChange={set("account_type")} disabled={f.account_type === "VIP"}>
-            <option value="Personnel">Personnel</option><option value="Business">Business</option>
-            {f.account_type === "VIP" && <option value="VIP">VIP</option>}
-          </select>
-        </Field>
+        <Field label="Prix par livre (USD) *"><input className={input} value={f.vip_price_per_lb} onChange={set("vip_price_per_lb")} inputMode="decimal" placeholder="2,50" /></Field>
         <Field label="Prénom *"><input className={input} value={f.fullname} onChange={set("fullname")} /></Field>
         <Field label="Nom"><input className={input} value={f.surname} onChange={set("surname")} /></Field>
         <Field label="WhatsApp"><input className={input} value={f.whatsapp} onChange={set("whatsapp")} inputMode="tel" /></Field>
@@ -650,4 +668,103 @@ function Modal({ title, onClose, children, footer, busy = false }: { title: stri
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="block"><span className="text-[14px] font-bold text-[#4F5B78]">{label}</span><div className="mt-1">{children}</div></label>;
+}
+
+/* ───────────────────────── Prix VIP ───────────────────────── */
+
+function VipDialog({ customerCode, current, onClose, onDone }: { customerCode: string; current: number; onClose: () => void; onDone: () => Promise<void> }) {
+  const [price, setPrice] = useState(current > 0 ? String(current).replace(".", ",") : "");
+  const [reprice, setReprice] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const json = await api<{ repriced: number }>("POST", "", { action: "set_vip_price", customer_code: customerCode, price_per_lb: price, reprice });
+      notify.success(reprice && json.repriced ? `Prix enregistré · ${json.repriced} colis recalculés` : "Prix enregistré");
+      await onDone();
+    } catch (e) { notify.error((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Modal title="Prix par livre du client" busy={busy} onClose={onClose} footer={
+      <button type="button" disabled={busy || !price.trim()} onClick={save} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Enregistrer</button>}>
+      <Field label="Prix par livre (USD)">
+        <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="2,50" autoFocus
+          className="h-12 w-full rounded-xl border border-[#D5DBE7] px-4 text-[20px] font-extrabold tabular-nums outline-none focus:border-[#0E1B3D]" />
+      </Field>
+      <label className="mt-4 flex min-h-[48px] cursor-pointer items-center gap-3 rounded-xl border border-[#E3E7F0] px-3 py-2">
+        <input type="checkbox" className="h-5 w-5 accent-[#0E1B3D]" checked={reprice} onChange={(e) => setReprice(e.target.checked)} />
+        <span className="text-[15px] font-semibold">Recalculer ses colis au comptoir pas encore facturés</span>
+      </label>
+    </Modal>
+  );
+}
+
+/* ───────────────────────── Fiche d'un colis ───────────────────────── */
+
+function ParcelDialog({ parcel: p, onClose, onDone }: { parcel: Parcel; onClose: () => void; onDone: () => Promise<void> }) {
+  const locked = lockedParcel(p) || p.archived;
+  const [initial] = useState(() => ({
+    weight: p.weight ? String(p.weight).replace(".", ",") : "",
+    price_usd: p.price_usd ? String(p.price_usd).replace(".", ",") : "",
+    content: p.content,
+  }));
+  const [f, setF] = useState(initial);
+  const [kind, setKind] = useState("");
+  const [busy, setBusy] = useState(false);
+  // Seuls les champs touchés partent au serveur ; un prix ou un poids vidé ne change rien.
+  const edits = Object.fromEntries((Object.keys(f) as Array<keyof typeof f>)
+    .filter((k) => f[k] !== initial[k] && (k === "content" || f[k].trim() !== "")).map((k) => [k, f[k]]));
+  const run = async (body: Record<string, unknown>, done: string) => {
+    setBusy(true);
+    try { await api("POST", "", body); notify.success(done); await onDone(); }
+    catch (e) { notify.error((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  const save = async () => {
+    setBusy(true);
+    try {
+      // Colis spécial d'abord (il perd son prix au poids), puis le prix / poids saisis.
+      if (kind && !p.special) { await api("POST", "", { action: "mark_special", package_id: p.id, kind, note: kind === "Autre" ? f.content || "Autre" : "" }); setKind(""); }
+      if (Object.keys(edits).length) await api("POST", "", { action: "update_parcel", package_id: p.id, ...edits });
+      notify.success("Colis enregistré");
+      await onDone();
+    } catch (e) { notify.error((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  const set = (key: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [key]: e.target.value });
+  const input = "h-12 w-full rounded-xl border border-[#D5DBE7] bg-white px-3 text-[16px] outline-none focus:border-[#0E1B3D]";
+  return (
+    <Modal title={p.tracking || "Colis"} busy={busy} onClose={onClose} footer={locked
+      ? <button type="button" onClick={onClose} className="h-12 flex-1 rounded-xl border border-[#D5DBE7] font-bold">Fermer</button>
+      : <button type="button" disabled={busy || (!kind && !Object.keys(edits).length)} onClick={save}
+          className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Enregistrer</button>}>
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusTag status={p.status} />
+        {p.special && <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[13px] font-bold text-amber-900">Spécial{p.special_kind ? ` · ${p.special_kind}` : ""}</span>}
+        {p.invoice_number && <span className="text-[14px] font-semibold text-[#4F5B78]">Facture {p.invoice_number}</span>}
+      </div>
+      {locked ? (
+        <p className="mt-4 rounded-xl bg-[#F6F8FB] p-3 text-[15px]">{p.archived ? "Colis archivé." : "Colis facturé ou remis : il ne se modifie plus."}</p>
+      ) : (
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <Field label="Poids (lb)"><input className={input} value={f.weight} onChange={set("weight")} inputMode="decimal" /></Field>
+          <Field label={p.special ? "Prix spécial (USD)" : "Prix (USD)"}><input className={input} value={f.price_usd} onChange={set("price_usd")} inputMode="decimal" placeholder={p.special_pending ? "à fixer" : ""} /></Field>
+          <div className="col-span-2"><Field label="Contenu"><input className={input} value={f.content} onChange={set("content")} /></Field></div>
+          {!p.special && (
+            <div className="col-span-2"><Field label="Colis spécial ?">
+              <select className={input} value={kind} onChange={(e) => setKind(e.target.value)}>
+                <option value="">Non</option>
+                {MANUAL_SPECIAL_PACKAGE_KINDS.map((k) => <option key={k} value={k}>Oui · {k}</option>)}
+              </select>
+            </Field></div>
+          )}
+        </div>
+      )}
+      {!p.invoice_id && (
+        <button type="button" disabled={busy} onClick={() => run({ action: "archive_parcel", package_id: p.id, archived: !p.archived }, p.archived ? "Colis désarchivé" : "Colis archivé")}
+          className="mt-4 h-11 w-full rounded-xl font-bold text-[#B42318] underline underline-offset-2 disabled:opacity-40">{p.archived ? "Désarchiver" : "Archiver ce colis"}</button>
+      )}
+    </Modal>
+  );
 }

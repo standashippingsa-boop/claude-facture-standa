@@ -9,7 +9,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Pencil, Trash2, Plus, UserPlus, X, Copy, Check } from "@/components/icons";
-import { DupGroup, deleteClient, findDuplicateGroups, getClients, getVilles, logAction, mergeClients, upsertClient } from "@/lib/db";
+import { DupGroup, deleteClient, findDuplicateGroups, getClients, getVilles, logAction, mergeClients, upsertClient, addDokasavClientCode } from "@/lib/db";
 import { adminApi, useRole } from "@/lib/authx";
 import { Client, Ville } from "@/lib/types";
 import { dateFr } from "@/lib/utils";
@@ -53,6 +53,8 @@ export default function ClientsPage() {
   const [editing, setEditing] = useState<Client | null>(null);
   const [editDialog, setEditDialog] = useState<Client | null>(null);
   const [showForm, setShowForm] = useState(false);
+  // Nouveau client créé par STANDA pour Dokasav : il rejoint la liste Dokasav (compte VIP).
+  const [forDokasav, setForDokasav] = useState(false);
   const [search, setSearch] = useState("");
   // Deux listes, même moteur : clients STANDA et clients Ergens (Dokasav, Blic, clients Dokasav).
   const [group, setGroup] = useState<"standa" | "ergens">("standa");
@@ -116,7 +118,7 @@ export default function ClientsPage() {
     finally { setMerging(false); }
   };
 
-  const { register, handleSubmit, reset, watch, formState: { errors, isSubmitting } } =
+  const { register, handleSubmit, reset, watch, setValue, formState: { errors, isSubmitting } } =
     useForm<Form>({ resolver: zodResolver(schema) });
 
   const load = () => Promise.all([getClients(), getVilles(), getAgences().catch(() => [] as Agence[])])
@@ -131,15 +133,26 @@ export default function ClientsPage() {
   const ergensOf = (c: Client) => isErgens(c.customer_code, [c.fullname, c.surname].filter(Boolean).join(" "));
   const ergensCount = clients.filter(ergensOf).length;
 
-  const openNew = () => { setEditing(null); reset({ customer_code: "", fullname: "", whatsapp: "", pickup_location: "", email: "", ville_id: "", account_type: "Personnel", vip_price_per_lb: "" }); setShowForm(true); };
+  const openNew = () => {
+    const dokasav = group === "ergens" && isAdmin;
+    setEditing(null); setForDokasav(dokasav);
+    reset({ customer_code: "", fullname: "", whatsapp: "", pickup_location: "", email: "", ville_id: "", account_type: dokasav ? "VIP" : "Personnel", vip_price_per_lb: "" });
+    setShowForm(true);
+  };
   // Modification : fenêtre complète, recopie côté serveur dans colis, factures, retraits, connexion.
   const openEdit = (c: Client) => { if (c.id) { setShowForm(false); setEditDialog(c); return; } setEditing(c); reset({ ...c, email: c.email ?? "", ville_id: c.ville_id ?? "", account_type: c.account_type ?? "Personnel", vip_price_per_lb: c.vip_price_per_lb ? String(c.vip_price_per_lb) : "" }); setShowForm(true); };
 
   const onSubmit = async (f: Form) => {
     try {
+      if (!editing && forDokasav && f.account_type !== "VIP") { setNotice("Un client Dokasav est un compte VIP : choisissez VIP et son prix par livre."); return; }
       await upsertClient({ ...f, id: editing?.id, vip_price_per_lb: f.account_type === "VIP" ? Number(String(f.vip_price_per_lb ?? "").replace(",", ".")) : null } as Client);
+      let dokasavNote = "";
+      if (!editing && forDokasav) {
+        try { await addDokasavClientCode(f.customer_code); dokasavNote = " · ajouté aux clients Dokasav"; }
+        catch (e: any) { dokasavNote = ` · ajout à Dokasav impossible (${e?.message ?? e}) : ajoutez le code dans Paramètres › MCPACK et intégrations`; }
+      }
       setShowForm(false);
-      setNotice(editing ? `Client ${f.customer_code} modifié.` : `Client ${f.customer_code} ajouté.`);
+      setNotice(editing ? `Client ${f.customer_code} modifié.` : `Client ${f.customer_code} ajouté${dokasavNote}.`);
       load();
     } catch (e: any) {
       setNotice(e.message?.includes("duplicate") ? `Kòd "${f.customer_code}" egziste deja.` : "Erè: " + e.message);
@@ -352,6 +365,13 @@ export default function ClientsPage() {
               </label>
             )}
           </div>
+          {!editing && isAdmin && (
+            <label className="mt-4 flex items-center gap-2 text-sm font-semibold text-navy">
+              <input type="checkbox" className="h-4 w-4" checked={forDokasav}
+                onChange={(e) => { setForDokasav(e.target.checked); if (e.target.checked) setValue("account_type", "VIP"); }} />
+              Client Dokasav (compte VIP, visible dans l’espace Dokasav)
+            </label>
+          )}
           <div className="mt-4 flex gap-3">
             <button type="submit" className="btn" disabled={isSubmitting}>
               {isSubmitting ? "Enregistrement..." : "Enregistrer"}
