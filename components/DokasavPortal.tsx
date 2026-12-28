@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, FileText, HandCoins, LogOut, PackageCheck, Pencil, RefreshCw, Search, Truck, UserPlus, Users, X
+  ArrowLeft, Check, FileText, Home, LogOut, Package, Pencil, RefreshCw, Search, UserPlus, Users, Wallet, X
 } from "@/components/icons";
 import { Spinner } from "@/components/Loader";
 import { supabase } from "@/lib/supabase";
@@ -11,23 +11,26 @@ import { notify } from "@/lib/notify";
 import { openSecureDocument } from "@/lib/secure-document";
 import { PAYMENT_METHODS, currenciesForMethod } from "@/lib/payment-allocation";
 import { DUPLICATE_CANCELLED_REASON, DUPLICATE_CANCELLED_REMISE, sendWithDuplicateGuard } from "@/lib/duplicate-payment";
+import { DOKASAV_LOGO } from "@/lib/invoice-brand";
+import { parsePaymentAmount } from "@/lib/invoice-payable";
+import { cn } from "@/lib/cn";
 
 /**
- * ESPACE PARTENAIRE DOKASAV
- * Dokasav gère ici SES clients (liste Dokasav) : fiches, colis, factures,
- * encaissements et remises. Rien n'est lu directement dans la base : tout
- * passe par /api/dokasav-portal, qui refuse tout client hors de la liste.
+ * ESPACE PARTENAIRE DOKASAV — modèle « Comptoir » : l'accueil ouvre sur le
+ * travail du jour (remettre, encaisser, nouveau client). Tout passe par
+ * /api/dokasav-portal, qui refuse tout client hors de la liste Dokasav.
  */
 type Ville = { id: string; name: string };
 type ClientRow = {
   customer_code: string; fullname: string; surname: string; missing?: boolean;
   whatsapp?: string; phone?: string; email?: string; ville_id?: string; ville_name?: string;
   account_type?: string; pickup_location?: string; created_at?: string | null;
-  transit: number; ready: number; invoiced: number; ready_usd: number; balance_usd: number; balance_htg: number;
+  transit: number; ready: number; unpriced?: number; pending_invoice?: number; invoiced: number; ready_usd: number; balance_usd: number; balance_htg: number;
 };
+type RecentPayment = { id: string; customer_code: string; name: string; invoice_number: string; amount: number; currency: string; method: string; created_at: string };
 type Parcel = {
   id: string; tracking: string; content: string; weight: number; quantity: number; status: string; archived: boolean;
-  price_usd: number; tax_usd: number; invoice_id: string | null; invoice_number: string; invoiceable: boolean;
+  price_usd: number; tax_usd: number; price_htg?: number; tax_htg?: number; invoice_id: string | null; invoice_number: string; invoiceable: boolean;
   special_pending: boolean; created_at: string; delivered_at: string | null;
 };
 type InvoiceRow = {
@@ -37,15 +40,32 @@ type InvoiceRow = {
 type PaymentRow = { id: string; invoice_number: string; amount: number; currency: string; method: string; reference: string; received_by: string; created_at: string };
 type Detail = { client: ClientRow & { id?: string }; packages: Parcel[]; invoices: InvoiceRow[]; payments: PaymentRow[] };
 type Line = { amount: string; currency: "USD" | "HTG"; payment_method: string; payment_reference: string };
+type View = "home" | "remettre" | "encaisser" | "clients";
 
-const NAVY = "#14306b";
-const fmt = (n: number) => (Number(n) || 0).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const usd = (n: number) => "$" + (Number(n) || 0).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const htg = (n: number) => (Number(n) || 0).toLocaleString("fr-FR", { maximumFractionDigits: 0 }) + " HTG";
+const amountIn = (n: number, currency: string) => currency === "USD" ? usd(n) : htg(n);
 const day = (iso?: string | null) => {
   if (!iso) return "—";
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "—" : new Intl.DateTimeFormat("fr-FR", { timeZone: "America/Port-au-Prince", day: "2-digit", month: "short", year: "numeric" }).format(d);
 };
+const when = (iso?: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const ymd = (x: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Port-au-Prince" }).format(x);
+  const today = ymd(new Date()) === ymd(d);
+  return today ? "Aujourd’hui " + new Intl.DateTimeFormat("fr-FR", { timeZone: "America/Port-au-Prince", hour: "2-digit", minute: "2-digit" }).format(d) : day(iso);
+};
 const fullName = (c: { fullname?: string; surname?: string }) => [c.fullname, c.surname].filter(Boolean).join(" ").trim();
+const atCounterCount = (c: ClientRow) => c.ready + c.invoiced;
+/** Ce que le client doit pour remettre tous ses colis : solde des factures + colis pas encore facturés. */
+const dueOf = (c: ClientRow) => c.balance_usd + c.ready_usd;
+/** Montant saisi : vide → 0 ; illisible → null (bloque l'envoi). Accepte « 5 000 » et « 8 146,23 ». */
+const readAmount = (raw: string): number | null => raw.trim() ? parsePaymentAmount(raw) : 0;
+const MAX_PAY_INVOICES = 50;
+const MAX_DELIVER_PARCELS = 100;
 
 async function api<T>(method: "GET" | "POST", query = "", body?: unknown): Promise<T> {
   const { data } = await supabase.auth.getSession();
@@ -62,293 +82,497 @@ async function api<T>(method: "GET" | "POST", query = "", body?: unknown): Promi
   return json as T;
 }
 
-function statusTone(status: string) {
-  if (status === "Livré") return "bg-slate-100 text-slate-600";
-  if (status === "Facturé") return "bg-amber-100 text-amber-800";
-  if (status === "Disponible") return "bg-emerald-100 text-emerald-700";
-  return "bg-sky-100 text-sky-800";
-}
+const STATUS_TONE: Record<string, string> = {
+  "Disponible": "bg-emerald-100 text-emerald-800", "Facturé": "bg-amber-100 text-amber-900", "Livré": "bg-slate-200 text-slate-700",
+};
+const StatusTag = ({ status }: { status: string }) =>
+  <span className={cn("inline-block rounded-full px-2.5 py-0.5 text-[13px] font-bold", STATUS_TONE[status] ?? "bg-sky-100 text-sky-900")}>{status === "Disponible" || status === "Facturé" ? "Au comptoir" : status}</span>;
 
 export default function DokasavPortal() {
   const router = useRouter();
   const [me, setMe] = useState<{ name: string } | null>(null);
   const [villes, setVilles] = useState<Ville[]>([]);
   const [clients, setClients] = useState<ClientRow[]>([]);
+  const [recent, setRecent] = useState<RecentPayment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<View>("home");
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ code: string; action?: "pay" | "deliver" } | null>(null);
   const [form, setForm] = useState<{ mode: "create" | "update"; client?: ClientRow } | null>(null);
+  // Change après une modification de fiche : recharge le dossier ouvert.
+  const [detailRev, setDetailRev] = useState(0);
 
+  const seq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++seq.current;
     try {
-      const json = await api<{ me: { name: string }; villes: Ville[]; clients: ClientRow[] }>("GET");
-      setMe(json.me); setVilles(json.villes); setClients(json.clients); setError(null);
-    } catch (e) { setError((e as Error).message); }
-    finally { setLoading(false); }
+      const json = await api<{ me: { name: string }; villes: Ville[]; clients: ClientRow[]; recent_payments?: RecentPayment[] }>("GET");
+      if (mine !== seq.current) return; // une actualisation plus récente est en cours
+      setMe(json.me); setVilles(json.villes); setClients(json.clients); setRecent(json.recent_payments ?? []); setError(null);
+    } catch (e) { if (mine === seq.current) setError((e as Error).message); }
+    finally { if (mine === seq.current) setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
   const logout = async () => { await supabase.auth.signOut({ scope: "local" }); router.replace("/dokasav-login"); };
+  const go = (next: View) => { setOpen(null); setQuery(""); setView(next); window.scrollTo({ top: 0 }); void load(); };
+  const openClient = (code: string, action?: "pay" | "deliver") => { setDetailRev(0); setOpen({ code, action }); setQuery(""); window.scrollTo({ top: 0 }); };
 
-  const filtered = useMemo(() => {
+  const ready = useMemo(() => clients.filter((c) => atCounterCount(c) > 0).sort((a, b) => dueOf(b) - dueOf(a)), [clients]);
+  const owing = useMemo(() => clients.filter((c) => c.balance_usd > 0.01).sort((a, b) => b.balance_usd - a.balance_usd), [clients]);
+  const totals = useMemo(() => ({
+    parcels: ready.reduce((t, c) => t + atCounterCount(c), 0), balance: clients.reduce((t, c) => t + c.balance_usd, 0),
+  }), [clients, ready]);
+  const found = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const rows = [...clients].sort((a, b) => (b.balance_usd - a.balance_usd) || fullName(a).localeCompare(fullName(b)));
-    if (!q) return rows;
-    return rows.filter((c) => [c.customer_code, fullName(c), c.whatsapp, c.phone, c.ville_name].some((v) => String(v ?? "").toLowerCase().includes(q)));
+    if (!q) return [];
+    return clients.filter((c) => [c.customer_code, fullName(c), c.whatsapp, c.phone, c.ville_name].some((v) => String(v ?? "").toLowerCase().includes(q)));
   }, [clients, query]);
-  const totals = useMemo(() => clients.reduce((t, c) => ({
-    balance: t.balance + c.balance_usd, ready: t.ready + c.ready, transit: t.transit + c.transit
-  }), { balance: 0, ready: 0, transit: 0 }), [clients]);
+  const allSorted = useMemo(() => [...clients].sort((a, b) => fullName(a).localeCompare(fullName(b)) || a.customer_code.localeCompare(b.customer_code)), [clients]);
 
   return (
-    <div className="min-h-screen bg-[#eef2f8] text-ink">
-      <header className="sticky top-0 z-20 text-white shadow" style={{ background: NAVY }}>
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-lg font-black tracking-wide">Dokasav · Espace partenaire</p>
-            <p className="truncate text-xs text-blue-100">{me?.name ?? "…"} · vos clients, colis, factures et paiements</p>
+    <div className="min-h-screen bg-[#EEF1F6] text-[15px] text-[#0E1B3D]">
+      <header className={cn("bg-[#0E1B3D] text-white", !open && !query && view === "home" ? "pb-20 sm:pb-24" : "pb-4")}>
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 pt-3 sm:px-6">
+          <button type="button" onClick={() => go("home")} className="rounded-xl bg-white px-2.5 py-1.5" aria-label="Accueil Dokasav">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={DOKASAV_LOGO} alt="Dokasav Sèvis ak Boutik" className="block h-8 w-auto sm:h-9" />
+          </button>
+          <nav className="order-3 flex w-full gap-1 sm:order-none sm:ml-4 sm:w-auto">
+            {([["home", "Accueil", Home], ["clients", "Clients", Users]] as const).map(([key, label, Icon]) => (
+              <button key={key} type="button" onClick={() => go(key)}
+                className={cn("inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl px-4 font-bold sm:flex-none",
+                  !open && view === key ? "bg-white/15 text-white" : "text-white/75 hover:bg-white/10 hover:text-white")}>
+                <Icon size={18} />{label}
+              </button>
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-2">
+            <button type="button" className="grid h-11 w-11 place-items-center rounded-xl border border-white/20 hover:bg-white/10" onClick={() => { setLoading(true); void load(); }} aria-label="Actualiser"><RefreshCw size={18} /></button>
+            <button type="button" className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/20 px-3 font-semibold hover:bg-white/10" onClick={logout}><LogOut size={17} /><span className="hidden sm:inline">Quitter</span></button>
           </div>
-          <button type="button" className="rounded-xl bg-white/10 p-2 hover:bg-white/20" onClick={() => { setLoading(true); void load(); }} aria-label="Actualiser"><RefreshCw size={18} /></button>
-          <button type="button" className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 text-sm font-semibold hover:bg-white/20" onClick={logout}><LogOut size={16} /> Quitter</button>
+        </div>
+        <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6">
+          <label className="flex h-12 items-center gap-3 rounded-xl bg-[#1A2A55] px-4 text-[#C5CDE0] focus-within:ring-2 focus-within:ring-[#D4AF37] sm:max-w-xl">
+            <Search size={18} />
+            <input type="search" value={query} onChange={(e) => { setQuery(e.target.value); setOpen(null); }} placeholder="Chercher un client : nom, code ou téléphone"
+              aria-label="Chercher un client" className="min-w-0 flex-1 bg-transparent text-[16px] font-medium text-white outline-none placeholder:text-[#9AA6C2]" />
+            {query && <button type="button" onClick={() => setQuery("")} aria-label="Effacer la recherche" className="grid h-11 w-11 place-items-center rounded-lg hover:bg-white/10"><X size={16} /></button>}
+          </label>
+          {!open && !query && view === "home" && <h1 className="mt-5 text-[24px] font-extrabold tracking-tight sm:text-[30px]">Bonjour {me?.name?.split(" ")[0] ?? ""} — que faites-vous ?</h1>}
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-4 px-4 py-5">
-        {error && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+      <main className={cn("mx-auto max-w-6xl space-y-5 px-4 pb-10 sm:px-6", !open && !query && view === "home" ? "-mt-14 sm:-mt-16" : "pt-5")}>
+        {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 font-semibold text-red-800">{error}</div>}
 
-        {selected ? (
-          <ClientDetail code={selected} onBack={() => { setSelected(null); void load(); }}
-            onEdit={(client) => setForm({ mode: "update", client })} />
-        ) : (
+        {open ? (
+          <ClientDetail key={`${open.code}:${detailRev}`} code={open.code} autoAction={detailRev ? undefined : open.action} onBack={() => { setOpen(null); void load(); }}
+            onChanged={() => void load()} onEdit={(client) => setForm({ mode: "update", client })} />
+        ) : query ? (
+          <Panel title={`Résultats · ${found.length}`}>
+            {found.length ? found.map((c) => <ClientLine key={c.customer_code} c={c} onOpen={() => openClient(c.customer_code)} />)
+              : <Empty>Aucun client ne correspond à « {query} ».</Empty>}
+          </Panel>
+        ) : loading ? (
+          <div className="grid place-items-center rounded-2xl bg-white py-24"><Spinner /></div>
+        ) : view === "home" ? (
           <>
-            <section className="grid gap-3 sm:grid-cols-3">
-              <Stat label="Clients Dokasav" value={String(clients.length)} />
-              <Stat label="Solde dû par vos clients" value={`${fmt(totals.balance)} $`} tone="text-red-600" />
-              <Stat label="Colis disponibles à facturer" value={String(totals.ready)} sub={`${totals.transit} en route`} />
+            <section className="grid gap-3 sm:grid-cols-3 sm:gap-4">
+              <Tile icon={<Package size={28} />} title="Remettre des colis" accent onClick={() => go("remettre")}
+                sub={totals.parcels ? <><b className="text-[#1B7A45]">{totals.parcels} colis prêts</b> · {ready.length} client{ready.length > 1 ? "s" : ""}</> : "Aucun colis au comptoir"} />
+              <Tile icon={<Wallet size={28} />} title="Encaisser" onClick={() => go("encaisser")}
+                sub={totals.balance > 0.01 ? <><b className="text-[#B42318]">{usd(totals.balance)}</b> à recevoir</> : "Aucun solde dû"} />
+              <Tile icon={<UserPlus size={28} />} title="Nouveau client" onClick={() => setForm({ mode: "create" })} sub={`Créer une fiche · ${clients.length} clients`} />
             </section>
-
-            <section className="card p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-[220px] flex-1">
-                  <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input className="input pl-9" placeholder="Rechercher : code, nom, téléphone, ville" value={query} onChange={(e) => setQuery(e.target.value)} />
-                </div>
-                <button type="button" className="btn" onClick={() => setForm({ mode: "create" })}><UserPlus size={16} /> Nouveau client</button>
-              </div>
-
-              {loading ? <div className="grid place-items-center py-16"><Spinner /></div> : filtered.length === 0 ? (
-                <p className="py-12 text-center text-sm text-mute">{clients.length ? "Aucun client ne correspond à la recherche." : "Aucun client Dokasav pour le moment."}</p>
-              ) : (
-                <div className="mt-4 overflow-x-auto">
-                  <table className="w-full min-w-[720px] text-sm">
-                    <thead><tr className="border-b border-line text-left text-xs uppercase tracking-wide text-mute">
-                      <th className="py-2 pr-3">Client</th><th className="py-2 pr-3">Ville</th><th className="py-2 pr-3 text-right">En route</th>
-                      <th className="py-2 pr-3 text-right">Disponibles</th><th className="py-2 pr-3 text-right">Facturés</th><th className="py-2 text-right">Solde dû</th>
-                    </tr></thead>
-                    <tbody>
-                      {filtered.map((c) => (
-                        <tr key={c.customer_code} className="cursor-pointer border-b border-line/60 hover:bg-mist" onClick={() => setSelected(c.customer_code)}>
-                          <td className="py-2.5 pr-3"><p className="font-bold text-navy">{fullName(c) || <span className="italic text-mute">Fiche à compléter</span>}</p><p className="text-xs text-mute">{c.customer_code}{c.whatsapp ? ` · ${c.whatsapp}` : ""}</p></td>
-                          <td className="py-2.5 pr-3 text-xs">{c.ville_name || "—"}</td>
-                          <td className="py-2.5 pr-3 text-right">{c.transit || "·"}</td>
-                          <td className="py-2.5 pr-3 text-right">{c.ready ? <span className="font-bold text-emerald-700">{c.ready}</span> : "·"}</td>
-                          <td className="py-2.5 pr-3 text-right">{c.invoiced || "·"}</td>
-                          <td className={`py-2.5 text-right font-bold ${c.balance_usd > 0 ? "text-red-600" : "text-slate-400"}`}>{c.balance_usd > 0 ? `${fmt(c.balance_usd)} $` : "0"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
+            <div className="grid gap-5 lg:grid-cols-[1.7fr_1fr]">
+              <Panel title="Prêts à remettre" action={ready.length > 6 ? <button type="button" onClick={() => go("remettre")} className="inline-flex h-11 items-center px-2 font-bold underline underline-offset-2">Tout voir</button> : undefined}>
+                {ready.length ? ready.slice(0, 6).map((c) => <ReadyLine key={c.customer_code} c={c} onOpen={() => openClient(c.customer_code)} onDeliver={() => openClient(c.customer_code, "deliver")} />)
+                  : <Empty>Aucun colis au comptoir pour le moment.</Empty>}
+              </Panel>
+              <Panel title="Derniers paiements">
+                {recent.length ? recent.map((p) => (
+                  <button key={p.id} type="button" onClick={() => openClient(p.customer_code)} className="flex w-full items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 text-left first:border-t-0 hover:bg-[#F6F8FB] sm:px-5">
+                    <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.name}</span><span className="block text-[14px] text-[#4F5B78]">{p.method} · {when(p.created_at)}</span></span>
+                    <span className="font-extrabold tabular-nums text-[#1B7A45]">{amountIn(p.amount, p.currency)}</span>
+                  </button>
+                )) : <Empty>Aucun paiement enregistré.</Empty>}
+              </Panel>
+            </div>
           </>
+        ) : view === "remettre" ? (
+          <Panel title={`Prêts à remettre · ${ready.length} client${ready.length > 1 ? "s" : ""}`}>
+            {ready.length ? ready.map((c) => <ReadyLine key={c.customer_code} c={c} onOpen={() => openClient(c.customer_code)} onDeliver={() => openClient(c.customer_code, "deliver")} />)
+              : <Empty>Aucun colis au comptoir pour le moment.</Empty>}
+          </Panel>
+        ) : view === "encaisser" ? (
+          <Panel title={`À encaisser · ${usd(totals.balance)}`}>
+            {owing.length ? owing.map((c) => (
+              <div key={c.customer_code} className="flex items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
+                <button type="button" onClick={() => openClient(c.customer_code)} className="min-w-0 flex-1 text-left">
+                  <span className="block truncate text-[16px] font-bold">{fullName(c) || c.customer_code}</span>
+                  <span className="block text-[14px] text-[#4F5B78]">{c.customer_code} · doit <b className="text-[#B42318]">{usd(c.balance_usd)}</b></span>
+                </button>
+                <button type="button" onClick={() => openClient(c.customer_code, "pay")} className="h-11 shrink-0 rounded-xl bg-[#0E1B3D] px-4 font-bold text-white hover:bg-[#1A2A55]">Encaisser</button>
+              </div>
+            )) : <Empty>Aucun client ne doit d’argent.</Empty>}
+          </Panel>
+        ) : (
+          <Panel title={`Tous les clients · ${clients.length}`} action={<button type="button" onClick={() => setForm({ mode: "create" })} className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#D4AF37] px-3 font-bold text-[#0E1B3D]"><UserPlus size={16} />Nouveau</button>}>
+            {allSorted.length ? allSorted.map((c) => <ClientLine key={c.customer_code} c={c} onOpen={() => openClient(c.customer_code)} />) : <Empty>Aucun client Dokasav pour le moment.</Empty>}
+          </Panel>
         )}
       </main>
 
       {form && (
         <ClientForm mode={form.mode} client={form.client} villes={villes} onClose={() => setForm(null)}
-          onSaved={(customerCode) => { setForm(null); void load(); setSelected(customerCode); }} />
+          onSaved={(customerCode) => {
+            setForm(null); void load();
+            if (open?.code === customerCode) setDetailRev((n) => n + 1); else openClient(customerCode);
+          }} />
       )}
     </div>
   );
 }
 
-function Stat({ label, value, sub, tone = "text-navy" }: { label: string; value: string; sub?: string; tone?: string }) {
+/* ───────────────────────── Blocs de l'accueil ───────────────────────── */
+
+function Tile({ icon, title, sub, onClick, accent = false }: { icon: ReactNode; title: string; sub: ReactNode; onClick: () => void; accent?: boolean }) {
   return (
-    <div className="card p-4">
-      <p className="text-xs font-semibold uppercase tracking-wide text-mute">{label}</p>
-      <p className={`mt-1 text-2xl font-black ${tone}`}>{value}</p>
-      {sub && <p className="text-xs text-mute">{sub}</p>}
+    <button type="button" onClick={onClick}
+      className={cn("flex items-center gap-4 rounded-2xl bg-white p-4 text-left shadow-[0_10px_30px_rgba(14,27,61,0.12)] transition hover:-translate-y-0.5 hover:shadow-[0_14px_34px_rgba(14,27,61,0.16)] sm:flex-col sm:items-start sm:gap-2.5 sm:p-5",
+        accent && "border-l-[5px] border-[#D4AF37] sm:border-l-0 sm:border-t-[5px]")}>
+      <span className="shrink-0 text-[#0E1B3D]">{icon}</span>
+      <span className="min-w-0">
+        <span className="block text-[18px] font-extrabold sm:text-[20px]">{title}</span>
+        <span className="block text-[14px] text-[#4F5B78] sm:text-[15px]">{sub}</span>
+      </span>
+    </button>
+  );
+}
+
+function Panel({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="overflow-hidden rounded-2xl bg-white">
+      <div className="flex items-center gap-3 px-4 pb-2 pt-4 sm:px-5"><h2 className="flex-1 text-[18px] font-extrabold">{title}</h2>{action}</div>
+      <div>{children}</div>
+    </section>
+  );
+}
+
+const Empty = ({ children }: { children: ReactNode }) => <p className="px-5 py-10 text-center text-[15px] text-[#4F5B78]">{children}</p>;
+
+function ReadyLine({ c, onOpen, onDeliver }: { c: ClientRow; onOpen: () => void; onDeliver: () => void }) {
+  const n = atCounterCount(c);
+  const due = dueOf(c);
+  return (
+    <div className="flex items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
+      <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
+        <span className="block truncate text-[16px] font-bold">{fullName(c) || c.customer_code}</span>
+        <span className="block text-[14px] text-[#4F5B78]">{c.customer_code} · {n} colis · {due > 0.01 ? <>à payer <b className="text-[#B42318]">{usd(due)}</b></> : null}{c.unpriced || c.pending_invoice ? <>{due > 0.01 ? " · " : ""}<b className="text-amber-800">{[c.unpriced && `${c.unpriced} prix à fixer`, c.pending_invoice && "facture en attente"].filter(Boolean).join(" · ")}</b></> : due > 0.01 ? null : <b className="text-[#1B7A45]">déjà payé</b>}</span>
+      </button>
+      <button type="button" onClick={onDeliver} className="h-11 shrink-0 rounded-xl bg-[#0E1B3D] px-4 font-bold text-white hover:bg-[#1A2A55]">Remettre</button>
     </div>
+  );
+}
+
+function ClientLine({ c, onOpen }: { c: ClientRow; onOpen: () => void }) {
+  const n = atCounterCount(c);
+  return (
+    <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 text-left first:border-t-0 hover:bg-[#F6F8FB] sm:px-5">
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[16px] font-bold">{fullName(c) || <span className="italic text-[#4F5B78]">Fiche à compléter</span>}</span>
+        <span className="block truncate text-[14px] text-[#4F5B78]">{c.customer_code}{c.ville_name ? ` · ${c.ville_name}` : ""}{c.whatsapp ? ` · ${c.whatsapp}` : ""}</span>
+      </span>
+      <span className="shrink-0 text-right">
+        <span className={cn("block font-extrabold tabular-nums", c.balance_usd > 0.01 ? "text-[#B42318]" : "text-[#4F5B78]")}>{c.balance_usd > 0.01 ? usd(c.balance_usd) : "À jour"}</span>
+        <span className={cn("block text-[13px] font-bold", n ? "text-[#1B7A45]" : "text-[#4F5B78]")}>{n ? `${n} au comptoir` : c.transit ? `${c.transit} en route` : "—"}</span>
+      </span>
+    </button>
   );
 }
 
 /* ───────────────────────── Dossier d'un client ───────────────────────── */
 
-function ClientDetail({ code, onBack, onEdit }: { code: string; onBack: () => void; onEdit: (client: ClientRow) => void }) {
+function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: string; autoAction?: "pay" | "deliver"; onBack: () => void; onEdit: (client: ClientRow) => void; onChanged: () => void }) {
   const [detail, setDetail] = useState<Detail | null>(null);
-  const [tab, setTab] = useState<"colis" | "factures" | "paiements">("colis");
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [pickedInvoices, setPickedInvoices] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState(false);
-  const [payFor, setPayFor] = useState<{ kind: "invoices" } | { kind: "deliver" } | null>(null);
-  const [showDelivered, setShowDelivered] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [tab, setTab] = useState<"colis" | "factures" | "paiements" | "historique">("colis");
+  const [dialog, setDialog] = useState<"pay" | "deliver" | null>(null);
+  const [autoDone, setAutoDone] = useState(false);
 
   const load = useCallback(async () => {
-    try {
-      const json = await api<Detail>("GET", `?client=${encodeURIComponent(code)}`);
-      setDetail(json); setPicked(new Set()); setPickedInvoices(new Set());
-    } catch (e) { notify.error((e as Error).message); }
+    try { setDetail(await api<Detail>("GET", `?client=${encodeURIComponent(code)}`)); setFailed(null); }
+    catch (e) { setFailed((e as Error).message); }
   }, [code]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!detail || !autoAction || autoDone) return;
+    setAutoDone(true);
+    const live = detail.packages.filter((p) => !p.archived);
+    const possible = autoAction === "deliver"
+      ? live.some((p) => (p.status === "Disponible" || p.status === "Facturé") && !(p.special_pending && !p.invoice_id))
+      : detail.invoices.some((i) => i.has_pdf && i.remaining_usd > 0.009);
+    if (possible) setDialog(autoAction);
+    else notify.info(autoAction === "deliver" ? "Plus aucun colis au comptoir pour ce client." : "Ce client n’a plus de solde à payer.");
+  }, [detail, autoAction, autoDone]);
+  const finish = async () => { setDialog(null); await load(); onChanged(); };
 
-  if (!detail) return <div className="card grid place-items-center py-20"><Spinner /></div>;
+  if (!detail) return (
+    <div className="grid place-items-center gap-4 rounded-2xl bg-white px-4 py-20 text-center">
+      {failed ? <>
+        <p className="font-semibold text-red-800">{failed}</p>
+        <div className="flex gap-2">
+          <button type="button" onClick={onBack} className="h-11 rounded-xl border border-[#D5DBE7] px-4 font-bold">Retour</button>
+          <button type="button" onClick={() => { setFailed(null); void load(); }} className="h-11 rounded-xl bg-[#0E1B3D] px-4 font-bold text-white">Réessayer</button>
+        </div>
+      </> : <Spinner />}
+    </div>
+  );
   const c = detail.client;
-  const atCounter = detail.packages.filter((p) => !p.archived && (p.status === "Disponible" || p.status === "Facturé"));
-  const visible = detail.packages.filter((p) => !p.archived && (showDelivered || p.status !== "Livré"));
-  const pickedRows = atCounter.filter((p) => picked.has(p.id));
-  const canInvoice = pickedRows.length > 0 && pickedRows.every((p) => p.invoiceable);
-  const openInvoices = detail.invoices.filter((i) => i.has_pdf && i.remaining_usd > 0);
+  const live = detail.packages.filter((p) => !p.archived);
+  const counter = live.filter((p) => p.status === "Disponible" || p.status === "Facturé");
+  const handable = counter.filter((p) => !(p.special_pending && !p.invoice_id)).length;
+  const current = live.filter((p) => p.status !== "Livré");
+  const delivered = live.filter((p) => p.status === "Livré");
+  const openInvoices = detail.invoices.filter((i) => i.has_pdf && i.remaining_usd > 0.009);
   const balance = openInvoices.reduce((t, i) => t + i.remaining_usd, 0);
-  const toggle = (set: Set<string>, id: string) => { const next = new Set(set); if (next.has(id)) next.delete(id); else next.add(id); return next; };
 
-  const invoiceSelection = async () => {
+  const tabs = [["colis", `Colis · ${current.length}`], ["factures", `Factures · ${detail.invoices.length}`], ["paiements", `Paiements · ${detail.payments.length}`], ["historique", `Remis · ${delivered.length}`]] as const;
+
+  return (
+    <section className="space-y-4">
+      <button type="button" className="inline-flex h-11 items-center gap-2 rounded-xl px-1 font-bold" onClick={onBack}><ArrowLeft size={18} /> Retour</button>
+
+      <div className="rounded-2xl bg-white p-4 sm:p-5">
+        <div className="flex flex-wrap items-start gap-4">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[22px] font-extrabold leading-tight sm:text-[26px]">{fullName(c) || "Fiche à compléter"}</h1>
+            <p className="mt-1 text-[15px] text-[#4F5B78]">{c.customer_code}{c.ville_name ? ` · ${c.ville_name}` : ""}</p>
+            <p className="mt-0.5 text-[15px]">{[c.whatsapp && `WhatsApp ${c.whatsapp}`, c.phone && `Tél. ${c.phone}`].filter(Boolean).join(" · ") || <span className="text-[#4F5B78]">Aucun contact</span>}</p>
+            {(c.email || c.pickup_location) && <p className="mt-0.5 truncate text-[14px] text-[#4F5B78]">{[c.email, c.pickup_location && `Retrait : ${c.pickup_location}`].filter(Boolean).join(" · ")}</p>}
+          </div>
+          <div className="text-right">
+            <p className="text-[14px] font-semibold text-[#4F5B78]">Solde dû</p>
+            <p className={cn("text-[26px] font-extrabold tabular-nums", balance > 0.01 ? "text-[#B42318]" : "text-[#1B7A45]")}>{balance > 0.01 ? usd(balance) : "À jour"}</p>
+          </div>
+        </div>
+        <div className="mt-4 grid gap-2 sm:grid-cols-[1.4fr_1fr_auto]">
+          <button type="button" disabled={!handable} onClick={() => setDialog("deliver")}
+            className="inline-flex h-14 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[17px] font-extrabold text-white hover:bg-[#1A2A55] disabled:opacity-40">
+            <Package size={20} />{handable ? `Remettre ${handable} colis` : counter.length ? "Prix à fixer par STANDA" : "Aucun colis au comptoir"}</button>
+          <button type="button" disabled={!openInvoices.length} onClick={() => setDialog("pay")}
+            className="inline-flex h-14 items-center justify-center gap-2 rounded-xl border-2 border-[#0E1B3D] bg-white text-[17px] font-extrabold disabled:opacity-40">
+            <Wallet size={20} />Encaisser</button>
+          <button type="button" onClick={() => onEdit({ ...c, transit: 0, ready: 0, invoiced: 0, ready_usd: 0, balance_usd: 0, balance_htg: 0 })}
+            className="inline-flex h-14 items-center justify-center gap-2 rounded-xl border border-[#D5DBE7] px-5 font-bold">
+            <Pencil size={17} />{c.missing ? "Créer la fiche" : "Modifier"}</button>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl bg-white">
+        <div className="flex overflow-x-auto border-b border-[#EEF1F6] px-2" role="tablist">
+          {tabs.map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+              className={cn("h-12 shrink-0 border-b-[3px] px-4 text-[15px] font-bold", tab === key ? "border-[#D4AF37] text-[#0E1B3D]" : "border-transparent text-[#4F5B78]")}>{label}</button>
+          ))}
+        </div>
+
+        {(tab === "colis" || tab === "historique") && ((tab === "colis" ? current : delivered).length ? (tab === "colis" ? current : delivered).map((p) => (
+          <div key={p.id} className="flex items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-bold">{p.tracking || "—"}</p>
+              <p className="truncate text-[14px] text-[#4F5B78]">{p.content || "—"} · {p.weight ? `${p.weight} lb` : "—"} · {day(tab === "historique" ? p.delivered_at : p.created_at)}{p.invoice_number ? ` · ${p.invoice_number}` : ""}</p>
+              {p.special_pending && !p.invoice_id && <p className="text-[13px] font-bold text-amber-800">Colis spécial : prix à fixer par STANDA</p>}
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              <span className="font-extrabold tabular-nums">{p.price_usd ? usd(p.price_usd + p.tax_usd) : "—"}</span>
+              <StatusTag status={p.status} />
+            </div>
+          </div>
+        )) : <Empty>{tab === "colis" ? "Aucun colis en cours." : "Aucun colis remis."}</Empty>)}
+
+        {tab === "factures" && (detail.invoices.length ? detail.invoices.map((i) => (
+          <div key={i.id} className="flex items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-bold">{i.invoice_number}</p>
+              <p className="text-[14px] text-[#4F5B78]">{day(i.created_at)} · {i.package_count} colis · total {usd(i.total_usd)}</p>
+            </div>
+            {!i.has_pdf ? <span className="shrink-0 text-right font-bold text-[#4F5B78]">en attente</span>
+              : <span className={cn("shrink-0 text-right font-extrabold tabular-nums", i.remaining_usd > 0.009 ? "text-[#B42318]" : "text-[#1B7A45]")}>{i.remaining_usd > 0.009 ? `reste ${usd(i.remaining_usd)}` : "Payée"}</span>}
+            {i.has_pdf && <button type="button" aria-label={`Ouvrir la facture ${i.invoice_number}`} onClick={() => openSecureDocument("invoice", i.id).catch((e) => notify.error((e as Error).message))}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D5DBE7] hover:bg-[#F6F8FB]"><FileText size={18} /></button>}
+          </div>
+        )) : <Empty>Aucune facture.</Empty>)}
+
+        {tab === "paiements" && (detail.payments.length ? detail.payments.map((p) => (
+          <div key={p.id} className="flex items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
+            <div className="min-w-0 flex-1">
+              <p className="font-bold">{p.method}{p.reference ? ` · ${p.reference}` : ""}</p>
+              <p className="truncate text-[14px] text-[#4F5B78]">{when(p.created_at)} · {p.invoice_number}{p.received_by ? ` · ${p.received_by}` : ""}</p>
+            </div>
+            <span className="shrink-0 font-extrabold tabular-nums text-[#1B7A45]">{amountIn(p.amount, p.currency)}</span>
+          </div>
+        )) : <Empty>Aucun paiement.</Empty>)}
+      </div>
+
+      {dialog === "deliver" && <DeliverDialog parcels={counter} invoices={detail.invoices} onClose={() => setDialog(null)} onDone={finish} />}
+      {dialog === "pay" && <PayDialog invoices={openInvoices} onClose={() => setDialog(null)} onDone={finish} />}
+    </section>
+  );
+}
+
+/* ───────────────────────── Remise ───────────────────────── */
+
+function DeliverDialog({ parcels, invoices, onClose, onDone }: { parcels: Parcel[]; invoices: InvoiceRow[]; onClose: () => void; onDone: () => Promise<void> }) {
+  const blocked = (p: Parcel) => p.special_pending && !p.invoice_id;
+  const deliverable = parcels.filter((p) => !blocked(p));
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(deliverable.slice(0, MAX_DELIVER_PARCELS).map((p) => p.id)));
+  const [line, setLine] = useState<Line>({ amount: "", currency: "HTG", payment_method: "Espèces", payment_reference: "" });
+  const [busy, setBusy] = useState(false);
+  const rows = deliverable.filter((p) => picked.has(p.id));
+  const invoiceIds = new Set(rows.map((p) => p.invoice_id).filter(Boolean) as string[]);
+  const fromInvoices = invoices.filter((i) => invoiceIds.has(i.id));
+  const due = {
+    usd: rows.filter((p) => !p.invoice_id).reduce((t, p) => t + p.price_usd + p.tax_usd, 0) + fromInvoices.reduce((t, i) => t + i.remaining_usd, 0),
+    htg: rows.filter((p) => !p.invoice_id).reduce((t, p) => t + (p.price_htg ?? 0) + (p.tax_htg ?? 0), 0) + fromInvoices.reduce((t, i) => t + i.remaining_htg, 0),
+  };
+  const toInvoice = rows.filter((p) => !p.invoice_id);
+  const parsed = readAmount(line.amount);
+  const amount = parsed ?? 0;
+  const invalid = parsed === null;
+  const unknownPrice = rows.some((p) => !p.invoice_id && p.price_usd + p.tax_usd <= 0);
+  const showPayment = due.usd > 0.009 || unknownPrice;
+  const tooMany = rows.length > MAX_DELIVER_PARCELS;
+  const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const allPicked = deliverable.length > 0 && rows.length >= Math.min(deliverable.length, MAX_DELIVER_PARCELS);
+  // Plus rien à payer : on vide un montant devenu invisible pour ne pas l'envoyer en douce.
+  useEffect(() => { if (!showPayment && line.amount) setLine((l) => ({ ...l, amount: "" })); }, [showPayment, line.amount]);
+
+  const run = async (kind: "deliver" | "invoice") => {
+    if (invalid) { notify.error("Montant illisible. Exemple : 5000 ou 8146,23."); return; }
     setBusy(true);
     try {
-      const json = await api<{ invoice: { invoice_number: string } }>("POST", "", { action: "invoice_parcels", package_ids: pickedRows.map((p) => p.id) });
-      notify.success(`Facture ${json.invoice.invoice_number} créée`);
-      await load(); setTab("factures");
+      if (kind === "invoice") {
+        const json = await api<{ invoice: { invoice_number: string } }>("POST", "", { action: "invoice_parcels", package_ids: toInvoice.map((p) => p.id) });
+        notify.success(`Facture ${json.invoice.invoice_number} créée`);
+      } else {
+        await api("POST", "", { action: "counter_deliver", mode: "livrer", package_ids: rows.map((p) => p.id), lines: amount > 0 ? [line] : [] });
+        notify.success(`${rows.length} colis remis`);
+      }
+      await onDone();
     } catch (e) { notify.error((e as Error).message); }
     finally { setBusy(false); }
   };
 
   return (
-    <section className="space-y-4">
-      <button type="button" className="inline-flex items-center gap-1.5 text-sm font-semibold text-navy" onClick={onBack}><ArrowLeft size={16} /> Tous les clients</button>
-
-      <div className="card flex flex-wrap items-start gap-4 p-4">
-        <div className="min-w-0 flex-1">
-          <p className="text-xl font-black text-navy">{fullName(c) || "Fiche à compléter"}</p>
-          <p className="text-sm text-mute">{c.customer_code} · {c.account_type || "Personnel"}{c.ville_name ? ` · ${c.ville_name}` : ""}</p>
-          <p className="mt-1 text-sm">{[c.whatsapp && `WhatsApp ${c.whatsapp}`, c.phone && `Tél. ${c.phone}`, c.email].filter(Boolean).join(" · ") || <span className="text-mute">Aucun contact</span>}</p>
-          {c.pickup_location && <p className="text-xs text-mute">Retrait : {c.pickup_location}</p>}
+    <Modal title="Remettre au client" busy={busy} onClose={onClose} footer={<>
+      {toInvoice.length > 0 && toInvoice.every((p) => p.invoiceable) && <button type="button" disabled={busy || amount > 0 || invalid || tooMany} title={amount > 0 ? "Videz le montant pour facturer sans encaisser" : undefined} onClick={() => run("invoice")} className="h-12 rounded-xl px-3 font-bold text-[#0E1B3D] underline underline-offset-2 disabled:opacity-40">Facturer sans remettre</button>}
+      <button type="button" disabled={busy || !rows.length || invalid || tooMany} onClick={() => run("deliver")} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">
+        {busy ? <Spinner /> : <Check size={18} />}Remettre {rows.length} colis{amount > 0 ? ` · ${amountIn(amount, line.currency)}` : ""}</button>
+    </>}>
+      {deliverable.length > 1 && (
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-[14px] font-bold text-[#4F5B78]">{rows.length} / {deliverable.length} choisis</span>
+          <button type="button" className="h-11 rounded-xl px-3 font-bold underline underline-offset-2"
+            onClick={() => setPicked(allPicked ? new Set() : new Set(deliverable.slice(0, MAX_DELIVER_PARCELS).map((p) => p.id)))}>{allPicked ? "Aucun" : "Tout choisir"}</button>
         </div>
-        <div className="text-right">
-          <p className="text-xs font-semibold uppercase text-mute">Solde dû</p>
-          <p className={`text-2xl font-black ${balance > 0 ? "text-red-600" : "text-emerald-700"}`}>{fmt(balance)} $</p>
-        </div>
-        <button type="button" className="btn btn-ghost" onClick={() => onEdit({ ...c, transit: 0, ready: 0, invoiced: 0, ready_usd: 0, balance_usd: 0, balance_htg: 0 })}>
-          <Pencil size={15} /> {c.missing ? "Créer la fiche" : "Modifier"}
-        </button>
-      </div>
-
-      <div className="flex gap-1 rounded-xl bg-white p-1 shadow-sm">
-        {([["colis", `Colis (${visible.length})`], ["factures", `Factures (${detail.invoices.length})`], ["paiements", `Paiements (${detail.payments.length})`]] as const).map(([key, label]) => (
-          <button key={key} type="button" onClick={() => setTab(key)}
-            className={`flex-1 rounded-lg px-3 py-2 text-sm font-semibold ${tab === key ? "bg-navy text-white" : "text-navy hover:bg-mist"}`}>{label}</button>
+      )}
+      {tooMany && <p role="alert" className="mb-2 rounded-xl bg-amber-50 p-3 text-[14px] font-semibold text-amber-900">{MAX_DELIVER_PARCELS} colis au maximum par remise.</p>}
+      <div className="divide-y divide-[#EEF1F6] rounded-xl border border-[#E3E7F0]">
+        {parcels.map((p) => (
+          <label key={p.id} className={cn("flex min-h-[48px] items-center gap-3 px-3 py-2.5", blocked(p) ? "opacity-60" : "cursor-pointer")}>
+            <input type="checkbox" className="h-5 w-5 accent-[#0E1B3D]" checked={picked.has(p.id)} disabled={blocked(p)} onChange={() => toggle(p.id)} />
+            <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.tracking}</span><span className="block truncate text-[14px] text-[#4F5B78]">{blocked(p) ? "Prix à fixer par STANDA" : p.content || "—"}{p.invoice_number ? ` · ${p.invoice_number}` : ""}</span></span>
+            <span className="shrink-0 font-bold tabular-nums">{p.price_usd ? usd(p.price_usd + p.tax_usd) : "—"}</span>
+          </label>
         ))}
       </div>
+      <div className="mt-4 flex items-baseline justify-between rounded-xl bg-[#F6F8FB] px-4 py-3">
+        <span className="font-bold">À payer</span>
+        <span className="text-right"><b className="text-[20px] tabular-nums">{usd(due.usd)}</b>{due.htg > 0 && <span className="block text-[14px] text-[#4F5B78]">≈ {htg(due.htg)}</span>}</span>
+      </div>
+      {unknownPrice && <p className="mt-2 text-[14px] font-semibold text-amber-800">Un colis choisi n’a pas encore de prix : le total peut être incomplet.</p>}
+      {showPayment && <PaymentFields line={line} setLine={setLine} dueUsd={due.usd} dueHtg={due.htg} invalid={invalid} optional />}
+    </Modal>
+  );
+}
 
-      {tab === "colis" && (
-        <div className="card p-4">
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <label className="mr-auto inline-flex items-center gap-2 text-xs text-mute"><input type="checkbox" checked={showDelivered} onChange={(e) => setShowDelivered(e.target.checked)} /> Afficher les colis livrés</label>
-            <button type="button" className="btn btn-ghost" disabled={!canInvoice || busy} onClick={invoiceSelection}><FileText size={15} /> Facturer ({pickedRows.length})</button>
-            <button type="button" className="btn" disabled={!pickedRows.length || busy} onClick={() => setPayFor({ kind: "deliver" })}><Truck size={15} /> Remettre au client</button>
+/* ───────────────────────── Encaissement ───────────────────────── */
+
+function PayDialog({ invoices: all, onClose, onDone }: { invoices: InvoiceRow[]; onClose: () => void; onDone: () => Promise<void> }) {
+  // Le serveur accepte 50 factures par paiement : on règle d'abord les plus anciennes.
+  const invoices = useMemo(() => [...all].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).slice(0, MAX_PAY_INVOICES), [all]);
+  const [line, setLine] = useState<Line>({ amount: "", currency: "HTG", payment_method: "Espèces", payment_reference: "" });
+  const [busy, setBusy] = useState(false);
+  const dueUsd = invoices.reduce((t, i) => t + i.remaining_usd, 0);
+  const dueHtg = invoices.reduce((t, i) => t + i.remaining_htg, 0);
+  const parsed = readAmount(line.amount);
+  const amount = parsed ?? 0;
+  const confirm = async () => {
+    if (parsed === null) { notify.error("Montant illisible. Exemple : 5000 ou 8146,23."); return; }
+    setBusy(true);
+    try {
+      await api("POST", "", { action: "record_payment", invoice_ids: invoices.map((i) => i.id), lines: [line] });
+      notify.success("Paiement enregistré");
+      await onDone();
+    } catch (e) { notify.error((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Modal title="Encaisser" busy={busy} onClose={onClose} footer={
+      <button type="button" disabled={busy || amount <= 0} onClick={confirm} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">
+        {busy ? <Spinner /> : <Check size={18} />}Enregistrer{amount > 0 ? ` · ${amountIn(amount, line.currency)}` : ""}</button>}>
+      <div className="flex items-baseline justify-between rounded-xl bg-[#F6F8FB] px-4 py-3">
+        <span className="font-bold">Solde dû · {invoices.length} facture{invoices.length > 1 ? "s" : ""}</span>
+        <span className="text-right"><b className="text-[20px] tabular-nums text-[#B42318]">{usd(dueUsd)}</b><span className="block text-[14px] text-[#4F5B78]">≈ {htg(dueHtg)}</span></span>
+      </div>
+      {all.length > invoices.length && <p className="mt-2 text-[14px] font-semibold text-amber-800">{invoices.length} plus anciennes factures sur {all.length} : encaissez à nouveau pour le reste.</p>}
+      <PaymentFields line={line} setLine={setLine} dueUsd={dueUsd} dueHtg={dueHtg} invalid={parsed === null} />
+    </Modal>
+  );
+}
+
+function PaymentFields({ line, setLine, dueUsd, dueHtg, optional = false, invalid = false }: { line: Line; setLine: (l: Line) => void; dueUsd: number; dueHtg: number; optional?: boolean; invalid?: boolean }) {
+  const currencies = currenciesForMethod(line.payment_method);
+  const pick = (method: string) => {
+    const allowed = currenciesForMethod(method);
+    setLine({ ...line, payment_method: method, currency: allowed.includes(line.currency) ? line.currency : allowed[0], amount: allowed.includes(line.currency) ? line.amount : "" });
+  };
+  const all = line.currency === "USD" ? dueUsd.toFixed(2) : String(Math.round(dueHtg * 100) / 100);
+  return (
+    <div className="mt-4 space-y-3">
+      <div>
+        <p className="mb-1.5 text-[14px] font-bold text-[#4F5B78]">Moyen de paiement</p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {PAYMENT_METHODS.map((m) => (
+            <button key={m} type="button" onClick={() => pick(m)} aria-pressed={line.payment_method === m}
+              className={cn("h-11 rounded-xl border text-[15px] font-bold", line.payment_method === m ? "border-[#0E1B3D] bg-[#0E1B3D] text-white" : "border-[#D5DBE7] bg-white")}>{m === "Virement bancaire" ? "Virement" : m}</button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="mb-1.5 flex items-center justify-between">
+          <p className="text-[14px] font-bold text-[#4F5B78]">Montant reçu{optional ? " (vide = rien reçu)" : ""}</p>
+          <div className="flex rounded-lg border border-[#D5DBE7] p-0.5">
+            {(["HTG", "USD"] as const).map((cur) => (
+              <button key={cur} type="button" disabled={!currencies.includes(cur)} onClick={() => setLine({ ...line, currency: cur, amount: "" })}
+                className={cn("h-11 min-w-[52px] rounded-md px-3 text-[14px] font-bold disabled:opacity-30", line.currency === cur ? "bg-[#0E1B3D] text-white" : "")}>{cur}</button>
+            ))}
           </div>
-          {visible.length === 0 ? <p className="py-10 text-center text-sm text-mute">Aucun colis.</p> : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[680px] text-sm">
-                <thead><tr className="border-b border-line text-left text-xs uppercase tracking-wide text-mute">
-                  <th className="w-8 py-2" /><th className="py-2 pr-3">Colis</th><th className="py-2 pr-3">Statut</th>
-                  <th className="py-2 pr-3 text-right">Poids</th><th className="py-2 pr-3 text-right">Prix</th><th className="py-2">Facture</th>
-                </tr></thead>
-                <tbody>
-                  {visible.map((p) => {
-                    const selectable = p.status === "Disponible" || p.status === "Facturé";
-                    return (
-                      <tr key={p.id} className="border-b border-line/60">
-                        <td className="py-2">{selectable && <input type="checkbox" checked={picked.has(p.id)} onChange={() => setPicked(toggle(picked, p.id))} aria-label={`Choisir ${p.tracking}`} />}</td>
-                        <td className="py-2 pr-3"><p className="font-semibold">{p.tracking || "—"}</p><p className="text-xs text-mute">{p.content || "—"} · {day(p.created_at)}</p></td>
-                        <td className="py-2 pr-3"><span className={`badge ${statusTone(p.status)}`}>{p.status}</span>{p.special_pending && <p className="mt-0.5 text-[11px] text-amber-700">Prix à fixer par STANDA</p>}</td>
-                        <td className="py-2 pr-3 text-right">{p.weight ? `${p.weight} lb` : "—"}</td>
-                        <td className="py-2 pr-3 text-right">{p.price_usd ? `${fmt(p.price_usd + p.tax_usd)} $` : "—"}</td>
-                        <td className="py-2 text-xs">{p.invoice_number || "—"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <p className="mt-3 text-xs text-mute">« Facturer » crée la facture des colis disponibles choisis. « Remettre au client » facture automatiquement ce qui n&apos;a pas encore de facture, enregistre le paiement reçu (facultatif) et marque les colis livrés ; le reste devient le solde du client.</p>
         </div>
-      )}
-
-      {tab === "factures" && (
-        <div className="card p-4">
-          <div className="mb-3 flex items-center justify-end">
-            <button type="button" className="btn" disabled={!pickedInvoices.size} onClick={() => setPayFor({ kind: "invoices" })}><HandCoins size={15} /> Encaisser ({pickedInvoices.size})</button>
-          </div>
-          {detail.invoices.length === 0 ? <p className="py-10 text-center text-sm text-mute">Aucune facture.</p> : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-sm">
-                <thead><tr className="border-b border-line text-left text-xs uppercase tracking-wide text-mute">
-                  <th className="w-8 py-2" /><th className="py-2 pr-3">Facture</th><th className="py-2 pr-3 text-right">Total</th>
-                  <th className="py-2 pr-3 text-right">Reste dû</th><th className="py-2 pr-3">Statut</th><th className="py-2 text-right">PDF</th>
-                </tr></thead>
-                <tbody>
-                  {detail.invoices.map((i) => (
-                    <tr key={i.id} className="border-b border-line/60">
-                      <td className="py-2">{i.has_pdf && i.remaining_usd > 0 && <input type="checkbox" checked={pickedInvoices.has(i.id)} onChange={() => setPickedInvoices(toggle(pickedInvoices, i.id))} aria-label={`Choisir ${i.invoice_number}`} />}</td>
-                      <td className="py-2 pr-3"><p className="font-semibold">{i.invoice_number}</p><p className="text-xs text-mute">{day(i.created_at)} · {i.package_count} colis</p></td>
-                      <td className="py-2 pr-3 text-right">{fmt(i.total_usd)} $</td>
-                      <td className={`py-2 pr-3 text-right font-bold ${i.remaining_usd > 0 ? "text-red-600" : "text-emerald-700"}`}>{fmt(i.remaining_usd)} $</td>
-                      <td className="py-2 pr-3 text-xs">{i.payment_status}</td>
-                      <td className="py-2 text-right">{i.has_pdf
-                        ? <button type="button" className="text-xs font-semibold text-navy underline" onClick={() => openSecureDocument("invoice", i.id).catch((e) => notify.error((e as Error).message))}>Ouvrir</button>
-                        : <span className="text-xs text-mute">en attente</span>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+        <div className="flex gap-2">
+          <input inputMode="decimal" value={line.amount} onChange={(e) => setLine({ ...line, amount: e.target.value })} placeholder="0" aria-label="Montant reçu" aria-invalid={invalid}
+            className={cn("h-12 min-w-0 flex-1 rounded-xl border px-4 text-[20px] font-extrabold tabular-nums outline-none focus:border-[#0E1B3D] focus:ring-2 focus:ring-[#0E1B3D]/15", invalid ? "border-red-500" : "border-[#D5DBE7]")} />
+          <button type="button" onClick={() => setLine({ ...line, amount: all })} className="h-12 shrink-0 rounded-xl border border-[#0E1B3D] px-4 font-bold">Tout · {amountIn(Number(all), line.currency)}</button>
         </div>
+      </div>
+      {line.payment_method !== "Espèces" && (
+        <input value={line.payment_reference} onChange={(e) => setLine({ ...line, payment_reference: e.target.value })} placeholder={`Référence ${line.payment_method}`} aria-label="Référence du paiement"
+          className="h-12 w-full rounded-xl border border-[#D5DBE7] px-4 text-[16px] outline-none focus:border-[#0E1B3D]" />
       )}
-
-      {tab === "paiements" && (
-        <div className="card p-4">
-          {detail.payments.length === 0 ? <p className="py-10 text-center text-sm text-mute">Aucun paiement.</p> : (
-            <ul className="divide-y divide-line">
-              {detail.payments.map((p) => (
-                <li key={p.id} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
-                  <span className="font-bold text-navy">{fmt(p.amount)} {p.currency}</span>
-                  <span className="text-mute">· {p.method}{p.reference ? ` (${p.reference})` : ""} · {p.invoice_number}</span>
-                  <span className="ml-auto text-xs text-mute">{day(p.created_at)}{p.received_by ? ` · ${p.received_by}` : ""}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {payFor && (
-        <PaymentDialog
-          title={payFor.kind === "deliver" ? `Remettre ${pickedRows.length} colis` : "Encaisser"}
-          optional={payFor.kind === "deliver"}
-          onClose={() => setPayFor(null)}
-          onConfirm={async (lines) => {
-            const body = payFor.kind === "deliver"
-              ? { action: "counter_deliver", mode: "livrer", package_ids: pickedRows.map((p) => p.id), lines }
-              : { action: "record_payment", invoice_ids: Array.from(pickedInvoices), lines };
-            await api("POST", "", body);
-            notify.success(payFor.kind === "deliver" ? "Colis remis au client" : "Paiement enregistré");
-            setPayFor(null); await load();
-          }} />
-      )}
-    </section>
+    </div>
   );
 }
 
@@ -369,106 +593,61 @@ function ClientForm({ mode, client, villes, onClose, onSaved }: {
     setBusy(true);
     try {
       const json = await api<{ customer_code: string }>("POST", "", { action: creating ? "create_client" : "update_client", ...f });
-      notify.success(creating ? "Client créé et ajouté à la liste Dokasav" : "Fiche enregistrée");
+      notify.success(creating ? "Client créé" : "Fiche enregistrée");
       onSaved(json.customer_code);
     } catch (e) { notify.error((e as Error).message); }
     finally { setBusy(false); }
   };
+  const input = "h-12 w-full rounded-xl border border-[#D5DBE7] bg-white px-3 text-[16px] outline-none focus:border-[#0E1B3D] disabled:bg-[#F6F8FB]";
   return (
-    <Modal title={creating ? "Nouveau client Dokasav" : "Modifier la fiche"} onClose={onClose}>
+    <Modal title={creating ? "Nouveau client" : "Modifier la fiche"} busy={busy} onClose={onClose} footer={
+      <button type="button" disabled={busy || !f.fullname.trim() || !f.customer_code.trim()} onClick={save}
+        className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Enregistrer</button>}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Code client MCPACK *"><input className="input" value={f.customer_code} onChange={set("customer_code")} placeholder="MC-12345" disabled={!creating || Boolean(client?.missing)} autoCapitalize="characters" /></Field>
+        <Field label="Code client MCPACK *"><input className={input} value={f.customer_code} onChange={set("customer_code")} placeholder="MC-12345" disabled={!creating || Boolean(client?.missing)} autoCapitalize="characters" /></Field>
         <Field label="Type de compte">
-          <select className="input" value={f.account_type} onChange={set("account_type")} disabled={f.account_type === "VIP"}>
+          <select className={input} value={f.account_type} onChange={set("account_type")} disabled={f.account_type === "VIP"}>
             <option value="Personnel">Personnel</option><option value="Business">Business</option>
-            {f.account_type === "VIP" && <option value="VIP">VIP (fixé par STANDA)</option>}
+            {f.account_type === "VIP" && <option value="VIP">VIP</option>}
           </select>
         </Field>
-        <Field label="Prénom / nom *"><input className="input" value={f.fullname} onChange={set("fullname")} /></Field>
-        <Field label="Nom de famille"><input className="input" value={f.surname} onChange={set("surname")} /></Field>
-        <Field label="WhatsApp"><input className="input" value={f.whatsapp} onChange={set("whatsapp")} inputMode="tel" /></Field>
-        <Field label="Téléphone"><input className="input" value={f.phone} onChange={set("phone")} inputMode="tel" /></Field>
-        <Field label="E-mail"><input className="input" value={f.email} onChange={set("email")} type="email" /></Field>
-        <Field label="Ville (point de retrait)">
-          <select className="input" value={f.ville_id} onChange={set("ville_id")}>
+        <Field label="Prénom *"><input className={input} value={f.fullname} onChange={set("fullname")} /></Field>
+        <Field label="Nom"><input className={input} value={f.surname} onChange={set("surname")} /></Field>
+        <Field label="WhatsApp"><input className={input} value={f.whatsapp} onChange={set("whatsapp")} inputMode="tel" /></Field>
+        <Field label="Téléphone"><input className={input} value={f.phone} onChange={set("phone")} inputMode="tel" /></Field>
+        <Field label="E-mail"><input className={input} value={f.email} onChange={set("email")} type="email" /></Field>
+        <Field label="Ville de retrait">
+          <select className={input} value={f.ville_id} onChange={set("ville_id")}>
             <option value="">—</option>
             {villes.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
         </Field>
       </div>
-      {creating && <p className="mt-3 text-xs text-mute">Le client est ajouté automatiquement à la liste Dokasav : ses factures portent les coordonnées de Dokasav. Un code qui appartient déjà à un client STANDA est refusé.</p>}
-      <div className="mt-4 flex justify-end gap-2">
-        <button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button>
-        <button type="button" className="btn" disabled={busy || !f.fullname.trim() || !f.customer_code.trim()} onClick={save}>{busy ? <Spinner /> : <Users size={15} />} Enregistrer</button>
-      </div>
     </Modal>
   );
 }
 
-/* ───────────────────────── Encaissement ───────────────────────── */
-
-function PaymentDialog({ title, optional, onClose, onConfirm }: {
-  title: string; optional: boolean; onClose: () => void; onConfirm: (lines: Line[]) => Promise<void>;
-}) {
-  const [withPayment, setWithPayment] = useState(!optional);
-  const [line, setLine] = useState<Line>({ amount: "", currency: "HTG", payment_method: "Espèces", payment_reference: "" });
-  const [busy, setBusy] = useState(false);
-  const currencies = currenciesForMethod(line.payment_method);
-  const setMethod = (method: string) => {
-    const allowed = currenciesForMethod(method);
-    setLine({ ...line, payment_method: method, currency: allowed.includes(line.currency) ? line.currency : allowed[0] });
-  };
-  const confirm = async () => {
-    setBusy(true);
-    try { await onConfirm(withPayment ? [line] : []); }
-    catch (e) { notify.error((e as Error).message); }
-    finally { setBusy(false); }
-  };
-  const valid = !withPayment || Number(line.amount.replace(",", ".")) > 0;
+function Modal({ title, onClose, children, footer, busy = false }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode; busy?: boolean }) {
+  // Échap ferme, sauf pendant un envoi. Un clic à côté ne ferme pas (évite de perdre une saisie).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !busy) onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onClose]);
   return (
-    <Modal title={title} onClose={onClose}>
-      {optional && (
-        <label className="mb-3 inline-flex items-center gap-2 text-sm"><input type="checkbox" checked={withPayment} onChange={(e) => setWithPayment(e.target.checked)} /> Le client paie maintenant</label>
-      )}
-      {withPayment && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Moyen de paiement">
-            <select className="input" value={line.payment_method} onChange={(e) => setMethod(e.target.value)}>
-              {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
-            </select>
-          </Field>
-          <Field label="Devise">
-            <select className="input" value={line.currency} onChange={(e) => setLine({ ...line, currency: e.target.value as "USD" | "HTG" })}>
-              {currencies.map((cur) => <option key={cur} value={cur}>{cur === "USD" ? "Dollars (USD)" : "Gourdes (HTG)"}</option>)}
-            </select>
-          </Field>
-          <Field label="Montant reçu"><input className="input" value={line.amount} onChange={(e) => setLine({ ...line, amount: e.target.value })} inputMode="decimal" placeholder="0,00" /></Field>
-          <Field label="Référence (facultatif)"><input className="input" value={line.payment_reference} onChange={(e) => setLine({ ...line, payment_reference: e.target.value })} /></Field>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(8,15,35,0.55)] sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl bg-white sm:rounded-2xl">
+        <div className="flex items-center gap-2 border-b border-[#EEF1F6] px-4 py-3 sm:px-5">
+          <h2 className="flex-1 text-[19px] font-extrabold">{title}</h2>
+          <button type="button" className="grid h-11 w-11 place-items-center rounded-xl hover:bg-[#F6F8FB]" onClick={onClose} disabled={busy} aria-label="Fermer"><X size={20} /></button>
         </div>
-      )}
-      <p className="mt-3 text-xs text-mute">Le montant est réparti sur les factures, la plus ancienne d&apos;abord. Ce qui n&apos;est pas payé reste dans le solde du client.</p>
-      <div className="mt-4 flex justify-end gap-2">
-        <button type="button" className="btn btn-ghost" onClick={onClose}>Annuler</button>
-        <button type="button" className="btn" disabled={busy || !valid} onClick={confirm}>{busy ? <Spinner /> : <PackageCheck size={15} />} Confirmer</button>
-      </div>
-    </Modal>
-  );
-}
-
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
-        <div className="mb-4 flex items-center gap-2">
-          <h2 className="flex-1 text-lg font-black text-navy">{title}</h2>
-          <button type="button" className="rounded-lg p-1.5 hover:bg-mist" onClick={onClose} aria-label="Fermer"><X size={18} /></button>
-        </div>
-        {children}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-[#EEF1F6] px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-5">{footer}</div>
       </div>
     </div>
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="block"><span className="text-xs font-medium text-slate-500">{label}</span><div className="mt-1">{children}</div></label>;
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="block"><span className="text-[14px] font-bold text-[#4F5B78]">{label}</span><div className="mt-1">{children}</div></label>;
 }

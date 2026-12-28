@@ -189,7 +189,7 @@ export async function GET(req: Request) {
         packages: packages.map((p) => ({
           id: code(p.id), tracking: code(p.tracking_manual || p.tracking_number), content: code(p.content),
           weight: Number(p.weight) || 0, quantity: Number(p.quantity) || 1, status: code(p.status), archived: Boolean(p.archived),
-          price_usd: money(p.price_usd), tax_usd: money(p.tax_usd), invoice_id: code(p.invoice_id) || null,
+          price_usd: money(p.price_usd), tax_usd: money(p.tax_usd), price_htg: money(p.price_htg), tax_htg: money(p.tax_htg), invoice_id: code(p.invoice_id) || null,
           invoice_number: numberById.get(code(p.invoice_id)) ?? "", invoiceable: isInvoiceable(p),
           special_pending: specialPackageInfo(p).isSpecial && specialPriceOf(p) === null,
           created_at: p.created_at, delivered_at: p.delivered_at ?? null
@@ -206,22 +206,30 @@ export async function GET(req: Request) {
     // ── Vue d'ensemble : tous les clients Dokasav ──
     const [clients, packages, invoices] = list.length ? await Promise.all([
       fetchAll<Row>((a, b) => db.from("clients").select(CLIENT_COLUMNS).in("customer_code", list).order("id").range(a, b)),
-      fetchAll<Row>((a, b) => db.from("packages").select("customer_code, status, archived, invoice_id, price_usd, mcpack_data").in("customer_code", list).neq("status", "Livré").order("id").range(a, b), 50_000),
+      fetchAll<Row>((a, b) => db.from("packages").select("customer_code, status, content, archived, invoice_id, price_usd, tax_usd, mcpack_data").in("customer_code", list).neq("status", "Livré").order("id").range(a, b), 50_000),
       fetchAll<Row>((a, b) => db.from("invoices").select(INVOICE_COLUMNS).in("customer_code", list).eq("has_pdf", true).order("id").range(a, b), 20_000),
     ]) : [[], [], []];
 
-    const stats = new Map<string, { transit: number; ready: number; invoiced: number; ready_usd: number; balance_usd: number; balance_htg: number }>();
+    const stats = new Map<string, { transit: number; ready: number; unpriced: number; pending_invoice: number; invoiced: number; ready_usd: number; balance_usd: number; balance_htg: number }>();
     const statOf = (c: string) => {
       let s = stats.get(c);
-      if (!s) { s = { transit: 0, ready: 0, invoiced: 0, ready_usd: 0, balance_usd: 0, balance_htg: 0 }; stats.set(c, s); }
+      if (!s) { s = { transit: 0, ready: 0, unpriced: 0, pending_invoice: 0, invoiced: 0, ready_usd: 0, balance_usd: 0, balance_htg: 0 }; stats.set(c, s); }
       return s;
     };
+    // Factures dont le PDF n'est pas encore prêt : leur solde n'est pas encore compté.
+    const issued = new Set(invoices.map((inv) => code(inv.id)));
     for (const p of packages) {
       if (p.archived) continue;
       const s = statOf(code(p.customer_code));
       const status = code(p.status);
-      if (status === "Disponible" && !code(p.invoice_id)) { s.ready++; if (isInvoiceable(p)) s.ready_usd += money(p.price_usd); }
-      else if (status === "Disponible" || status === "Facturé") s.invoiced++;
+      if (status === "Disponible" && !code(p.invoice_id)) {
+        s.ready++;
+        const total = money(p.price_usd) + money(p.tax_usd);
+        // Colis spécial sans prix, ou colis sans tarif : montant inconnu, à fixer avant facturation.
+        if (!isInvoiceable(p) || total <= 0) s.unpriced++;
+        else s.ready_usd += total;
+      }
+      else if (status === "Disponible" || status === "Facturé") { s.invoiced++; if (!issued.has(code(p.invoice_id))) s.pending_invoice++; }
       else s.transit++;
     }
     for (const inv of invoices) {
@@ -236,12 +244,27 @@ export async function GET(req: Request) {
       // Code dans la liste Dokasav mais sans fiche client (ex. compte principal saisi à la main).
       ...list.filter((c) => !known.has(c)).map((c) => ({ customer_code: c, fullname: "", surname: "", missing: true })),
     ].map((row) => {
-      const s = stats.get(row.customer_code) ?? { transit: 0, ready: 0, invoiced: 0, ready_usd: 0, balance_usd: 0, balance_htg: 0 };
+      const s = stats.get(row.customer_code) ?? { transit: 0, ready: 0, unpriced: 0, pending_invoice: 0, invoiced: 0, ready_usd: 0, balance_usd: 0, balance_htg: 0 };
       return { ...row, ...s, ready_usd: money(s.ready_usd), balance_usd: money(s.balance_usd), balance_htg: money(s.balance_htg) };
+    });
+    // Derniers paiements des clients Dokasav (accueil « Comptoir »).
+    const recent = list.length ? await db.from("invoice_payments")
+      .select("id, amount, currency, payment_method, created_at, invoices!inner(customer_code, invoice_number)")
+      .in("invoices.customer_code", list).order("created_at", { ascending: false }).limit(8) : { data: [], error: null };
+    if (recent.error) console.error("[dokasav-portal:recent]", recent.error);
+    const nameByCode = new Map(rows.map((row) => [row.customer_code, [row.fullname, row.surname].filter(Boolean).join(" ").trim()]));
+    const recentPayments = ((recent.data ?? []) as Row[]).map((row) => {
+      const invoice = (Array.isArray(row.invoices) ? row.invoices[0] : row.invoices) as Row | undefined;
+      const customer = code(invoice?.customer_code);
+      return {
+        id: code(row.id), customer_code: customer, name: nameByCode.get(customer) || customer, invoice_number: code(invoice?.invoice_number),
+        amount: money(row.amount), currency: code(row.currency), method: code(row.payment_method), created_at: row.created_at,
+      };
     });
     return NextResponse.json({
       ok: true,
       me: { name: partnerName(partner), username: partner.username },
+      recent_payments: recentPayments,
       villes: villes.rows.filter((v) => v.active !== false).map((v) => ({ id: code(v.id), name: code(v.name) })),
       clients: rows,
     });
