@@ -15,7 +15,7 @@ import { usePackageSelection } from "@/lib/selection";
 import {
   ClientTarifInfo, archivePackage, unarchivePackage, getClient, getClientTarifMap,
   getConduces, getPackages, getPackagesPage, getAllPackagesMatching, detachPackagesFromInvoice, hardDeletePackage, getSettings, getUsdRate,
-  createBonRemiseRecord, deleteBonRemiseRecord, markPackageSpecial, saveBonRemisePdf, saveTrackingManual, setPackagesStatus, logAction, updatePackagePrice, notifyEmail,
+  createBonRemiseRecord, deleteBonRemiseRecord, markPackageSpecial, setSpecialPackagePrice, saveBonRemisePdf, saveTrackingManual, setPackagesStatus, logAction, updatePackagePrice, notifyEmail,
   getPackageStatusCounts, isTrackingSearch
 } from "@/lib/db";
 
@@ -38,7 +38,7 @@ import { estAjoutTardif, estSansConduceTropLongtemps, joursAvantAjout, joursDepu
 import { createBonRemiseNumber, generateBonRemise } from "@/lib/bonremise";
 import { exportPackagesPdf } from "@/lib/listpdf";
 import { exportPackagesExcel } from "@/lib/listexcel";
-import { MANUAL_SPECIAL_PACKAGE_KINDS, specialPackageInfo, type ManualSpecialPackageKind } from "@/lib/special-package";
+import { MANUAL_SPECIAL_PACKAGE_KINDS, specialPackageInfo, specialPriceOf, type ManualSpecialPackageKind } from "@/lib/special-package";
 import InvoiceDialog from "@/components/InvoiceDialog";
 import { useRole } from "@/lib/authx";
 import { useRememberListContext, withReturnTo } from "@/lib/list-context";
@@ -46,6 +46,7 @@ import { useRememberListContext, withReturnTo } from "@/lib/list-context";
 import { useNoticeToast } from "@/lib/notify";
 import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
 import AdminDeliverSheet from "@/components/AdminDeliverSheet";
+import SpecialPriceDialog, { SpecialBadge, withSavedSpecialPrice } from "@/components/SpecialPriceDialog";
 const PER_PAGE = 25;
 
 /** Sous MILTIP yon koli — yon koli ka gen plizyè (Extension + Caribe + Facture). */
@@ -106,6 +107,8 @@ export default function PackagesEngine({ conduceId, hideHeader = false, packageL
   const [deliverPkgs, setDeliverPkgs] = useState<Pkg[] | null>(null);
   const [showWaQueue, setShowWaQueue] = useState(false);
   const [specialEditor, setSpecialEditor] = useState<Pkg | null>(null);
+  /** Colis spécial dont on enregistre le prix (clic sur le badge « * Spécial »). */
+  const [priceFor, setPriceFor] = useState<Pkg | null>(null);
   const { role, staff } = useRole();
   const staffName = staff ? `${staff.prenom ?? ""} ${staff.nom ?? ""}`.trim() || (staff.username ?? "") : "";
   const [showArchived, setShowArchived] = useState(false);
@@ -588,14 +591,28 @@ export default function PackagesEngine({ conduceId, hideHeader = false, packageL
   /** Ouvri fenèt fakti pataje a (menm workflow ak tout lòt paj). */
   const [invClient, setInvClient] = useState<Client | null>(null);
 
-  const saveManualSpecial = async (kind: ManualSpecialPackageKind, note: string) => {
+  const saveManualSpecial = async (kind: ManualSpecialPackageKind, note: string, price: number | null) => {
     if (!specialEditor) return;
     setBusy(true);
     try {
       const metadata = await markPackageSpecial(specialEditor.id, kind, note, staffName);
       setPkgs((previous) => previous.map((pkg) => pkg.id === specialEditor.id ? { ...pkg, mcpack_data: metadata } : pkg));
-      setNotice(`Colis ${specialEditor.tracking_number} marqué spécial · ${kind}. Le prix sera demandé lors de la facturation.`);
+      // Prix saisi dans la même fenêtre (administrateur) : enregistré tout de suite.
+      let priceNote = "";
+      if (price !== null) {
+        try {
+          const n = await setSpecialPackagePrice([specialEditor.id], price);
+          priceNote = n ? ` · prix ${usd(price)}` : " · prix NON enregistré (colis déjà facturé ou remis)";
+        } catch (error: any) {
+          priceNote = ` · prix NON enregistré : ${error?.message ?? "erreur"}`;
+        }
+      } else {
+        const kept = specialPriceOf({ mcpack_data: metadata });
+        priceNote = kept !== null ? ` · prix ${usd(kept)}` : ". Le prix sera demandé lors de la facturation";
+      }
+      setNotice(`Colis ${specialEditor.tracking_number} marqué spécial · ${kind}${priceNote}.`);
       setSpecialEditor(null);
+      void refresh();
     } catch (error: any) {
       setNotice("Erreur : " + (error?.message ?? "impossible de marquer ce colis."));
     } finally { setBusy(false); }
@@ -901,7 +918,7 @@ Les données restent dans la base. Il n'apparaîtra plus dans la liste active.`)
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-1 min-w-0">
                       {special.isSpecial && (
-                        <span className="shrink-0 rounded-full bg-amber-100 text-amber-800 px-1.5 py-0.5 text-[9px] font-bold" title={special.source === "manual" ? "Colis spécial marqué manuellement" : "Colis spécial signalé dans le fichier MCPACK"}>* Spécial</span>
+                        <SpecialBadge pkg={p} onOpen={role === "admin" ? setPriceFor : undefined} />
                       )}
                       <span className="truncate">{p.content}</span>
                     </div>
@@ -1105,12 +1122,16 @@ Les données restent dans la base. Il n'apparaîtra plus dans la liste active.`)
         />
       )}
 
+      {priceFor && <SpecialPriceDialog pkg={priceFor} onClose={() => setPriceFor(null)}
+        onSaved={(pkg, price) => { setPkgs((previous) => previous.map((row) => row.id === pkg.id ? withSavedSpecialPrice(row, price) : row)); void refresh(); }} />}
+
       {specialEditor && (
         <SpecialPackageEditor
           pkg={specialEditor}
           busy={busy}
           onClose={() => !busy && setSpecialEditor(null)}
           onSave={saveManualSpecial}
+          canPrice={role === "admin"}
         />
       )}
 
@@ -1165,7 +1186,7 @@ Les données restent dans la base. Il n'apparaîtra plus dans la liste active.`)
       })()}
 
       {deliverPkgs && deliverPkgs[0] && <AdminDeliverSheet customerCode={deliverPkgs[0].customer_code} customerName={deliverPkgs[0].customer_name || deliverPkgs[0].customer_code}
-        pkgs={deliverPkgs} onClose={() => setDeliverPkgs(null)}
+        pkgs={deliverPkgs} onClose={() => setDeliverPkgs(null)} onPriceSaved={() => void refresh()}
         onDone={async (result) => {
           const first = deliverPkgs[0].id;
           setDeliverPkgs(null);
@@ -1198,12 +1219,14 @@ Sortir le ticket de remise maintenant ?`)) setTicketPackageId(first);
  * parèt sou yon lòt tracking lè admin an fin make li.
  */
 function SpecialPackageEditor({
-  pkg, busy, onClose, onSave
+  pkg, busy, onClose, onSave, canPrice = false
 }: {
   pkg: Pkg;
   busy: boolean;
   onClose: () => void;
-  onSave: (kind: ManualSpecialPackageKind, note: string) => Promise<void>;
+  onSave: (kind: ManualSpecialPackageKind, note: string, price: number | null) => Promise<void>;
+  /** Administrateur : le prix se saisit dans la même fenêtre. */
+  canPrice?: boolean;
 }) {
   const existing = specialPackageInfo(pkg);
   const initialKind = MANUAL_SPECIAL_PACKAGE_KINDS.includes(existing.kind as ManualSpecialPackageKind)
@@ -1217,6 +1240,8 @@ function SpecialPackageEditor({
   const isInvoiced = Boolean(pkg.invoice_id);
   const [kind, setKind] = useState<ManualSpecialPackageKind>(initialKind);
   const [note, setNote] = useState(initialNote);
+  const savedPrice = specialPriceOf(pkg);
+  const [priceText, setPriceText] = useState(savedPrice !== null ? savedPrice.toFixed(2) : "");
   const [formError, setFormError] = useState("");
   useNoticeToast(formError, setFormError, { tone: "error", title: "Colis non enregistré" });
 
@@ -1228,8 +1253,15 @@ function SpecialPackageEditor({
       setFormError("Précisez ce qui rend ce colis spécial.");
       return;
     }
+    const rawPrice = priceText.trim().replace(",", ".");
+    const price = canPrice && rawPrice ? Number(rawPrice) : null;
+    if (price !== null && price !== savedPrice && (!Number.isFinite(price) || price <= 0)) {
+      setFormError("Entrez un prix supérieur à 0 (ou laissez vide).");
+      return;
+    }
     setFormError("");
-    await onSave(kind, cleanNote);
+    // Prix inchangé : on ne le réécrit pas.
+    await onSave(kind, cleanNote, price !== null && price === savedPrice ? null : price);
   };
 
   return (
@@ -1271,6 +1303,15 @@ function SpecialPackageEditor({
             placeholder={kind === "Téléphone" ? "Ex. iPhone 15 Pro, 256 Go" : "Imprimé sur la facture du client"}
             onChange={(event) => setNote(event.target.value)} disabled={busy || isInvoiced} required={kind === "Autre" && !isInvoiced} />
         </label>
+
+        {canPrice && (
+          <label className="mt-3 block text-sm font-bold text-navy">
+            Prix du colis (USD) <span className="font-normal text-mute">· facultatif</span>
+            <input type="text" inputMode="decimal" className="input mt-1.5 w-full" placeholder="Ex. 120" value={priceText}
+              onChange={(event) => setPriceText(event.target.value)} disabled={busy || isInvoiced || pkg.status === "Livré"} aria-label="Prix du colis spécial" />
+            <span className="mt-1 block text-[11px] font-normal text-mute">Le client le voit tout de suite et la facture le reprend. Vide = prix demandé à la facturation.</span>
+          </label>
+        )}
 
 
         <div className="mt-5 flex gap-3">

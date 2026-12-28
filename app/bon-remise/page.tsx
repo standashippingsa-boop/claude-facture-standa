@@ -31,12 +31,15 @@ import { useRole } from "@/lib/authx";
 import { useRememberListContext } from "@/lib/list-context";
 import { specialPackageInfo } from "@/lib/special-package";
 import { openSecureDocument } from "@/lib/secure-document";
+import SpecialPriceDialog, { SpecialBadge, withSavedSpecialPrice } from "@/components/SpecialPriceDialog";
 
 /** Vil "flexib" pou kont santral la — pa gen vil fiks. */
 const CENTRAL_VILLE = "Compte central";
 
 export default function BonRemisePage() {
-  const { staff } = useRole();
+  const { staff, role } = useRole();
+  /** Colis spécial dont on enregistre le prix (clic sur le badge « * Spécial »). */
+  const [priceFor, setPriceFor] = useState<Pkg | null>(null);
   const searchParams = useSearchParams();
   const [conduces, setConduces] = useState<Conduce[] | null>(null);
   const [bonRecords, setBonRecords] = useState<BonRemiseRecord[]>([]);
@@ -363,7 +366,7 @@ export default function BonRemisePage() {
                         <td className="tdc font-mono">
                           <div className="flex flex-col gap-0.5">
                             <span>{p.tracking_number}</span>
-                            {special.isSpecial && <span className="w-fit rounded-full bg-amber-100 px-1.5 py-0.5 font-sans text-[9px] font-bold text-amber-800" title={`Raison : ${special.reason}`}>* Spécial</span>}
+                            <SpecialBadge pkg={p} onOpen={role === "admin" ? setPriceFor : undefined} />
                           </div>
                         </td>
                         <td className="tdc font-mono text-mute">{p.tracking_manual || "·"}</td>
@@ -413,6 +416,8 @@ export default function BonRemisePage() {
       )}
 
       {toast && <SavedToast message={toast} onClose={() => setToast(null)} />}
+      {priceFor && <SpecialPriceDialog pkg={priceFor} onClose={() => setPriceFor(null)}
+        onSaved={(pkg, price) => setPkgs((previous) => previous.map((row) => row.id === pkg.id ? withSavedSpecialPrice(row, price) : row))} />}
     </div>
   );
 }

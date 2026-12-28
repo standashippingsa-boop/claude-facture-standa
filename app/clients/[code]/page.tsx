@@ -29,6 +29,7 @@ import AdminDeliverSheet from "@/components/AdminDeliverSheet";
 
 import { useNoticeToast } from "@/lib/notify";
 import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
+import SpecialPriceDialog, { SpecialBadge } from "@/components/SpecialPriceDialog";
 type SelPkg = Pkg & { selected?: boolean };
 
 /**
@@ -65,6 +66,8 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
   });
   const [notice, setNotice] = useState<string | null>(null);
   const [ticketPackageId, setTicketPackageId] = useState<string | null>(null);
+  /** Colis spécial dont on enregistre le prix (clic sur le badge « * Spécial »). */
+  const [priceFor, setPriceFor] = useState<Pkg | null>(null);
   /** Colis en cours de remise (fenêtre Livrer / Facturer, administrateur). */
   const [deliverPkgs, setDeliverPkgs] = useState<Pkg[] | null>(null);
   useNoticeToast(notice, setNotice);
@@ -505,7 +508,7 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
                 <td className="tdc max-w-[180px]" title={special.isSpecial ? `${p.content}\nRaison : ${special.reason}` : p.content}>
                   <div className="min-w-0">
                     <div className="flex min-w-0 items-center gap-1">
-                      {special.isSpecial && <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">* Spécial</span>}
+                      <SpecialBadge pkg={p} onOpen={role === "admin" ? setPriceFor : undefined} />
                       <span className="truncate">{p.content}</span>
                     </div>
                     {special.isSpecial && <p className="truncate text-[10px] text-amber-800" title={special.reason}>Raison : {special.reason}</p>}
@@ -609,7 +612,7 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
       )}
 
       {deliverPkgs && client && <AdminDeliverSheet customerCode={client.customer_code} customerName={[client.fullname, client.surname].filter(Boolean).join(" ") || client.customer_code}
-        pkgs={deliverPkgs} onClose={() => setDeliverPkgs(null)}
+        pkgs={deliverPkgs} onClose={() => setDeliverPkgs(null)} onPriceSaved={() => void load()}
         onDone={async (result) => {
           const ids = deliverPkgs.map((p) => p.id);
           setDeliverPkgs(null);
@@ -621,6 +624,7 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
 
 Sortir le ticket de remise maintenant ?`)) setTicketPackageId(ids[0]);
         }} />}
+      {priceFor && <SpecialPriceDialog pkg={priceFor} onClose={() => setPriceFor(null)} onSaved={() => load()} />}
       {ticketPackageId && <RemiseTicketOverlay packageId={ticketPackageId} onClose={() => setTicketPackageId(null)} />}
     </div>
   );
