@@ -10,6 +10,7 @@ import { computePrice, round2, villeForClient } from "@/lib/pricing";
 import { specialPackageInfo } from "@/lib/special-package";
 import type { AccountType, Ville } from "@/lib/types";
 import type { RemiseTicket } from "@/lib/remise-ticket";
+import { normalizeMcCode } from "@/lib/utils";
 import { DOKASAV_BRAND_KEY, DOKASAV_NAME, dokasavCodesFrom, isDokasavCode, parseDokasavBrand } from "@/lib/invoice-brand";
 
 /**
@@ -28,7 +29,7 @@ import { DOKASAV_BRAND_KEY, DOKASAV_NAME, dokasavCodesFrom, isDokasavCode, parse
 const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const text = (value: unknown) => String(value ?? "").trim();
 const money = (value: unknown) => Math.round(Number(value ?? 0) * 100) / 100;
-const STAFF_ROLES = new Set(["admin", "employe", "agent_retrait"]);
+const STAFF_ROLES = new Set(["admin", "employe", "agent_retrait", "dokasav"]);
 const PACKAGE_COLUMNS = "id, tracking_number, tracking_manual, customer_code, customer_name, quantity, content, weight, status, invoice_id, bon_remise_id, delivered_at, price_usd, price_htg, mcpack_data";
 
 type Staff = { role: string; prenom: string | null; nom: string | null; username: string | null; pickup_ville_id: string | null };
@@ -92,6 +93,14 @@ export async function GET(req: Request) {
     if (anchorResult.error) throw anchorResult.error;
     const anchor = anchorResult.data[0];
     if (!anchor) return NextResponse.json({ ok: false, reason: "Colis introuvable." }, { status: 404 });
+    if (text(staff.role) === "dokasav") {
+      // Compte Dokasav : seulement les remises de ses clients (contrôle par le CODE, comme /api/dokasav-portal).
+      const list = await db.from("app_settings").select("value").eq("key", "mcpack_ergens_codes").maybeSingle();
+      if (list.error) throw list.error;
+      if (!dokasavCodesFrom(list.data?.value).has(normalizeMcCode(text(anchor.customer_code)))) {
+        return NextResponse.json({ ok: false, reason: "Cette remise n'est pas à un client Dokasav." }, { status: 403 });
+      }
+    }
     if (text(anchor.status) !== "Livré") {
       return NextResponse.json({ ok: false, reason: "Ce colis n'a pas encore été remis au client : aucune preuve de livraison n'existe." }, { status: 409 });
     }
@@ -198,7 +207,7 @@ export async function GET(req: Request) {
         payments: ((paymentsResult.data ?? []) as any[]).filter((payment) => text(payment.invoice_id) === text(invoice.id)).map((payment) => ({
           method: text(payment.payment_method) || "Espèces", reference: text(payment.payment_reference),
           amount: money(payment.amount), currency: text(payment.currency) || "USD", created_at: text(payment.created_at),
-          received_by: text(payment.received_by_name) || (text(payment.recorded_by_role) === "admin" ? "Administration" : "Point de retrait")
+          received_by: text(payment.received_by_name) || (text(payment.recorded_by_role) === "admin" ? "Administration" : text(payment.recorded_by_role) === "dokasav" ? "Dokasav" : "Point de retrait")
         }))
       };
     });
@@ -253,7 +262,7 @@ export async function GET(req: Request) {
       point,
       delivered_at: deliveredAt,
       delivered_by: deliveredBy,
-      printed_by: `${staffName(staff)} · ${staff.role === "agent_retrait" ? "Point de retrait" : staff.role === "admin" ? "Administration" : "Employé"}`,
+      printed_by: `${staffName(staff)} · ${staff.role === "agent_retrait" ? "Point de retrait" : staff.role === "admin" ? "Administration" : staff.role === "dokasav" ? "Dokasav" : "Employé"}`,
       printed_at: new Date().toISOString(),
       customer: { code: customerCode, name: customerName, phone: isCentral ? "" : maskPhone(client?.phone), city: point, is_central: isCentral },
       packages,

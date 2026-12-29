@@ -4,6 +4,7 @@ import { getSupabaseAdminConfig } from "@/lib/supabase-server";
 import { clientIp, rateLimit, tooMany } from "@/lib/ratelimit";
 import { SITE_URL, SUPPORT_PHONE } from "@/lib/branding";
 import { SITE } from "@/lib/site";
+import { normalizeMcCode } from "@/lib/utils";
 import { DOKASAV_BRAND_KEY, DOKASAV_NAME, dokasavCodesFrom, isDokasavCode, parseDokasavBrand } from "@/lib/invoice-brand";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
@@ -37,7 +38,7 @@ export async function GET(req: Request) {
     if (!auth.user) return NextResponse.json({ ok: false, reason: "Session invalide." }, { status: 401 });
     const staffResult = await db.from("staff").select("role, pickup_ville_id").eq("auth_user_id", auth.user.id).maybeSingle();
     const staff = staffResult.data as { role?: string; pickup_ville_id?: string | null } | null;
-    if (!staff || !["admin", "agent_retrait"].includes(text(staff.role))) {
+    if (!staff || !["admin", "agent_retrait", "dokasav"].includes(text(staff.role))) {
       return NextResponse.json({ ok: false, reason: "Accès non autorisé." }, { status: 403 });
     }
 
@@ -70,6 +71,10 @@ export async function GET(req: Request) {
     const brandResult = await db.from("app_settings").select("key, value").in("key", ["mcpack_ergens_codes", DOKASAV_BRAND_KEY]);
     const brandSettings = Object.fromEntries(((brandResult.data ?? []) as Array<{ key: string; value: string }>).map((row) => [row.key, row.value]));
     const isDokasav = isDokasavCode(dokasavCodesFrom(brandSettings.mcpack_ergens_codes), invoice.customer_code, customerName || invoice.customer_name);
+    // Compte Dokasav : seulement les reçus de ses clients (contrôle par le CODE, comme /api/dokasav-portal).
+    if (text(staff.role) === "dokasav" && !dokasavCodesFrom(brandSettings.mcpack_ergens_codes).has(normalizeMcCode(invoice.customer_code))) {
+      return NextResponse.json({ ok: false, reason: "Ce reçu n'est pas à un client Dokasav." }, { status: 403 });
+    }
     const dokasav = parseDokasavBrand(brandSettings[DOKASAV_BRAND_KEY]);
     const company = isDokasav
       ? { name: DOKASAV_NAME, address: dokasav.address, phone: dokasav.phone, email: dokasav.email, website: "" }

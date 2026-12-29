@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, Check, FileText, Home, LogOut, Package, Pencil, RefreshCw, Search, UserPlus, Users, Wallet, X
+  ArrowLeft, Check, FileText, Home, LogOut, Package, Pencil, ReceiptText, RefreshCw, Search, UserPlus, Users, Wallet, X
 } from "@/components/icons";
+import { WhatsAppIcon } from "@/components/site/BrandIcons";
+import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
 import { Spinner } from "@/components/Loader";
 import { supabase } from "@/lib/supabase";
 import { notify } from "@/lib/notify";
@@ -36,9 +38,10 @@ type Parcel = {
 };
 type InvoiceRow = {
   id: string; invoice_number: string; package_count: number; total_usd: number; total_htg: number; has_pdf: boolean;
-  created_at: string; payment_status: string; remaining_usd: number; remaining_htg: number;
+  created_at: string; payment_status: string; remaining_usd: number; remaining_htg: number; paid?: boolean;
 };
-type PaymentRow = { id: string; invoice_number: string; amount: number; currency: string; method: string; reference: string; received_by: string; created_at: string };
+type PaymentRow = { id: string; invoice_number: string; amount: number; currency: string; method: string; reference: string; received_by: string; created_at: string; cancellable?: boolean };
+type Undo = { kind: "invoice"; row: InvoiceRow } | { kind: "payment"; row: PaymentRow };
 type Detail = { client: ClientRow & { id?: string }; packages: Parcel[]; invoices: InvoiceRow[]; payments: PaymentRow[] };
 type Line = { amount: string; currency: "USD" | "HTG"; payment_method: string; payment_reference: string };
 type View = "home" | "remettre" | "encaisser" | "clients";
@@ -67,6 +70,12 @@ const dueOf = (c: ClientRow) => c.balance_usd + c.ready_usd;
 const readAmount = (raw: string): number | null => raw.trim() ? parsePaymentAmount(raw) : 0;
 const MAX_PAY_INVOICES = 50;
 const MAX_DELIVER_PARCELS = 100;
+/** Lien WhatsApp : 8 chiffres haïtiens → +509 ; sinon le numéro tel quel (avec indicatif). */
+function whatsappLink(raw: string, message: string) {
+  let digits = raw.replace(/\D/g, "").replace(/^00/, "");
+  if (digits.length === 8) digits = "509" + digits;
+  return digits.length >= 8 ? `https://wa.me/${digits}?text=${encodeURIComponent(message)}` : "";
+}
 const lockedParcel = (p: Parcel) => Boolean(p.invoice_id) || p.status === "Livré" || p.status === "Facturé";
 
 async function api<T>(method: "GET" | "POST", query = "", body?: unknown): Promise<T> {
@@ -305,6 +314,8 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
   const [parcel, setParcel] = useState<Parcel | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [autoDone, setAutoDone] = useState(false);
+  const [undo, setUndo] = useState<Undo | null>(null);
+  const [ticket, setTicket] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try { setDetail(await api<Detail>("GET", `?client=${encodeURIComponent(code)}`)); setFailed(null); }
@@ -321,7 +332,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
     if (possible) setDialog(autoAction);
     else notify.info(autoAction === "deliver" ? "Plus aucun colis au comptoir pour ce client." : "Ce client n’a plus de solde à payer.");
   }, [detail, autoAction, autoDone]);
-  const finish = async () => { setDialog(null); await load(); onChanged(); };
+  const finish = async (ticketFor?: string) => { setDialog(null); if (ticketFor) setTicket(ticketFor); await load(); onChanged(); };
 
   if (!detail) return (
     <div className="grid place-items-center gap-4 rounded-2xl bg-white px-4 py-20 text-center">
@@ -344,6 +355,20 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
   const vip = c.account_type === "VIP" && Number(c.vip_price_per_lb) > 0;
   const openInvoices = detail.invoices.filter((i) => i.has_pdf && i.remaining_usd > 0.009);
   const balance = openInvoices.reduce((t, i) => t + i.remaining_usd, 0);
+  const notInvoiced = counter.filter((p) => !p.invoice_id);
+  const notInvoicedUsd = notInvoiced.reduce((t, p) => t + p.price_usd + p.tax_usd, 0);
+  // Un colis sans prix : le total serait faux, on ne l'écrit pas dans le message.
+  const priceUnknown = notInvoiced.some((p) => p.special_pending || p.price_usd + p.tax_usd <= 0);
+  const totalDue = balance + notInvoicedUsd;
+  const firstName = c.fullname || fullName(c);
+  const message = [
+    `Bonjour${firstName ? " " + firstName : ""}, ici Dokasav.`,
+    counter.length ? `${counter.length} colis ${counter.length > 1 ? "vous attendent" : "vous attend"} au comptoir.` : "",
+    !priceUnknown && totalDue > 0.01 ? `Montant à payer : ${usd(totalDue)}.` : "",
+    "Merci !",
+  ].filter(Boolean).join(" ");
+  const wa = c.whatsapp ? whatsappLink(c.whatsapp, message) : "";
+  const hasDelivered = (invoiceId: string) => detail.packages.some((p) => p.invoice_id === invoiceId && p.status === "Livré");
 
   const tabs = [["colis", `Colis · ${current.length}`], ["factures", `Factures · ${detail.invoices.length}`], ["paiements", `Paiements · ${detail.payments.length}`], ["historique", `Remis · ${delivered.length}`]] as const;
 
@@ -360,6 +385,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
               className={cn("mt-1.5 inline-flex h-11 items-center gap-2 rounded-xl border px-3 text-[15px] font-bold", vip ? "border-[#D4AF37] bg-[#FBF6E4] text-[#0E1B3D]" : "border-amber-300 bg-amber-50 text-amber-900")}>
               <Pencil size={15} />{vip ? `VIP · ${usd(Number(c.vip_price_per_lb))} / lb` : "Prix par livre à fixer"}</button>}
             <p className="mt-0.5 text-[15px]">{[c.whatsapp && `WhatsApp ${c.whatsapp}`, c.phone && `Tél. ${c.phone}`].filter(Boolean).join(" · ") || <span className="text-[#4F5B78]">Aucun contact</span>}</p>
+            {wa && <a href={wa} target="_blank" rel="noreferrer" className="mt-1.5 inline-flex h-11 items-center gap-2 rounded-xl bg-[#25D366]/15 px-3 text-[15px] font-bold text-[#0F6E3A] hover:bg-[#25D366]/25"><WhatsAppIcon size={16} />Écrire au client</a>}
             {(c.email || c.pickup_location) && <p className="mt-0.5 truncate text-[14px] text-[#4F5B78]">{[c.email, c.pickup_location && `Retrait : ${c.pickup_location}`].filter(Boolean).join(" · ")}</p>}
           </div>
           <div className="text-right">
@@ -389,7 +415,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
         </div>
 
         {(tab === "colis" || tab === "historique") && ((tab === "colis" ? current : delivered).length ? (tab === "colis" ? current : delivered).map((p) => (
-          <button key={p.id} type="button" onClick={() => setParcel(p)} className="flex w-full items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 text-left first:border-t-0 hover:bg-[#F6F8FB] sm:px-5">
+          <button key={p.id} type="button" onClick={() => (tab === "historique" ? setTicket(p.id) : setParcel(p))} className="flex w-full items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 text-left first:border-t-0 hover:bg-[#F6F8FB] sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{p.tracking || "—"}</p>
               <p className="truncate text-[14px] text-[#4F5B78]">{p.content || "—"} · {p.weight ? `${p.weight} lb` : "—"} · {day(tab === "historique" ? p.delivered_at : p.created_at)}{p.invoice_number ? ` · ${p.invoice_number}` : ""}</p>
@@ -397,7 +423,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
               <span className="font-extrabold tabular-nums">{p.price_usd ? usd(p.price_usd + p.tax_usd) : "—"}</span>
-              <StatusTag status={p.status} />
+              {tab === "historique" ? <span className="inline-flex items-center gap-1 text-[13px] font-bold text-[#0E1B3D] underline underline-offset-2"><ReceiptText size={14} />Ticket</span> : <StatusTag status={p.status} />}
             </div>
           </button>
         )) : <Empty>{tab === "colis" ? "Aucun colis en cours." : "Aucun colis remis."}</Empty>)}
@@ -422,6 +448,8 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
               : <span className={cn("shrink-0 text-right font-extrabold tabular-nums", i.remaining_usd > 0.009 ? "text-[#B42318]" : "text-[#1B7A45]")}>{i.remaining_usd > 0.009 ? `reste ${usd(i.remaining_usd)}` : "Payée"}</span>}
             {i.has_pdf && <button type="button" aria-label={`Ouvrir la facture ${i.invoice_number}`} onClick={() => openSecureDocument("invoice", i.id).catch((e) => notify.error((e as Error).message))}
               className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D5DBE7] hover:bg-[#F6F8FB]"><FileText size={18} /></button>}
+            {!i.paid && !hasDelivered(i.id) && <button type="button" aria-label={`Annuler la facture ${i.invoice_number}`} onClick={() => setUndo({ kind: "invoice", row: i })}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D5DBE7] text-[#B42318] hover:bg-red-50"><X size={18} /></button>}
           </div>
         )) : <Empty>Aucune facture.</Empty>)}
 
@@ -432,6 +460,10 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
               <p className="truncate text-[14px] text-[#4F5B78]">{when(p.created_at)} · {p.invoice_number}{p.received_by ? ` · ${p.received_by}` : ""}</p>
             </div>
             <span className="shrink-0 font-extrabold tabular-nums text-[#1B7A45]">{amountIn(p.amount, p.currency)}</span>
+            <a href={`/espace-dokasav/recu/${p.id}`} aria-label={`Reçu du paiement ${p.invoice_number}`}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D5DBE7] hover:bg-[#F6F8FB]"><ReceiptText size={18} /></a>
+            {p.cancellable && <button type="button" aria-label="Annuler ce paiement" onClick={() => setUndo({ kind: "payment", row: p })}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D5DBE7] text-[#B42318] hover:bg-red-50"><X size={18} /></button>}
           </div>
         )) : <Empty>Aucun paiement.</Empty>)}
       </div>
@@ -439,6 +471,8 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
       {dialog === "deliver" && <DeliverDialog parcels={counter} invoices={detail.invoices} onClose={() => setDialog(null)} onDone={finish} />}
       {dialog === "pay" && <PayDialog invoices={openInvoices} onClose={() => setDialog(null)} onDone={finish} />}
       {dialog === "vip" && <VipDialog customerCode={c.customer_code} current={Number(c.vip_price_per_lb) || 0} onClose={() => setDialog(null)} onDone={finish} />}
+      {undo && <UndoDialog undo={undo} onClose={() => setUndo(null)} onDone={async () => { setUndo(null); await finish(); }} />}
+      {ticket && <RemiseTicketOverlay packageId={ticket} onClose={() => setTicket(null)} />}
       {parcel && <ParcelDialog parcel={parcel} onClose={() => setParcel(null)} onDone={async () => { setParcel(null); await finish(); }} />}
     </section>
   );
@@ -446,7 +480,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
 
 /* ───────────────────────── Remise ───────────────────────── */
 
-function DeliverDialog({ parcels, invoices, onClose, onDone }: { parcels: Parcel[]; invoices: InvoiceRow[]; onClose: () => void; onDone: () => Promise<void> }) {
+function DeliverDialog({ parcels, invoices, onClose, onDone }: { parcels: Parcel[]; invoices: InvoiceRow[]; onClose: () => void; onDone: (ticketFor?: string) => Promise<void> }) {
   const blocked = (p: Parcel) => p.special_pending && !p.invoice_id;
   const deliverable = parcels.filter((p) => !blocked(p));
   const [picked, setPicked] = useState<Set<string>>(() => new Set(deliverable.slice(0, MAX_DELIVER_PARCELS).map((p) => p.id)));
@@ -478,11 +512,13 @@ function DeliverDialog({ parcels, invoices, onClose, onDone }: { parcels: Parcel
       if (kind === "invoice") {
         const json = await api<{ invoice: { invoice_number: string } }>("POST", "", { action: "invoice_parcels", package_ids: toInvoice.map((p) => p.id) });
         notify.success(`Facture ${json.invoice.invoice_number} créée`);
+        await onDone();
       } else {
-        await api("POST", "", { action: "counter_deliver", mode: "livrer", package_ids: rows.map((p) => p.id), lines: amount > 0 ? [line] : [] });
-        notify.success(`${rows.length} colis remis`);
+        const json = await api<{ delivered: number; package_ids?: string[] }>("POST", "", { action: "counter_deliver", mode: "livrer", package_ids: rows.map((p) => p.id), lines: amount > 0 ? [line] : [] });
+        notify.success(`${json.delivered} colis remis`);
+        // Ticket de remise à imprimer ou montrer au client.
+        await onDone(json.package_ids?.[0]);
       }
-      await onDone();
     } catch (e) { notify.error((e as Error).message); }
     finally { setBusy(false); }
   };
@@ -516,6 +552,42 @@ function DeliverDialog({ parcels, invoices, onClose, onDone }: { parcels: Parcel
       </div>
       {unknownPrice && <p className="mt-2 text-[14px] font-semibold text-amber-800">Un colis choisi n’a pas encore de prix : le total peut être incomplet.</p>}
       {showPayment && <PaymentFields line={line} setLine={setLine} dueUsd={due.usd} dueHtg={due.htg} invalid={invalid} optional />}
+    </Modal>
+  );
+}
+
+/* ───────────────────────── Corriger une erreur ───────────────────────── */
+
+function UndoDialog({ undo, onClose, onDone }: { undo: Undo; onClose: () => void; onDone: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const isInvoice = undo.kind === "invoice";
+  const run = async () => {
+    setBusy(true);
+    try {
+      if (undo.kind === "invoice") {
+        await api("POST", "", { action: "cancel_invoice", invoice_id: undo.row.id });
+        notify.success(`Facture ${undo.row.invoice_number} annulée`);
+      } else {
+        await api("POST", "", { action: "cancel_payment", payment_id: undo.row.id });
+        notify.success("Paiement annulé");
+      }
+      await onDone();
+    } catch (e) { notify.error((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Modal title={isInvoice ? "Annuler la facture" : "Annuler le paiement"} busy={busy} onClose={onClose} footer={<>
+      <button type="button" disabled={busy} onClick={onClose} className="h-12 rounded-xl border border-[#D5DBE7] px-4 font-bold">Garder</button>
+      <button type="button" disabled={busy} onClick={run} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#B42318] text-[16px] font-extrabold text-white disabled:opacity-40">
+        {busy ? <Spinner /> : <X size={18} />}{isInvoice ? "Annuler la facture" : "Annuler le paiement"}</button>
+    </>}>
+      {undo.kind === "invoice" ? <>
+        <p className="text-[17px] font-bold">{undo.row.invoice_number} · {usd(undo.row.total_usd)} · {undo.row.package_count} colis</p>
+        <p className="mt-2 text-[15px] text-[#4F5B78]">Les colis reviennent au comptoir, sans facture. Vous pourrez les corriger puis les refacturer.</p>
+      </> : <>
+        <p className="text-[17px] font-bold">{amountIn(undo.row.amount, undo.row.currency)} · {undo.row.method} · {undo.row.invoice_number}</p>
+        <p className="mt-2 text-[15px] text-[#4F5B78]">Le montant est retiré de la facture, qui redevient à payer.</p>
+      </>}
     </Modal>
   );
 }

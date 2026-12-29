@@ -11,6 +11,7 @@ import { specialPackageInfo, specialPriceOf } from "@/lib/special-package";
 import {
   archiveParcel, markParcelSpecial, readMoney, setParcelSpecialPrice, setVipPrice, updateParcel
 } from "@/lib/dokasav-parcels-server";
+import { cancelDokasavInvoice, cancelDokasavPayment, paymentUndoable } from "@/lib/dokasav-invoices-server";
 import { assetOrigin, counterDeliver, invoiceCounterParcels, readPackageIds } from "@/lib/counter-deliver-server";
 import {
   commitPaymentAllocations, describePaymentLines, PAYMENT_INVOICE_COLUMNS, planPaymentLines,
@@ -117,7 +118,8 @@ function invoiceView(row: Row) {
     id: code(row.id), invoice_number: code(row.invoice_number), customer_code: code(row.customer_code),
     package_count: Number(row.package_count) || 0, total_usd: money(row.total_usd), total_htg: money(row.total_htg),
     has_pdf: Boolean(row.has_pdf), created_at: row.created_at, payment_status: code(row.payment_status) || "Non payé",
-    remaining_usd: open ? money(left.remainingUsd) : 0, remaining_htg: open ? money(left.remainingHtg) : 0
+    remaining_usd: open ? money(left.remainingUsd) : 0, remaining_htg: open ? money(left.remainingHtg) : 0,
+    paid: money(row.payment_paid_usd) > 0 || money(row.payment_paid_htg) > 0
   };
 }
 
@@ -182,10 +184,11 @@ export async function GET(req: Request) {
       const invoiceIds = invoices.map((row) => code(row.id)).filter(Boolean);
       const payments = invoiceIds.length
         ? await fetchAll<Row>((a, b) => db.from("invoice_payments")
-          .select("id, invoice_id, amount, currency, payment_method, payment_reference, received_by_name, recorded_by_role, created_at")
+          .select("id, invoice_id, amount, currency, payment_method, payment_reference, received_by_name, recorded_by_role, settled_at, created_at")
           .in("invoice_id", invoiceIds).order("created_at", { ascending: false }).range(a, b), 5000)
         : [];
       const numberById = new Map(invoices.map((row) => [code(row.id), code(row.invoice_number)]));
+      const withDelivered = new Set(packages.filter((p) => code(p.status) === "Livré").map((p) => code(p.invoice_id)).filter(Boolean));
       return NextResponse.json({
         ok: true,
         client: clientResult.data ? publicClient(clientResult.data, villes.byId) : { customer_code: wanted, missing: true },
@@ -202,7 +205,9 @@ export async function GET(req: Request) {
         payments: payments.map((row) => ({
           id: code(row.id), invoice_number: numberById.get(code(row.invoice_id)) ?? "", amount: money(row.amount),
           currency: code(row.currency), method: code(row.payment_method), reference: code(row.payment_reference),
-          received_by: code(row.received_by_name), created_at: row.created_at
+          received_by: code(row.received_by_name), created_at: row.created_at,
+          // Annulable ici : reçu par Dokasav il y a moins de 24 h, pas clôturé, colis pas encore remis.
+          cancellable: paymentUndoable(row, withDelivered.has(code(row.invoice_id)))
         })),
       });
     }
@@ -404,6 +409,16 @@ export async function POST(req: Request) {
     }
     if (action === "archive_parcel") {
       const r = await archiveParcel(db, { id: one, archived: body?.archived !== false, by: `${partnerName(partner)} · Dokasav`, ...scope });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
+
+    // ── Corriger une erreur : annuler une facture (sans paiement) ou un paiement reçu par Dokasav ──
+    if (action === "cancel_invoice" || action === "cancel_payment") {
+      const id = code(action === "cancel_invoice" ? body?.invoice_id : body?.payment_id);
+      if (!UUID.test(id)) return fail(action === "cancel_invoice" ? "Facture invalide." : "Paiement invalide.");
+      const r = action === "cancel_invoice"
+        ? await cancelDokasavInvoice(db, { id, ...scope })
+        : await cancelDokasavPayment(db, { id, ...scope });
       return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
     }
 

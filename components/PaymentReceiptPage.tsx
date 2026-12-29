@@ -56,7 +56,7 @@ export default function PaymentReceiptPage({ paymentId, backHref }: { paymentId:
   const contact = [company.address, company.phone, company.email, company.website].filter(Boolean);
   const applied = payment.currency === "USD" ? usd(payment.applied_usd || payment.amount_usd) : htg(payment.applied_htg || payment.amount_htg);
   const received = payment.currency === "USD" ? usd(payment.amount) : htg(payment.amount);
-  const source = payment.recorded_by_role === "admin" ? "Administrateur" : "Point de retrait";
+  const source = payment.recorded_by_role === "admin" ? "Administrateur" : payment.recorded_by_role === "dokasav" ? "Dokasav" : "Point de retrait";
 
   return <div className="mx-auto max-w-2xl space-y-4 py-3 print:max-w-none print:py-0">
     <style jsx global>{`@media print { body * { visibility: hidden; } #payment-receipt, #payment-receipt * { visibility: visible; } #payment-receipt { position: absolute; inset: 0; width: 100%; margin: 0; } }`}</style>

@@ -212,9 +212,12 @@ export async function counterDeliver(db: any, input: CounterDeliverInput): Promi
   }
 
   // Remise : le reste éventuel devient le solde (rouge) du client.
+  // À ce stade chaque colis a une facture (ancienne ou créée ci-dessus). Un colis qui l'a
+  // perdue entre-temps (facture annulée sur un autre appareil) n'est PAS remis : sinon il
+  // partirait sans rien devoir.
   const deliveredAt = new Date().toISOString();
   const update = await markDelivered((patch) => db.from("packages").update(patch)
-    .in("id", packageIds).in("status", ["Disponible", "Facturé"]).select("id"), deliveredAt, input.deliveredBy);
+    .in("id", packageIds).in("status", ["Disponible", "Facturé"]).not("invoice_id", "is", null).select("id"), deliveredAt, input.deliveredBy);
   if (update.error) throw update.error;
   const delivered = (update.data ?? []) as Array<{ id: string }>;
   const completedRetraits = await completePreparedRetraits(db, customerCode);
