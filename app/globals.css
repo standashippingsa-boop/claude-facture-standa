@@ -456,43 +456,51 @@ main:has(.retrait-floating) > button[title="Haut de page"] { bottom: 10.5rem; }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
-   ADMINISTRATION — style « 3 + 4 » (components/Shell.tsx, classe .staff-app)
-   IBM Plex Sans, chiffres tabulaires, cartes blanches sur fond gris bleuté,
-   bleu STANDA pour l'action principale. Ne touche ni le site public, ni
-   l'app client, ni les apps agents.
+   ADMINISTRATION — style « Affiche » (components/Shell.tsx, classe .staff-app)
+   Bande bleu cobalt en haut (components/Sidebar.tsx), fond blanc, filets fins,
+   boutons ronds noirs, titres en Bricolage Grotesque, texte en Public Sans.
+   Ne touche ni le site public, ni l'app client, ni les apps agents.
+   Les boutons qui ont déjà leur propre couleur (bg-…) la gardent.
    ═══════════════════════════════════════════════════════════════════════ */
 .staff-app {
-  font-family: var(--font-staff), "IBM Plex Sans", system-ui, sans-serif;
+  font-family: var(--font-admin), "Public Sans", system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
-  background: #f4f6fa;
-  color: #101828;
+  background: #ffffff;
+  color: #141414;
 }
-.staff-app .font-black, .staff-app .font-extrabold { font-weight: 600; }
+.staff-app .font-black, .staff-app .font-extrabold { font-weight: 700; }
+.staff-app .staff-display.font-extrabold, .staff-app .staff-display .font-extrabold, .staff-topbar .font-extrabold { font-weight: 800; }
 .staff-app .uppercase.tracking-wide, .staff-app .uppercase.tracking-wider, .staff-app .uppercase.tracking-widest { text-transform: none; letter-spacing: 0; }
 
-.staff-app .card { border-radius: 18px; border-color: #e4e7ee; box-shadow: none; }
-.staff-app .card-hover { transition: box-shadow .2s ease, transform .2s ease; }
-.staff-app .card-hover:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -14px rgba(18, 43, 92, .3); }
+.staff-app .card { border-radius: 16px; border-color: #dedbd3; box-shadow: none; }
+.staff-app .card-hover { transition: border-color .15s ease; }
+.staff-app .card-hover:hover { border-color: #141414; }
 
-.staff-app .btn { min-height: 44px; border-radius: 10px; padding-left: 1.1rem; padding-right: 1.1rem; font-weight: 600; }
-.staff-app .btn-ghost { border: 1px solid #d0d5dd; color: #101828; font-weight: 500; }
-.staff-app .btn-ghost:hover { background: #f4f6fa; border-color: #122B5C; }
-.staff-app .input { border-radius: 10px; border-color: #d0d5dd; }
+.staff-app .btn { min-height: 44px; border-radius: 999px; padding-left: 1.25rem; padding-right: 1.25rem; font-weight: 700; }
+.staff-app .btn:not([class*="bg-"]):not(.btn-ghost):not(.btn-wa):not(.btn-brand) { background: #141414; color: #ffffff; }
+.staff-app .btn:not([class*="bg-"]):not(.btn-ghost):not(.btn-wa):not(.btn-brand):not(:disabled):hover { background: #1640d6; }
+.staff-app .btn-ghost { border: 2px solid #141414; color: #141414; font-weight: 700; background: #ffffff; }
+.staff-app .btn-ghost:hover { background: #f1efea; border-color: #141414; }
+.staff-app .input { border-radius: 12px; border-color: #c9c5bb; }
+.staff-app .input:focus { border-color: #1640d6; --tw-ring-color: rgb(22 64 214 / .2); }
 
-.staff-app .th, .staff-app .thc { font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; color: #667085; background: #fafbfc; border-color: #eef0f4; }
-.staff-app .td, .staff-app .tdc { border-color: #f2f4f7; }
-.staff-app .td { padding-top: .8rem; padding-bottom: .8rem; }
+.staff-app .th, .staff-app .thc { font-size: 13px; font-weight: 600; text-transform: none; letter-spacing: 0; color: #5a574f; background: #ffffff; border-color: #141414; }
+.staff-app .td, .staff-app .tdc { border-color: #e6e3dc; }
+.staff-app .td { padding-top: .85rem; padding-bottom: .85rem; }
 
-.staff-app .badge, .staff-app .pill { border-radius: 6px; font-weight: 600; }
+.staff-app .badge, .staff-app .pill { border-radius: 999px; font-weight: 700; }
 .staff-app .pill-dot { display: none; }
 
 .staff-app .stat { padding: 18px; gap: 6px; }
-.staff-app .stat-label { font-size: 14px; font-weight: 400; text-transform: none; letter-spacing: 0; color: #475467; }
-.staff-app .stat-value { font-size: 30px; line-height: 1.15; font-weight: 600; color: #101828; }
+.staff-app .stat-label { font-size: 14px; font-weight: 500; text-transform: none; letter-spacing: 0; color: #5a574f; }
+.staff-app .stat-value { font-family: var(--font-display), system-ui, sans-serif; font-size: 34px; line-height: 1.05; font-weight: 800; letter-spacing: -.02em; color: #141414; }
 
-.staff-app .h-page { font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -.02em; color: #101828; }
-@media (min-width: 640px) { .staff-app .h-page { font-size: 32px; } }
-.staff-app .h-sec { font-size: 16px; font-weight: 600; color: #101828; }
+.staff-app .h-page { font-family: var(--font-display), system-ui, sans-serif; font-size: 34px; line-height: 1; font-weight: 800; letter-spacing: -.025em; color: #141414; }
+@media (min-width: 640px) { .staff-app .h-page { font-size: 44px; } }
+.staff-app .h-sec { font-family: var(--font-display), system-ui, sans-serif; font-size: 20px; font-weight: 800; letter-spacing: -.01em; color: #141414; }
+.staff-display { font-family: var(--font-display), system-ui, sans-serif; letter-spacing: -.02em; }
+/* Mode sombre : le bouton principal noir deviendrait invisible, il passe en bleu. */
+html.dark .staff-app .btn:not([class*="bg-"]):not(.btn-ghost):not(.btn-wa):not(.btn-brand) { background: #1640d6; }
 
 /* Une information longue passe à la ligne au lieu de sortir de l'écran. */
 .staff-main { overflow-wrap: break-word; }
@@ -546,3 +554,11 @@ main:has(.retrait-floating) > button[title="Haut de page"] { bottom: 10.5rem; }
 /* Scanner caméra : trait de visée qui balaie le cadre. */
 @keyframes scan-laser { 0%, 100% { transform: translateY(-38px); } 50% { transform: translateY(38px); } }
 .scan-laser { animation: scan-laser 1.6s ease-in-out infinite; }
+
+/* Mode sombre : filets et contours noirs rendus visibles. */
+html.dark .staff-app .btn-ghost { border-color: #c9d3e6; }
+html.dark .staff-app .card-hover:hover { border-color: #c9d3e6; }
+/* La bande bleue du tableau de bord ne glisse pas : elle prolonge la barre du haut. */
+.staff-main .staff-hero { animation: none !important; }
+@media print { .staff-main .staff-hero { color: #141414; background: #fff; } }
+html.dark .staff-app .th, html.dark .staff-app .thc { border-color: #4a5a78; }

@@ -15,7 +15,6 @@ import Link from "next/link";
 import { ChartsData, getChartsData, getClients, getRetraits, getStats } from "@/lib/db";
 import { Client, DashboardStats, Retrait } from "@/lib/types";
 import RefreshButton from "@/components/RefreshButton";
-import PageHeader from "@/components/PageHeader";
 import StaffNotifications from "@/components/StaffNotifications";
 import TimeSeriesBarChart from "@/components/TimeSeriesBarChart";
 import StatusStackedBar from "@/components/StatusStackedBar";
@@ -116,35 +115,60 @@ export default function Dashboard() {
   const previous = pkgSeries[pkgSeries.length - 2];
   const barMax = Math.max(1, ...pkgSeries.map((p) => p.value));
   const today = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
-  const tile = "card card-hover block p-5";
   /** « 1 234,5 lb » — liv yo akote kantite koli yo (absan si done ansyen yo pa gen pwa). */
   const lbOf = (p?: { weight?: number }) => p?.weight === undefined ? "" : `${p.weight.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} lb`;
   const pkgTip = (p: { label: string; value: number; weight?: number }) => `${p.label} : ${p.value} colis${lbOf(p) ? ` · ${lbOf(p)}` : ""}`;
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Tableau de bord" before={<span className="capitalize">{today}</span>}>
-        <RefreshButton onRefresh={load} />
-        <Link href="/sync" className="btn btn-ghost">Synchroniser MCPACK</Link>
-        <Link href="/packages" className="btn">Facturer des colis</Link>
-      </PageHeader>
+      {/* Bande « Affiche » : prolonge la barre bleue du haut, gros titre + chiffres clés. */}
+      <section aria-label="Tableau de bord" className="staff-hero -mx-4 -mt-6 bg-[#1640D6] px-4 pb-9 pt-5 text-white sm:-mx-6 sm:px-6 lg:-mx-8 lg:-mt-8 lg:px-8">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="mr-auto text-[15px] font-semibold capitalize text-white/85">{today}</p>
+          <RefreshButton onRefresh={load} />
+          <Link href="/sync" className="btn btn-ghost">Synchroniser MCPACK</Link>
+          <Link href="/packages" className="btn bg-white !text-[#141414] hover:bg-[#F1EFEA]">Facturer des colis</Link>
+        </div>
+        <div className="mt-6 flex flex-wrap items-end gap-x-12 gap-y-7">
+          <h1 className="staff-display min-w-0 flex-[2_1_440px] text-[44px] font-extrabold leading-[.95] tracking-[-.025em] sm:text-[64px] 2xl:text-[80px]">
+            <span className="sr-only">Tableau de bord · </span>{stats ? <>{stats.disponibles.toLocaleString("fr-FR")} colis {stats.disponibles > 1 ? "attendent" : "attend"} au comptoir.</> : "Tableau de bord"}
+          </h1>
+          <div className="grid min-w-0 flex-[1_1_320px] grid-cols-2 gap-x-6 gap-y-5">
+            <Link href="/packages" className="block border-t-2 border-white pt-2 hover:opacity-90">
+              <span className="staff-display block text-[36px] font-extrabold leading-none">{stats ? stats.factures.toLocaleString("fr-FR") : "·"}</span>
+              <span className="mt-1 block text-[15px]">colis facturés</span>
+            </Link>
+            <Link href="/clients" className="block border-t-2 border-white pt-2 hover:opacity-90">
+              <span className="staff-display block text-[36px] font-extrabold leading-none">{stats ? stats.totalClients.toLocaleString("fr-FR") : "·"}</span>
+              <span className="mt-1 block text-[15px]">clients</span>
+            </Link>
+            <Link href="/invoices" className="block border-t-2 border-white pt-2 hover:opacity-90">
+              <span className="staff-display block break-words text-[36px] font-extrabold leading-none">{stats ? (isAdmin ? usd(stats.revenue) : stats.totalInvoices.toLocaleString("fr-FR")) : "·"}</span>
+              <span className="mt-1 block text-[15px]">{isAdmin ? `facturé · ${stats ? stats.totalInvoices.toLocaleString("fr-FR") : "·"} factures` : "factures"}</span>
+            </Link>
+            <Link href="/packages" className="block border-t-2 border-white pt-2 hover:opacity-90">
+              <span className="staff-display block text-[36px] font-extrabold leading-none">{stats ? stats.disponibles.toLocaleString("fr-FR") : "·"}</span>
+              <span className="mt-1 block text-[15px]">prêts au retrait →</span>
+            </Link>
+          </div>
+        </div>
+      </section>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {/* Volume reçu à Miami */}
-        <section className="flex flex-col rounded-[20px] bg-navy p-6 text-white sm:col-span-2 xl:row-span-2">
+      {/* Volume reçu à Miami */}
+        <section className="card flex flex-col p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-sm text-[#b9c8e6]">Colis reçus · {current?.label ?? "·"} (en cours)</p>
+              <h2 className="h-sec">Colis reçus · {current?.label ?? "·"} (en cours)</h2>
               <p className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="text-[44px] font-semibold leading-none tracking-tight">{charts ? (current?.value ?? 0).toLocaleString("fr-FR") : "·"}</span>
-                {charts && lbOf(current) && <span className="text-[22px] font-semibold leading-none text-[#b9c8e6]">· {lbOf(current)}</span>}
+                <span className="staff-display text-[44px] font-extrabold leading-none">{charts ? (current?.value ?? 0).toLocaleString("fr-FR") : "·"}</span>
+                {charts && lbOf(current) && <span className="text-[22px] font-semibold leading-none text-[#5A574F]">· {lbOf(current)}</span>}
               </p>
-              {previous && <p className="mt-2 text-[13px] text-[#b9c8e6]">{previous.label} : {previous.value.toLocaleString("fr-FR")} colis{lbOf(previous) ? ` · ${lbOf(previous)}` : ""}</p>}
+              {previous && <p className="mt-2 text-[14px] text-[#5A574F]">{previous.label} : {previous.value.toLocaleString("fr-FR")} colis{lbOf(previous) ? ` · ${lbOf(previous)}` : ""}</p>}
             </div>
-            <div className="inline-flex rounded-[10px] bg-white/10 p-1 text-[13px]">
+            <div className="inline-flex rounded-full border-2 border-[#1640D6] p-1 text-[14px]">
               {(["month", "day"] as const).map((g) => (
-                <button key={g} type="button" onClick={() => setPkgGranularity(g)}
-                  className={`rounded-lg px-3 py-1.5 transition-colors ${pkgGranularity === g ? "bg-white font-semibold text-navy" : "text-white/80 hover:text-white"}`}>
+                <button key={g} type="button" onClick={() => setPkgGranularity(g)} aria-pressed={pkgGranularity === g}
+                  className={`min-h-[40px] rounded-full px-4 font-semibold transition-colors ${pkgGranularity === g ? "bg-[#1640D6] text-white" : "text-[#141414] hover:bg-[#F1EFEA]"}`}>
                   {g === "month" ? "12 mois" : "30 jours"}
                 </button>
               ))}
@@ -156,40 +180,16 @@ export default function Dashboard() {
                 aria-label={pkgSeries.map(pkgTip).join(", ")}>
                 {pkgSeries.map((p, i) => (
                   <div key={p.key} title={pkgTip(p)}
-                    className={`dash-bar min-w-0 flex-1 rounded-t-md ${i === pkgSeries.length - 1 ? "bg-white" : "bg-white/25"}`}
+                    className={`dash-bar min-w-0 flex-1 rounded-t-[3px] ${i === pkgSeries.length - 1 ? "bg-[#1640D6]" : "bg-[#9E9A90]"}`}
                     style={{ height: `${Math.max(2, (p.value / barMax) * 100)}%`, animationDelay: `${0.15 + i * 0.03}s` }} />
                 ))}
               </div>
-              <div className="mt-2 flex justify-between text-xs text-[#b9c8e6]">
+              <div className="mt-2 flex justify-between text-[13px] text-[#5A574F]">
                 <span>{pkgSeries[0]?.label}</span><span>{current?.label}</span>
               </div>
             </>
           ) : <div className="grid flex-1 place-items-center"><Loader inline size={40} /></div>}
         </section>
-
-        <Link href="/packages" className={tile}>
-          <p className="text-sm text-[#475467]">Prêts au retrait</p>
-          <p className="mt-2.5 text-4xl font-semibold">{stats ? stats.disponibles.toLocaleString("fr-FR") : "·"}</p>
-        </Link>
-        <Link href="/packages" className={tile}>
-          <p className="text-sm text-[#475467]">Colis facturés</p>
-          <p className="mt-2.5 text-4xl font-semibold">{stats ? stats.factures.toLocaleString("fr-FR") : "·"}</p>
-        </Link>
-        <Link href="/clients" className={tile}>
-          <p className="text-sm text-[#475467]">Clients</p>
-          <p className="mt-2.5 text-4xl font-semibold">{stats ? stats.totalClients.toLocaleString("fr-FR") : "·"}</p>
-        </Link>
-        <Link href="/invoices" className={tile}>
-          {isAdmin ? (<>
-            <p className="text-sm text-[#475467]">Total facturé STANDA</p>
-            <p className="mt-2.5 text-[28px] font-semibold leading-tight">{stats ? usd(stats.revenue) : "·"}</p>
-            <p className="mt-1 text-[13px] text-[#667085]">{stats ? `${stats.totalInvoices.toLocaleString("fr-FR")} factures` : ""}</p>
-          </>) : (<>
-            <p className="text-sm text-[#475467]">Factures</p>
-            <p className="mt-2.5 text-4xl font-semibold">{stats ? stats.totalInvoices.toLocaleString("fr-FR") : "·"}</p>
-          </>)}
-        </Link>
-      </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <section className="card overflow-hidden xl:col-span-2">
@@ -202,7 +202,7 @@ export default function Dashboard() {
           ) : (
             <div className="max-h-[420px] overflow-y-auto border-t border-[#eef0f4]">
               {retraits.map((r) => (
-                <Link key={`r${r.id}`} href="/retraits" className="dash-row flex items-center gap-3 border-b border-[#f2f4f7] px-5 py-3 text-sm hover:bg-[#f7f9fc]">
+                <Link key={`r${r.id}`} href="/retraits" className="dash-row flex items-center gap-3 border-b border-[#f2f4f7] px-5 py-3 text-sm hover:bg-[#F7F6F2]">
                   <span className="badge shrink-0 bg-blue-50 text-blue-700">Demande de retrait</span>
                   <span className="min-w-0 flex-1 truncate"><b className="font-semibold">{r.customer_code}</b> {r.customer_name}</span>
                   <span className="hidden shrink-0 text-[#475467] sm:inline">{r.package_count} colis · {Number(r.total_weight).toFixed(2)} lb{r.ville ? ` · ${r.ville}` : ""}</span>
@@ -211,7 +211,7 @@ export default function Dashboard() {
               ))}
               {nouvo.map((c) => (
                 <Link key={`c${c.id}`} href={c.customer_code ? `/clients/${encodeURIComponent(c.customer_code)}` : "/clients"}
-                  className="dash-row flex items-center gap-3 border-b border-[#f2f4f7] px-5 py-3 text-sm hover:bg-[#f7f9fc]">
+                  className="dash-row flex items-center gap-3 border-b border-[#f2f4f7] px-5 py-3 text-sm hover:bg-[#F7F6F2]">
                   <span className={`badge shrink-0 ${c.import_new ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"}`}>{c.import_new ? "Destinataire non inscrit" : "Compte à activer"}</span>
                   <span className="min-w-0 flex-1 truncate">{c.customer_code && <b className="font-semibold">{c.customer_code} </b>}{[c.fullname, c.surname].filter(Boolean).join(" ")}</span>
                   <span className="hidden shrink-0 text-[#475467] sm:inline">{c.city ?? ""}</span>
@@ -245,7 +245,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="card p-5">
           <h2 className="h-sec mb-4">Nouveaux clients par mois</h2>
-          {charts ? <TimeSeriesBarChart series={clientSeries} color="#122B5C" unit="clients" height={130} /> : <Loader inline size={40} />}
+          {charts ? <TimeSeriesBarChart series={clientSeries} color="#1640D6" unit="clients" height={130} /> : <Loader inline size={40} />}
         </section>
         <section className="card p-5">
           <h2 className="h-sec mb-4">Clients actifs et inactifs</h2>

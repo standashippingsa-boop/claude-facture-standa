@@ -13,7 +13,7 @@ import { notify } from "@/lib/notify";
 import { openSecureDocument } from "@/lib/secure-document";
 import { PAYMENT_METHODS, currenciesForMethod } from "@/lib/payment-allocation";
 import { DUPLICATE_CANCELLED_REASON, DUPLICATE_CANCELLED_REMISE, sendWithDuplicateGuard } from "@/lib/duplicate-payment";
-import { DEFAULT_DOKASAV_ADVICE, DOKASAV_LOGO, type DokasavBrand } from "@/lib/invoice-brand";
+import { DEFAULT_DOKASAV_ADVICE, DOKASAV_LOGO_LIGHT, type DokasavBrand } from "@/lib/invoice-brand";
 import { parsePaymentAmount } from "@/lib/invoice-payable";
 import { cn } from "@/lib/cn";
 import { MANUAL_SPECIAL_PACKAGE_KINDS } from "@/lib/special-package";
@@ -159,9 +159,9 @@ export default function DokasavPortal() {
   return (
     <div className="flex min-h-screen flex-col bg-[#DDE1E6] font-[family-name:var(--font-staff)] text-[15px] text-[#1D2733]">
       <header className="flex min-h-[48px] flex-wrap items-center gap-x-4 gap-y-1 bg-[#1D2733] px-3 py-1.5 text-[#E6EAEF] sm:px-4">
-        <button type="button" onClick={() => go("home")} className="rounded-[3px] bg-white px-2 py-1" aria-label="Accueil Dokasav">
+        <button type="button" onClick={() => go("home")} className="rounded-[3px] px-1 py-1" aria-label="Accueil Dokasav">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={DOKASAV_LOGO} alt="Dokasav Sèvis ak Boutik" className="block h-7 w-auto" />
+          <img src={DOKASAV_LOGO_LIGHT} alt="Dokasav Sèvis ak Boutik" className="block h-8 w-auto" />
         </button>
         <span className="hidden text-[14px] text-[#9AA6B4] sm:inline">Gestion comptoir</span>
         <span className="flex-1" />

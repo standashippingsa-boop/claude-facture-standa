@@ -106,7 +106,7 @@ export default function StaffNotifications({ variant = "icon" }: { variant?: Var
   const triggerClass = variant === "sidebar"
     ? "flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-white/85 transition hover:bg-white/10 hover:text-white"
     : variant === "bar"
-    ? "relative grid h-10 w-10 place-items-center rounded-[10px] text-[#475467] transition hover:bg-[#f4f6fa] hover:text-ink"
+    ? "relative grid h-11 w-11 place-items-center rounded-full text-white transition hover:bg-white/15"
     : "relative grid h-10 w-10 place-items-center rounded-xl text-white/90 transition hover:bg-white/10 hover:text-white";
   return <div className="relative">
     <button type="button" onClick={() => setOpen((value) => !value)} aria-label="Notifications" aria-expanded={open} className={triggerClass}>

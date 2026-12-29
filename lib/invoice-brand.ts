@@ -16,6 +16,8 @@
 export const DOKASAV_BRAND_KEY = "dokasav_brand";
 export const DOKASAV_NAME = "DOKASAV SÈVIS AK BOUTIK";
 export const DOKASAV_LOGO = "/brands/dokasav-logo.png";
+/** Même logo pour fond foncé : lettres blanches, or conservé, fond transparent. */
+export const DOKASAV_LOGO_LIGHT = "/brands/dokasav-logo-light.png";
 
 export type DokasavBrand = { phone: string; email: string; address: string; footer: string; advice: string };
 export const EMPTY_DOKASAV_BRAND: DokasavBrand = { phone: "", email: "", address: "", footer: "", advice: "" };
