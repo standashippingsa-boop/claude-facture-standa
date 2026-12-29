@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, BarChart3, Check, Truck, FileText, Home, KeyRound, LogOut, Package, Pencil, ReceiptText, RefreshCw, Search, Settings, UserPlus, Users, Wallet, X
+  ArrowLeft, BarChart3, Check, Truck, FileText, Home, KeyRound, LogOut, Package, Pencil, Plus, Printer, ReceiptText, RefreshCw, Search, Settings, UserPlus, Users, Wallet, X
 } from "@/components/icons";
 import { WhatsAppIcon } from "@/components/site/BrandIcons";
 import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
@@ -23,7 +23,7 @@ import { MANUAL_SPECIAL_PACKAGE_KINDS } from "@/lib/special-package";
  * travail du jour (remettre, encaisser, nouveau client). Tout passe par
  * /api/dokasav-portal, qui refuse tout client hors de la liste Dokasav.
  */
-type Ville = { id: string; name: string };
+type Ville = { id: string; name: string; pickup: string; active: boolean };
 type ClientRow = {
   customer_code: string; fullname: string; surname: string; missing?: boolean;
   whatsapp?: string; phone?: string; email?: string; ville_id?: string; ville_name?: string;
@@ -46,7 +46,7 @@ type Detail = { client: ClientRow & { id?: string }; packages: Parcel[]; invoice
 type Line = { amount: string; currency: "USD" | "HTG"; payment_method: string; payment_reference: string };
 type View = "home" | "remettre" | "encaisser" | "clients" | "manifestes" | "rapports" | "reglages";
 type Account = { id: string; username: string; name: string; phone: string; owner: boolean; me: boolean; blocked: boolean | null };
-type SettingsData = { brand: DokasavBrand; notify_enabled: boolean; can_manage: boolean; accounts: Account[] };
+type SettingsData = { brand: DokasavBrand; notify_enabled: boolean; can_manage: boolean; accounts: Account[]; rates: { own: number | null; standa: number; rate: number }; villes: Ville[] };
 type Bucket = { key: string; usd: number; htg: number; total_usd: number; count: number; delivered: number };
 type Report = { today: string; start_label?: string; balance_usd?: number; days: Bucket[]; months: Bucket[]; history: Array<{ id: string; created_at: string; action: string; details: string; ref: string; customer_code: string; by: string }> };
 
@@ -374,7 +374,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
   const [showArchived, setShowArchived] = useState(false);
   const [autoDone, setAutoDone] = useState(false);
   const [undo, setUndo] = useState<Undo | null>(null);
-  const [ticket, setTicket] = useState<string | null>(null);
+  const [ticket, setTicket] = useState<{ id: string; print: boolean } | null>(null);
 
   const load = useCallback(async () => {
     try { setDetail(await api<Detail>("GET", `?client=${encodeURIComponent(code)}`)); setFailed(null); }
@@ -391,7 +391,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
     if (possible) setDialog(autoAction);
     else notify.info(autoAction === "deliver" ? "Plus aucun colis au comptoir pour ce client." : "Ce client n’a plus de solde à payer.");
   }, [detail, autoAction, autoDone]);
-  const finish = async (ticketFor?: string) => { setDialog(null); if (ticketFor) setTicket(ticketFor); await load(); onChanged(); };
+  const finish = async (ticketFor?: string) => { setDialog(null); if (ticketFor) setTicket({ id: ticketFor, print: false }); await load(); onChanged(); };
 
   if (!detail) return (
     <div className="grid place-items-center gap-4 rounded-[3px] border border-[#B8BEC6] bg-white px-4 py-20 text-center">
@@ -481,7 +481,8 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
           </div>
         )}
         {(tab === "colis" || tab === "historique") && ((tab === "colis" ? current : delivered).length ? (tab === "colis" ? current : delivered).map((p) => (
-          <button key={p.id} type="button" onClick={() => setParcel(p)} className="flex w-full items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 text-left first:border-t-0 hover:bg-[#F2F4F6] sm:px-5">
+          <div key={p.id} className="flex items-stretch border-t border-[#D3D8DE] first:border-t-0">
+          <button type="button" onClick={() => setParcel(p)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left hover:bg-[#F2F4F6] sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{p.tracking || "—"}</p>
               <p className="truncate text-[14px] text-[#5B6675]">{p.content || "—"} · {p.weight ? `${p.weight} lb` : "—"} · {day(tab === "historique" ? p.delivered_at : p.created_at)}{p.invoice_number ? ` · ${p.invoice_number}` : ""}</p>
@@ -494,6 +495,14 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
               <StatusTag status={p.status} />
             </div>
           </button>
+          {tab === "historique" && (
+            // Ticket de livraison : s'ouvre et lance l'impression (80 / 58 mm ou PDF).
+            <button type="button" onClick={() => setTicket({ id: p.id, print: true })} aria-label={`Imprimer le ticket de livraison · ${p.tracking || "colis"}`}
+              className="my-2 mr-3 inline-flex min-h-11 shrink-0 items-center gap-1.5 self-center rounded-[3px] border border-[#AEB6C0] px-3 font-bold hover:bg-[#F2F4F6] sm:mr-5">
+              <Printer size={16} /><span className="hidden sm:inline">Imprimer</span>
+            </button>
+          )}
+          </div>
         )) : <Empty>{tab === "colis" ? "Aucun colis en cours." : "Aucun colis remis."}</Empty>)}
         {tab === "colis" && archived.length > 0 && (
           <div className="border-t border-[#D3D8DE]">
@@ -541,8 +550,8 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
       {dialog === "tax" && <TaxDialog parcels={taxable} onClose={() => setDialog(null)} onDone={finish} />}
       {dialog === "vip" && <VipDialog customerCode={c.customer_code} current={Number(c.vip_price_per_lb) || 0} onClose={() => setDialog(null)} onDone={finish} />}
       {undo && <UndoDialog undo={undo} onClose={() => setUndo(null)} onDone={async () => { setUndo(null); await finish(); }} />}
-      {ticket && <RemiseTicketOverlay packageId={ticket} onClose={() => setTicket(null)} />}
-      {parcel && <ParcelDialog parcel={parcel} onClose={() => setParcel(null)} onTicket={() => setTicket(parcel.id)} onDone={async () => { setParcel(null); await finish(); }} />}
+      {ticket && <RemiseTicketOverlay key={`${ticket.id}:${ticket.print}`} packageId={ticket.id} autoPrint={ticket.print} onClose={() => setTicket(null)} />}
+      {parcel && <ParcelDialog parcel={parcel} onClose={() => setParcel(null)} onTicket={() => setTicket({ id: parcel.id, print: false })} onDone={async () => { setParcel(null); await finish(); }} />}
     </section>
   );
 }
@@ -959,16 +968,22 @@ function SettingsView() {
   const [failed, setFailed] = useState<string | null>(null);
   const [brand, setBrand] = useState<DokasavBrand | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<{ kind: "new" } | { kind: "password"; account: Account } | null>(null);
-  const load = useCallback(async () => {
-    try { const json = await api<SettingsData>("GET", "?settings=1"); setData(json); setBrand(json.brand); setFailed(null); }
+  const [dialog, setDialog] = useState<{ kind: "new" } | { kind: "password"; account: Account } | { kind: "ville"; ville?: Ville } | null>(null);
+  const [rate, setRate] = useState("");
+  // Après une action, seul le formulaire concerné est remis à jour : une saisie en cours ailleurs est gardée.
+  const load = useCallback(async (reset: "all" | "brand" | "rate" | "none" = "all") => {
+    try {
+      const json = await api<SettingsData>("GET", "?settings=1");
+      setData(json); setBrand((b) => (reset === "all" || reset === "brand" || !b ? json.brand : b));
+      if (reset === "all" || reset === "rate") setRate(json.rates.own ? String(json.rates.own).replace(".", ",") : ""); setFailed(null);
+    }
     catch (e) { setFailed((e as Error).message); }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
   const run = async (key: string, body: Record<string, unknown>, done: string) => {
     setBusy(key);
-    try { await api("POST", "", body); notify.success(done); await load(); return true; }
+    try { await api("POST", "", body); notify.success(done); await load(key === "brand" || key === "rate" ? key : "none"); return true; }
     catch (e) { notify.error((e as Error).message); return false; }
     finally { setBusy(null); }
   };
@@ -997,6 +1012,38 @@ function SettingsView() {
           <button type="button" disabled={!changed || busy !== null} onClick={() => void run("brand", { action: "save_brand", brand }, "Coordonnées enregistrées")}
             className="inline-flex h-12 items-center gap-2 rounded-[3px] bg-[#0B6E4F] px-5 font-bold text-white disabled:opacity-40">{busy === "brand" ? <Spinner /> : <Check size={18} />}Enregistrer</button>
         </div>
+      </Panel>
+
+      <Panel title="Taux du dollar Dokasav">
+        <div className="space-y-3 p-4 sm:p-5">
+          <p className="text-[14px] text-[#5B6675]">Utilisé seulement pour vos clients : nouvelles factures, montants en gourdes des colis et tickets. Une facture déjà émise garde son taux.
+            Laissez vide pour suivre le taux STANDA ({data.rates.standa ? `1 USD = ${data.rates.standa.toLocaleString("fr-FR")} HTG` : "non défini"}).</p>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-full sm:w-56"><Field label="HTG pour 1 USD"><input className={fieldClass} value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" placeholder={data.rates.standa ? String(data.rates.standa).replace(".", ",") : "132,50"} maxLength={12} /></Field></div>
+            <button type="button" disabled={busy !== null || (rate.trim() ? Number(rate.trim().replace(",", ".")) === data.rates.own : data.rates.own === null)}
+              onClick={() => void run("rate", { action: "save_rate", rate: rate.trim() }, rate.trim() ? "Taux enregistré" : "Retour au taux STANDA")}
+              className="inline-flex h-12 items-center gap-2 rounded-[3px] bg-[#0B6E4F] px-5 font-bold text-white disabled:opacity-40">{busy === "rate" ? <Spinner /> : <Check size={18} />}Enregistrer</button>
+          </div>
+          <p className="text-[14px] font-semibold">Taux appliqué maintenant : {data.rates.rate ? `1 USD = ${data.rates.rate.toLocaleString("fr-FR")} HTG` : "aucun"}{data.rates.own ? " (taux Dokasav)" : " (taux STANDA)"}</p>
+        </div>
+      </Panel>
+
+      <Panel title={`Villes Dokasav · ${data.villes.length}`} action={<button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "ville" })} className="inline-flex h-11 items-center gap-1.5 rounded-[3px] bg-[#0B6E4F] px-3 font-semibold text-white disabled:opacity-40"><Plus size={16} />Ajouter</button>}>
+        {data.villes.length ? data.villes.map((v) => (
+          <div key={v.id} className="flex flex-wrap items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:px-5">
+            <div className="min-w-0 flex-1">
+              <p className={cn("truncate font-bold", !v.active && "text-[#5B6675]")}>{v.name}
+                {!v.active && <span className="ml-2 rounded-[3px] bg-[#D3D8DE] px-2 py-0.5 text-[12px] font-bold text-[#1D2733]">Désactivée</span>}</p>
+              <p className="truncate text-[14px] text-[#5B6675]">Retrait : {v.pickup || "—"}</p>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "ville", ville: v })} className="inline-flex h-11 items-center gap-1.5 rounded-[3px] border border-[#AEB6C0] px-3 font-bold hover:bg-[#F2F4F6] disabled:opacity-40"><Pencil size={16} />Modifier</button>
+              <button type="button" disabled={busy !== null} onClick={() => void run(v.id, { action: "toggle_ville", ville_id: v.id, active: !v.active }, v.active ? "Ville désactivée" : "Ville activée")}
+                className={cn("h-11 rounded-[3px] border px-3 font-bold disabled:opacity-40", v.active ? "border-[#AEB6C0] hover:bg-[#F2F4F6]" : "border-[#0B6E4F] text-[#0B6E4F]")}>{busy === v.id ? <Spinner /> : v.active ? "Désactiver" : "Activer"}</button>
+            </div>
+          </div>
+        )) : <Empty>Aucune ville. Ajoutez les villes où vos clients retirent leurs colis.</Empty>}
+        <p className="border-t border-[#D3D8DE] px-4 py-3 text-[14px] text-[#5B6675] sm:px-5">Ces villes servent seulement à vos clients (fiche client, ticket). Les prix restent ceux de chaque client (prix par livre). Une ville désactivée n’est plus proposée ; ses clients la gardent.</p>
       </Panel>
 
       <Panel title="Messages automatiques aux clients">
@@ -1034,10 +1081,30 @@ function SettingsView() {
         {!data.can_manage && <p className="border-t border-[#D3D8DE] px-4 py-3 text-[14px] text-[#5B6675] sm:px-5">Seul le compte principal gère les comptes.</p>}
       </Panel>
 
+      {dialog?.kind === "ville" && <VilleDialog ville={dialog.ville} busy={busy === "ville"} onClose={() => setDialog(null)}
+        onSave={async (f) => {
+          const body = dialog.ville ? { action: "update_ville", ville_id: dialog.ville.id, ...f } : { action: "create_ville", ...f };
+          if (await run("ville", body, dialog.ville ? "Ville modifiée" : "Ville ajoutée")) setDialog(null);
+        }} />}
       {dialog?.kind === "new" && <AccountDialog onClose={() => setDialog(null)} onSave={async (body) => { if (await run("new", { action: "create_account", ...body }, "Compte créé")) setDialog(null); }} busy={busy === "new"} />}
       {dialog?.kind === "password" && <PasswordDialog account={dialog.account} onClose={() => setDialog(null)} busy={busy === "password"}
         onSave={async (password) => { if (await run("password", { action: "reset_account_password", account_id: dialog.account.id, password }, "Mot de passe changé")) setDialog(null); }} />}
     </section>
+  );
+}
+
+function VilleDialog({ ville, onClose, onSave, busy }: { ville?: Ville; onClose: () => void; onSave: (f: { name: string; pickup: string }) => Promise<void>; busy: boolean }) {
+  const [f, setF] = useState({ name: ville?.name ?? "", pickup: ville?.pickup ?? "" });
+  const changed = !ville || f.name.trim() !== ville.name || f.pickup.trim() !== ville.pickup;
+  return (
+    <Modal title={ville ? `Modifier · ${ville.name}` : "Nouvelle ville Dokasav"} busy={busy} onClose={onClose} footer={
+      <button type="button" disabled={!f.name.trim() || !changed || busy} onClick={() => void onSave({ name: f.name.trim(), pickup: f.pickup.trim() })} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[3px] bg-[#0B6E4F] text-[16px] font-bold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Enregistrer</button>}>
+      <div className="space-y-3">
+        <Field label="Ville *"><input className={fieldClass} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={80} placeholder="ex. Cap-Haïtien" autoFocus /></Field>
+        <Field label="Lieu de retrait"><input className={fieldClass} value={f.pickup} onChange={(e) => setF({ ...f, pickup: e.target.value })} maxLength={200} placeholder="ex. Bureau Dokasav, rue 12" /></Field>
+      </div>
+      {ville && <p className="mt-2 text-[14px] text-[#5B6675]">Les fiches des clients de cette ville prennent le nouveau nom et le nouveau lieu de retrait.</p>}
+    </Modal>
   );
 }
 
@@ -1271,7 +1338,8 @@ function ClientForm({ mode, client, villes, onClose, onSaved }: {
   const [f, setF] = useState({
     customer_code: client?.customer_code ?? "", fullname: client?.fullname ?? "", surname: client?.surname ?? "",
     whatsapp: client?.whatsapp ?? "", phone: client?.phone ?? "", email: client?.email ?? "",
-    ville_id: client?.ville_id ?? "",
+    // Ville Dokasav actuelle du client (par son nom) ; vide = garder la ville de la fiche.
+    dokasav_ville_id: client?.ville_id ? "" : villes.find((v) => v.active && client?.ville_name && v.name.localeCompare(client.ville_name, "fr", { sensitivity: "base" }) === 0)?.id ?? "",
     vip_price_per_lb: Number(client?.vip_price_per_lb) > 0 ? String(client?.vip_price_per_lb).replace(".", ",") : "",
   });
   const [busy, setBusy] = useState(false);
@@ -1300,10 +1368,11 @@ function ClientForm({ mode, client, villes, onClose, onSaved }: {
         <Field label="Téléphone"><input className={input} value={f.phone} onChange={set("phone")} inputMode="tel" /></Field>
         <Field label="E-mail"><input className={input} value={f.email} onChange={set("email")} type="email" /></Field>
         <Field label="Ville de retrait">
-          <select className={input} value={f.ville_id} onChange={set("ville_id")}>
-            <option value="">—</option>
-            {villes.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+          <select className={input} value={f.dokasav_ville_id} onChange={set("dokasav_ville_id")}>
+            <option value="">{!creating && client?.ville_name && !f.dokasav_ville_id ? `${client.ville_name} (actuelle)` : "—"}</option>
+            {villes.filter((v) => v.active).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
+          {!villes.some((v) => v.active) && <span className="mt-1 block text-[13px] text-[#5B6675]">Ajoutez vos villes dans Réglages › Villes Dokasav.</span>}
         </Field>
       </div>
     </Modal>

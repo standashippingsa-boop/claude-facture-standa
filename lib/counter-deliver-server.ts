@@ -18,6 +18,7 @@ import { hasSignificantInvoiceBalance, invoiceRemainingAmounts } from "./invoice
 import { commitPaymentAllocations, describePaymentLines, PAYMENT_INVOICE_COLUMNS, planPaymentLines, type PaymentInvoice, type PaymentLine, type PaymentRecorder } from "./invoice-payment-server";
 import { decryptPII } from "./pii-crypto";
 import { getSupabaseAdminConfig } from "./supabase-server";
+import { dokasavTariffVille, readDokasavRate } from "./dokasav-config-server";
 import { sendPushToCustomer } from "./push-server";
 import { sendFcmToCustomer } from "./push-fcm-server";
 import { SITE_URL } from "./branding";
@@ -130,6 +131,8 @@ export type CounterDeliverInput = {
   /** Contrôle d'accès d'une facture déjà émise. */
   checkInvoice?: (invoice: PaymentInvoice) => Promise<boolean>;
   audit: (action: string, details: string, packageRef: string, customerCode: string) => Promise<void>;
+  /** Espace Dokasav : taux du dollar Dokasav et ville Dokasav (clients VIP sans ville STANDA). */
+  dokasavPricing?: boolean;
 };
 
 export type CounterDeliverResult =
@@ -187,6 +190,7 @@ export async function counterDeliver(db: any, input: CounterDeliverInput): Promi
   if (toInvoice.length) {
     const invoiced = await invoiceCounterParcels(db, {
       customerCode, parcels: toInvoice, assetOrigin: input.assetOrigin, auditLabel: "Facture à la remise", place: input.place, audit: input.audit,
+      dokasavPricing: input.dokasavPricing,
     });
     if (!invoiced.ok) return fail(invoiced.status, invoiced.reason);
     created = invoiced.invoice;
@@ -256,6 +260,8 @@ export async function counterDeliver(db: any, input: CounterDeliverInput): Promi
 export async function invoiceCounterParcels(db: any, opts: {
   customerCode: string; parcels: Row[]; assetOrigin: string; auditLabel: string; place: string;
   audit: (action: string, details: string, packageRef: string, customerCode: string) => Promise<void>;
+  /** Espace Dokasav : taux du dollar Dokasav et ville Dokasav (voir lib/dokasav-config-server). */
+  dokasavPricing?: boolean;
 }): Promise<{ ok: true; invoice: { id: string; invoice_number: string }; rollback: () => Promise<void> } | { ok: false; status: number; reason: string }> {
   const { customerCode } = opts;
   const toInvoice = opts.parcels;
@@ -276,7 +282,9 @@ export async function invoiceCounterParcels(db: any, opts: {
   {
     const [clientResult, rateResult, settingsResult] = await Promise.all([
       db.from("clients").select("*, ville:villes(id,name,price_personal,price_business,tax_personal,tax_business,fixed_fee,active)").eq("customer_code", customerCode).maybeSingle(),
-      db.from("exchange_rate").select("usd_rate").eq("id", 1).maybeSingle(),
+      opts.dokasavPricing
+        ? readDokasavRate(db).then((usd_rate) => ({ data: { usd_rate }, error: null }))
+        : db.from("exchange_rate").select("usd_rate").eq("id", 1).maybeSingle(),
       db.from("app_settings").select("key, value").in("key", ["small_parcel_min", "small_parcel_max", "small_parcel_price"]),
     ]);
     if (clientResult.error) throw clientResult.error;
@@ -285,6 +293,7 @@ export async function invoiceCounterParcels(db: any, opts: {
     let whatsapp = code(clientRow.whatsapp);
     if (!whatsapp && clientRow.whatsapp_encrypted) { try { whatsapp = code(decryptPII(code(clientRow.whatsapp_encrypted))); } catch { whatsapp = ""; } }
     const client = { ...clientRow, whatsapp } as Client;
+    if (opts.dokasavPricing) client.ville = dokasavTariffVille(client);
     const rate = Number(rateResult.data?.usd_rate) || 0;
     if (rate <= 0) return fail(409, "Taux du dollar introuvable. Vérifiez Paramètres.");
     const settings = Object.fromEntries(((settingsResult.data ?? []) as Array<{ key: string; value: string }>).map((row) => [row.key, Number(row.value)]));

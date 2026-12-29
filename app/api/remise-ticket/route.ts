@@ -12,6 +12,7 @@ import { specialPackageInfo } from "@/lib/special-package";
 import type { AccountType, Ville } from "@/lib/types";
 import type { RemiseTicket } from "@/lib/remise-ticket";
 import { normalizeMcCode } from "@/lib/utils";
+import { dokasavTariffVille, readDokasavRate } from "@/lib/dokasav-config-server";
 import { DOKASAV_BRAND_KEY, DOKASAV_NAME, dokasavCodesFrom, isDokasavCode, parseDokasavBrand } from "@/lib/invoice-brand";
 
 /**
@@ -136,9 +137,9 @@ export async function GET(req: Request) {
     const centralResult = await db.from("app_settings").select("value").eq("key", "central_account_code").maybeSingle();
     const centralCode = text(centralResult.data?.value).toUpperCase();
     const isCentral = Boolean(centralCode) && customerCode.toUpperCase() === centralCode;
-    const clientResult = await db.from("clients").select("customer_code, fullname, surname, phone, ville_id, account_type, vip_price_per_lb").eq("customer_code", customerCode).maybeSingle();
+    const clientResult = await db.from("clients").select("customer_code, fullname, surname, phone, ville_id, city, account_type, vip_price_per_lb").eq("customer_code", customerCode).maybeSingle();
     if (clientResult.error) throw clientResult.error;
-    const client = clientResult.data as { fullname: string | null; surname: string | null; phone: string | null; ville_id: string | null; account_type: string | null } | null;
+    const client = clientResult.data as { fullname: string | null; surname: string | null; phone: string | null; ville_id: string | null; city: string | null; account_type: string | null } | null;
 
     let point = "";
     if (isCentral) {
@@ -150,6 +151,8 @@ export async function GET(req: Request) {
       const city = await db.from("villes").select("name").eq("id", client.ville_id).maybeSingle();
       point = text(city.data?.name);
     }
+    // Client sans ville STANDA (ville Dokasav) : la ville inscrite sur sa fiche.
+    if (!isCentral && !point) point = text(client?.city);
 
     if (staff.role === "agent_retrait") {
       const zone = staff.pickup_ville_id ? await db.from("villes").select("name").eq("id", staff.pickup_ville_id).maybeSingle() : { data: null };
@@ -159,6 +162,13 @@ export async function GET(req: Request) {
         : Boolean(staff.pickup_ville_id) && client?.ville_id === staff.pickup_ville_id;
       if (!allowed) return NextResponse.json({ ok: false, reason: "Cette remise ne fait pas partie de votre point de retrait." }, { status: 403 });
     }
+
+    const customerName = isCentral ? "Compte central STANDA"
+      : [text(client?.fullname), text(client?.surname)].filter(Boolean).join(" ") || text(anchor.customer_name);
+    // Client Dokasav (ou Blic) : l'en-tête porte les coordonnées de Dokasav, comme sur sa facture.
+    const brandResult = await db.from("app_settings").select("key, value").in("key", ["mcpack_ergens_codes", DOKASAV_BRAND_KEY]);
+    const brandSettings = Object.fromEntries(((brandResult.data ?? []) as Array<{ key: string; value: string }>).map((row) => [row.key, row.value]));
+    const isDokasav = !isCentral && isDokasavCode(dokasavCodesFrom(brandSettings.mcpack_ergens_codes), customerCode, customerName);
 
     // ===== Tarifikasyon otomatik =====
     // Yon koli ki pa gen pri (tarifikasyon an te bliye, oswa koli a te antre san pri) epi ki
@@ -170,10 +180,16 @@ export async function GET(req: Request) {
       const villeQuery = isCentral
         ? (point ? db.from("villes").select("*").ilike("name", text(point.split(", ")[0])).maybeSingle() : { data: null, error: null })
         : (client?.ville_id ? db.from("villes").select("*").eq("id", client.ville_id).maybeSingle() : { data: null, error: null });
-      const [villeRes, rateRes] = await Promise.all([villeQuery, db.from("exchange_rate").select("usd_rate").eq("id", 1).maybeSingle()]);
-      const ville = (villeRes.data ?? null) as Ville | null;
-      const rate = Number(rateRes.data?.usd_rate) || 0;
+      // Tarif Dokasav : décidé par le CODE client seulement (pas par le nom, qui sert à l'en-tête).
+      const dokasavPricing = !isCentral && dokasavCodesFrom(brandSettings.mcpack_ergens_codes).has(normalizeMcCode(customerCode));
+      const [villeRes, rate] = await Promise.all([
+        villeQuery,
+        // Client Dokasav : taux du dollar Dokasav (Réglages Dokasav).
+        dokasavPricing ? readDokasavRate(db) : db.from("exchange_rate").select("usd_rate").eq("id", 1).maybeSingle().then((r: { data: { usd_rate?: number } | null }) => Number(r.data?.usd_rate) || 0),
+      ]);
       const accountType: AccountType = client?.account_type === "Business" || client?.account_type === "VIP" ? client.account_type : "Personnel";
+      // Client Dokasav VIP : son prix au livre, sans ville STANDA.
+      const ville = dokasavPricing ? dokasavTariffVille({ account_type: accountType, city: client?.city, ville: (villeRes.data ?? null) as Ville | null }) : (villeRes.data ?? null) as Ville | null;
       const tarifVille = villeForClient({ account_type: accountType, vip_price_per_lb: (client as { vip_price_per_lb?: number | null } | null)?.vip_price_per_lb ?? null, ville });
       for (const row of unpriced) {
         const price = computePrice(Number(row.weight) || 0, accountType, tarifVille);
@@ -243,14 +259,8 @@ export async function GET(req: Request) {
       weight: money(row.weight), price_usd: money(row.price_usd), invoice_number: invoiceNumberById.get(text(row.invoice_id)) ?? ""
     }));
     const sum = (values: number[]) => money(values.reduce((total, value) => total + value, 0));
-    const customerName = isCentral ? "Compte central STANDA"
-      : [text(client?.fullname), text(client?.surname)].filter(Boolean).join(" ") || text(anchor.customer_name);
     const deliveredBy = Array.from(new Set(parcels.map((row) => text(row.delivered_by)).filter(Boolean))).join(", ");
 
-    // Client Dokasav (ou Blic) : l'en-tête porte les coordonnées de Dokasav, comme sur sa facture.
-    const brandResult = await db.from("app_settings").select("key, value").in("key", ["mcpack_ergens_codes", DOKASAV_BRAND_KEY]);
-    const brandSettings = Object.fromEntries(((brandResult.data ?? []) as Array<{ key: string; value: string }>).map((row) => [row.key, row.value]));
-    const isDokasav = !isCentral && isDokasavCode(dokasavCodesFrom(brandSettings.mcpack_ergens_codes), customerCode, customerName);
     const dokasav = parseDokasavBrand(brandSettings[DOKASAV_BRAND_KEY]);
     const company: RemiseTicket["company"] = isDokasav
       ? { name: DOKASAV_NAME, phone: dokasav.phone, website: "", email: dokasav.email, address: dokasav.address, tagline: "" }

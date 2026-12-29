@@ -4,6 +4,7 @@ import {
   withSpecialPrice, type ManualSpecialPackageKind
 } from "@/lib/special-package";
 import type { AccountType, Ville } from "@/lib/types";
+import { dokasavTariffVille, readDokasavRate } from "@/lib/dokasav-config-server";
 
 /**
  * ACTIONS « COLIS » DE L'ESPACE DOKASAV (serveur uniquement, clé service).
@@ -35,10 +36,9 @@ export function readMoney(value: unknown, max = 100_000): number | null {
   return Number.isFinite(n) && n <= max ? round2(n) : null;
 }
 
+/** Taux HTG des clients Dokasav : celui de Dokasav (Réglages), sinon celui de STANDA. */
 export async function readUsdRate(db: any): Promise<number> {
-  const { data, error } = await db.from("exchange_rate").select("usd_rate").eq("id", 1).maybeSingle();
-  if (error) throw error;
-  return Number(data?.usd_rate) || 0;
+  return readDokasavRate(db);
 }
 
 /** Colis de clients Dokasav, tous trouvés, sinon refus. */
@@ -55,18 +55,27 @@ const locked = (p: Row) => Boolean(code(p.invoice_id)) || code(p.status) === "Li
 const lockedReason = "Ce colis est facturé, remis ou archivé : il ne peut pas être modifié.";
 const trackingOf = (p: Row) => code(p.tracking_manual || p.tracking_number);
 
-/** Tarif au poids d'un client (VIP = son prix au livre), d'après sa ville. */
+/**
+ * Tarif au poids d'un client. VIP (tous les clients Dokasav) : son prix au livre,
+ * sans ville STANDA. Autre type de compte : le tarif de sa ville STANDA.
+ */
 async function tariffFor(db: any, customerCode: string): Promise<Ok<{ price: (p: Row) => number | null }> | Fail> {
-  const { data: client, error } = await db.from("clients").select("account_type, vip_price_per_lb, ville_id").eq("customer_code", customerCode).maybeSingle();
+  const { data: client, error } = await db.from("clients").select("account_type, vip_price_per_lb, ville_id, city").eq("customer_code", customerCode).maybeSingle();
   if (error) throw error;
   if (!client) return fail("Créez d'abord la fiche de ce client.", 409);
-  if (!code(client.ville_id)) return fail("Choisissez la ville de retrait du client (Modifier la fiche).", 409);
   const accountType = (code(client.account_type) || "Personnel") as AccountType;
-  if (accountType === "VIP" && !(Number(client.vip_price_per_lb) > 0)) return fail("Fixez d'abord le prix par livre de ce client.", 409);
-  const { data: ville, error: villeError } = await db.from("villes").select(VILLE_COLUMNS).eq("id", client.ville_id).maybeSingle();
-  if (villeError) throw villeError;
-  if (!ville || !ville.active) return fail("La ville du client est désactivée. Choisissez-en une autre.", 409);
-  const tarif = villeForClient({ account_type: accountType, vip_price_per_lb: client.vip_price_per_lb, ville: ville as Ville });
+  let ville: Ville | null;
+  if (accountType === "VIP") {
+    if (!(Number(client.vip_price_per_lb) > 0)) return fail("Fixez d'abord le prix par livre de ce client.", 409);
+    ville = dokasavTariffVille({ account_type: accountType, city: client.city });
+  } else {
+    if (!code(client.ville_id)) return fail("Passez ce client en VIP avec son prix par livre (Modifier la fiche).", 409);
+    const { data, error: villeError } = await db.from("villes").select(VILLE_COLUMNS).eq("id", client.ville_id).maybeSingle();
+    if (villeError) throw villeError;
+    if (!data || !data.active) return fail("La ville du client est désactivée. Passez ce client en VIP (Modifier la fiche).", 409);
+    ville = data as Ville;
+  }
+  const tarif = villeForClient({ account_type: accountType, vip_price_per_lb: client.vip_price_per_lb, ville });
   return {
     ok: true,
     price: (p: Row) => {
@@ -82,17 +91,6 @@ async function tariffFor(db: any, customerCode: string): Promise<Ok<{ price: (p:
 export async function setVipPrice(db: any, input: { customerCode: string; price: unknown; reprice: boolean; audit: Audit }): Promise<Ok<{ repriced: number }> | Fail> {
   const price = readMoney(input.price, 1000);
   if (price === null || price <= 0) return fail("Prix par livre invalide (ex. 2,50).");
-  if (input.reprice) {
-    // Ville du client vérifiée AVANT d'écrire : pas de prix enregistré suivi d'un message d'erreur.
-    const { data: c, error } = await db.from("clients").select("ville_id").eq("customer_code", input.customerCode).maybeSingle();
-    if (error) throw error;
-    if (c && !code(c.ville_id)) return fail("Choisissez la ville de retrait du client (Modifier la fiche) pour recalculer ses colis.", 409);
-    if (c) {
-      const { data: v, error: villeError } = await db.from("villes").select("active").eq("id", c.ville_id).maybeSingle();
-      if (villeError) throw villeError;
-      if (!v?.active) return fail("La ville du client est désactivée. Choisissez-en une autre (Modifier la fiche).", 409);
-    }
-  }
   const update = await db.from("clients").update({ account_type: "VIP", vip_price_per_lb: price }).eq("customer_code", input.customerCode).select("id");
   if (update.error) throw update.error;
   if (!(update.data ?? []).length) return fail("Créez d'abord la fiche de ce client.", 409);
@@ -115,6 +113,36 @@ export async function setVipPrice(db: any, input: { customerCode: string; price:
   }
   await input.audit("Prix VIP client", `${price.toFixed(2)} USD/lb${input.reprice ? ` · ${repriced} colis recalculés` : ""} · espace Dokasav`, "", input.customerCode);
   return { ok: true, repriced };
+}
+
+/**
+ * Tarif automatique des colis Dokasav sans prix (non facturés, non archivés, non remis,
+ * pas spéciaux, avec un poids) : prix au livre du client, montant HTG au taux Dokasav.
+ * Remplace, pour les clients sur une ville Dokasav, le tarif que la synchronisation
+ * STANDA applique seulement aux clients liés à une ville STANDA. Silencieux si le
+ * client n'a pas encore de prix au livre.
+ */
+export async function priceUnpricedParcels(db: any, customerCode: string): Promise<number> {
+  const { data, error } = await db.from("packages").select(PARCEL_COLUMNS)
+    .eq("customer_code", customerCode).is("invoice_id", null).or("archived.is.null,archived.eq.false").not("status", "in", "(\"Livré\",\"Facturé\")").limit(1000);
+  if (error) throw error;
+  const rows = ((data ?? []) as Row[]).filter((p) => !(Number(p.price_usd) > 0) && Number(p.weight) > 0 && !specialPackageInfo(p as never).isSpecial);
+  if (!rows.length) return 0;
+  const tariff = await tariffFor(db, customerCode);
+  if (!tariff.ok) return 0;
+  const rate = await readUsdRate(db);
+  if (!(rate > 0)) return 0; // sans taux du dollar, pas de montant HTG faux
+  let priced = 0;
+  for (const p of rows) {
+    const next = tariff.price(p);
+    if (next === null || !(next > 0)) continue;
+    // Écrit seulement si le colis est toujours sans prix et sans facture.
+    const res = await db.from("packages").update({ price_usd: next, price_htg: round2(next * rate) })
+      .eq("id", p.id).is("invoice_id", null).or("price_usd.is.null,price_usd.eq.0").select("id");
+    if (res.error) throw res.error;
+    priced += (res.data ?? []).length;
+  }
+  return priced;
 }
 
 /** Correction d'un colis non facturé : poids, contenu, quantité, prix, taxe. */

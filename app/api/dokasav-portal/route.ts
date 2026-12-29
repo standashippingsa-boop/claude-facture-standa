@@ -4,17 +4,17 @@ import { getSupabaseAdminConfig } from "@/lib/supabase-server";
 import { clientIp, rateLimit, tooMany } from "@/lib/ratelimit";
 import { dokasavCodesFrom } from "@/lib/invoice-brand";
 import { normalizeMcCode } from "@/lib/utils";
-import { pickupLabel, pickupLocationForCity } from "@/lib/pickup-location";
 import { decryptPII, encryptPII } from "@/lib/pii-crypto";
 import { hasSignificantInvoiceBalance, invoiceRemainingAmounts } from "@/lib/invoice-payable";
 import { specialPackageInfo, specialPriceOf } from "@/lib/special-package";
 import {
-  archiveParcel, markParcelSpecial, readMoney, setParcelSpecialPrice, setParcelsTax, setVipPrice, updateParcel
+  archiveParcel, markParcelSpecial, priceUnpricedParcels, readMoney, setParcelSpecialPrice, setParcelsTax, setVipPrice, updateParcel
 } from "@/lib/dokasav-parcels-server";
 import { isBannedUser } from "@/lib/auth-ban";
 import { dokasavConduceDetail, dokasavConduceList, dokasavParcelInfo } from "@/lib/dokasav-info-server";
 import { dokasavReport } from "@/lib/dokasav-report-server";
 import { manageDokasavAccount, readDokasavSettings, saveDokasavBrand, saveDokasavNotify } from "@/lib/dokasav-settings-server";
+import { manageDokasavVille, readDokasavRates, readDokasavVilles, saveDokasavRate } from "@/lib/dokasav-config-server";
 import { cancelDokasavInvoice, cancelDokasavPayment, paymentUndoable } from "@/lib/dokasav-invoices-server";
 import { assetOrigin, counterDeliver, invoiceCounterParcels, readPackageIds } from "@/lib/counter-deliver-server";
 import {
@@ -40,8 +40,7 @@ type Row = Record<string, any>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const MC_CODE = /^MC-\d{3,}$/;
-const ACCOUNT_TYPES = new Set(["Personnel", "Business", "VIP"]);
-const CLIENT_COLUMNS = "id, customer_code, fullname, surname, whatsapp, whatsapp_encrypted, phone, phone_encrypted, email, ville_id, account_type, vip_price_per_lb, pickup_location, created_at";
+const CLIENT_COLUMNS = "id, customer_code, fullname, surname, whatsapp, whatsapp_encrypted, phone, phone_encrypted, email, ville_id, city, account_type, vip_price_per_lb, pickup_location, created_at";
 const PACKAGE_COLUMNS = "id, tracking_number, tracking_manual, customer_code, quantity, content, weight, status, price_usd, tax_usd, price_htg, tax_htg, invoice_id, archived, created_at, received_at, delivered_at, mcpack_data";
 const INVOICE_COLUMNS = "id, invoice_number, customer_code, customer_name, package_count, grand_total, total_usd, total_htg, exchange_rate_used, order_deposit, balance_due, has_pdf, created_at, payment_status, payment_paid_usd, payment_paid_htg";
 
@@ -111,7 +110,7 @@ function publicClient(row: Row, villes: Map<string, string>) {
     id: code(row.id), customer_code: code(row.customer_code),
     fullname: code(row.fullname), surname: code(row.surname),
     whatsapp: readPii(row.whatsapp, row.whatsapp_encrypted), phone: readPii(row.phone, row.phone_encrypted),
-    email: code(row.email), ville_id: code(row.ville_id), ville_name: villes.get(code(row.ville_id)) ?? "",
+    email: code(row.email), ville_id: code(row.ville_id), ville_name: code(row.city) || (villes.get(code(row.ville_id)) ?? ""),
     account_type: code(row.account_type) || "Personnel", vip_price_per_lb: row.vip_price_per_lb ?? null,
     pickup_location: code(row.pickup_location), created_at: row.created_at ?? null
   };
@@ -178,7 +177,10 @@ export async function GET(req: Request) {
     // ── Rapports : argent reçu, colis remis, journal de l'espace Dokasav ──
     if (url.searchParams.get("report") === "1") return NextResponse.json({ ok: true, ...(await dokasavReport(db, list)) });
     // ── Réglages : coordonnées des factures, courriels aux clients, comptes ──
-    if (url.searchParams.get("settings") === "1") return NextResponse.json({ ok: true, ...(await readDokasavSettings(db, partner.id)) });
+    if (url.searchParams.get("settings") === "1") {
+      const [settings, rates, dkVilles] = await Promise.all([readDokasavSettings(db, partner.id), readDokasavRates(db), readDokasavVilles(db)]);
+      return NextResponse.json({ ok: true, ...settings, rates, villes: dkVilles });
+    }
     // ── Fiche complète d'un colis ──
     const parcelId = code(url.searchParams.get("parcel"));
     if (parcelId) {
@@ -200,6 +202,8 @@ export async function GET(req: Request) {
     // ── Dossier d'un client ──
     if (wanted) {
       if (!codes.has(wanted)) return fail("Ce client ne fait pas partie des clients Dokasav.", 403);
+      // Colis arrivés sans prix : tarif VIP du client au taux Dokasav, avant l'affichage.
+      try { await priceUnpricedParcels(db, wanted); } catch (error) { console.error("[dokasav-portal:auto-price]", error); }
       const [clientResult, packages, invoices] = await Promise.all([
         db.from("clients").select(CLIENT_COLUMNS).eq("customer_code", wanted).maybeSingle(),
         fetchAll<Row>((a, b) => db.from("packages").select(PACKAGE_COLUMNS).eq("customer_code", wanted).order("created_at", { ascending: false }).order("id").range(a, b), 5000),
@@ -299,7 +303,8 @@ export async function GET(req: Request) {
       ok: true,
       me: { name: partnerName(partner), username: partner.username },
       recent_payments: recentPayments,
-      villes: villes.rows.filter((v) => v.active !== false).map((v) => ({ id: code(v.id), name: code(v.name) })),
+      // Villes de retrait propres à Dokasav (Réglages) : les villes STANDA ne sont pas proposées.
+      villes: (await readDokasavVilles(db)).map((v) => ({ id: v.id, name: v.name, pickup: v.pickup, active: v.active })),
       clients: rows,
     });
   } catch (error) {
@@ -329,6 +334,14 @@ export async function POST(req: Request) {
       const r = await saveDokasavNotify(db, { enabled: body?.enabled !== false, audit });
       return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
     }
+    if (action === "save_rate") {
+      const r = await saveDokasavRate(db, { rate: body?.rate, audit });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
+    if (["create_ville", "update_ville", "toggle_ville"].includes(action)) {
+      const r = await manageDokasavVille(db, { body: body ?? {}, codes: Array.from(codes), audit });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
     if (["create_account", "reset_account_password", "block_account"].includes(action)) {
       const r = await manageDokasavAccount(db, { meId: partner.id, body: body ?? {}, audit });
       return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
@@ -340,10 +353,10 @@ export async function POST(req: Request) {
       if (!MC_CODE.test(customerCode)) return fail("Code client invalide (ex. MC-12345).");
       const fullname = text(body?.fullname, 120);
       if (!fullname) return fail("Le nom du client est obligatoire.");
-      const accountType = code(body?.account_type) || "Personnel";
-      if (!ACCOUNT_TYPES.has(accountType)) return fail("Type de compte invalide.");
-      const villeId = code(body?.ville_id);
-      if (villeId && !UUID.test(villeId)) return fail("Ville invalide.");
+      // Tous les clients Dokasav sont VIP (prix au livre propre à chacun).
+      const accountType = "VIP";
+      const dkVilleId = code(body?.dokasav_ville_id);
+      if (dkVilleId && !UUID.test(dkVilleId)) return fail("Ville invalide.");
       const email = text(body?.email, 160);
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("Adresse e-mail invalide.");
 
@@ -377,23 +390,18 @@ export async function POST(req: Request) {
         if (!existing.data) return fail("Fiche client introuvable.", 404);
       }
 
-      let pickupLocation = "";
-      let cityName = "";
-      if (villeId) {
-        const [villeResult, agencies] = await Promise.all([
-          db.from("villes").select("name").eq("id", villeId).maybeSingle(),
-          db.from("agences").select("nom, ordre, adresse").eq("active", true),
-        ]);
-        if (villeResult.error) throw villeResult.error;
-        cityName = code(villeResult.data?.name);
-        if (!cityName) return fail("Ville introuvable.");
-        const agency = pickupLocationForCity(cityName, (agencies.data ?? []) as Array<{ nom: string; ordre?: number | null; adresse?: string | null }>);
-        if (agency) pickupLocation = pickupLabel(agency);
+      // Ville de retrait choisie dans la liste Dokasav : nom + lieu de retrait sur la fiche, sans ville STANDA.
+      // Sans choix : à la création, fiche sans ville ; à la modification, la ville actuelle reste.
+      let place: { city: string; pickup_location: string; ville_id: null } | null = null;
+      if (dkVilleId) {
+        const ville = (await readDokasavVilles(db)).find((v) => v.id === dkVilleId);
+        if (!ville) return fail("Ville introuvable. Actualisez l'écran.", 404);
+        if (!ville.active) return fail("Cette ville est désactivée (Réglages › Villes Dokasav).", 409);
+        place = { city: ville.name, pickup_location: ville.pickup, ville_id: null };
       }
       const row: Row = {
         fullname, surname: text(body?.surname, 120), whatsapp: text(body?.whatsapp, 40), phone: text(body?.phone, 40),
-        email: email || null, ville_id: villeId || null, ...(cityName ? { city: cityName } : {}),
-        ...(pickupLocation ? { pickup_location: pickupLocation } : {}),
+        email: email || null, ...(place ?? {}),
         account_type: accountType, vip_price_per_lb: accountType === "VIP" ? vipPrice : null,
       };
       // Miroir chiffré des numéros (même règle que l'inscription : actif seulement si la clé est définie).
@@ -404,7 +412,7 @@ export async function POST(req: Request) {
 
       if (action === "create_client") {
         // Fiche d'abord, liste ensuite : un échec d'insertion ne laisse jamais le code dans la liste Dokasav.
-        const inserted = await db.from("clients").insert({ ...row, customer_code: customerCode, pickup_location: pickupLocation }).select("id").single();
+        const inserted = await db.from("clients").insert({ city: "", pickup_location: "", ville_id: null, ...row, customer_code: customerCode }).select("id").single();
         if (inserted.error) {
           if (String(inserted.error.code) === "23505") return fail("Ce code client existe déjà.", 409);
           throw inserted.error;
@@ -480,7 +488,7 @@ export async function POST(req: Request) {
       if (!codes.has(normalizeMcCode(customerCode))) return fail("Ce client ne fait pas partie des clients Dokasav.", 403);
       if (rows.some((p) => !isInvoiceable(p))) return fail("Seuls les colis disponibles, sans facture et avec un prix peuvent être facturés.", 409);
       const invoiced = await invoiceCounterParcels(db, {
-        customerCode, parcels: rows, assetOrigin: assetOrigin(req), auditLabel: "Facture Dokasav", place: "espace Dokasav", audit,
+        customerCode, parcels: rows, assetOrigin: assetOrigin(req), auditLabel: "Facture Dokasav", place: "espace Dokasav", audit, dokasavPricing: true,
       });
       if (!invoiced.ok) return fail(invoiced.reason, invoiced.status);
       return NextResponse.json({ ok: true, invoice: invoiced.invoice });
@@ -527,7 +535,7 @@ export async function POST(req: Request) {
         assetOrigin: assetOrigin(req), centralCode: "",
         checkPackages: async (customerCode) => (isDokasav(customerCode) ? null : "Ces colis ne sont pas à un client Dokasav."),
         checkInvoice: async (invoice) => isDokasav(invoice.customer_code),
-        audit,
+        audit, dokasavPricing: true,
       });
       if (!result.ok) return fail(result.reason, result.status, result.duplicate === true);
       return NextResponse.json(result);
