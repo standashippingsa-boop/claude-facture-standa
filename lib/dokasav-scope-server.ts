@@ -1,12 +1,13 @@
 /**
- * DÉBUT DU SUIVI DOKASAV (serveur).
- * ══════════════════════════════════
- * Les chiffres de l'espace Dokasav (accueil, soldes, « à remettre »,
- * « à encaisser », rapports) ne comptent que les colis entrés dans une
+ * DÉBUT DU SUIVI COMPTABLE DOKASAV (serveur).
+ * ════════════════════════════════════════════
+ * Seuls les chiffres comptables de l'onglet « Rapports » (argent reçu par
+ * jour / mois, colis remis, « À recevoir ») partent des colis entrés dans une
  * conduce à partir du 29 décembre 2026 (minuit, heure d'Haïti) — plus les
- * colis arrivés depuis cette date et pas encore rattachés à une conduce —
- * et les factures / paiements de ces colis. Les colis plus anciens restent
- * visibles dans la fiche du client, à part, sans entrer dans les chiffres.
+ * colis arrivés depuis cette date et pas encore en conduce — et des factures
+ * / paiements de ces colis. Une facture qui mélange ancien et nouveau colis
+ * compte en entier. Partout ailleurs (listes, remise, encaissement, soldes),
+ * les anciens colis restent normaux.
  *
  * `conduce_linked_at` est posé par le déclencheur packages_track_conduce_link
  * à chaque rattachement à une conduce : c'est la date d'entrée dans la conduce.

@@ -6,7 +6,8 @@
  * Les jours et les mois suivent l'heure d'Haïti. L'appelant
  * (app/api/dokasav-portal) a déjà vérifié le rôle et fournit la liste des codes.
  */
-import { DOKASAV_START_ISO, scopedParcels } from "@/lib/dokasav-scope-server";
+import { DOKASAV_START_ISO, DOKASAV_START_LABEL, scopedParcels } from "@/lib/dokasav-scope-server";
+import { hasSignificantInvoiceBalance, invoiceRemainingAmounts } from "@/lib/invoice-payable";
 
 type Row = Record<string, any>;
 type Bucket = { usd: number; htg: number; total_usd: number; count: number; delivered: number };
@@ -52,7 +53,7 @@ export async function dokasavReport(db: any, codes: string[]) {
   const authors = ((partners.data ?? []) as Row[]).map((p) => `${[p.prenom, p.nom].filter(Boolean).join(" ").trim() || p.username} · dokasav`);
   const journal = authors.length
     ? await db.from("journal").select("id, created_at, user_name, action, details, package_ref, customer_code")
-      .in("user_name", authors).gte("created_at", DOKASAV_START_ISO).order("created_at", { ascending: false }).limit(150)
+      .in("user_name", authors).order("created_at", { ascending: false }).limit(150)
     : { data: [], error: null };
   if (journal.error) throw journal.error;
 
@@ -62,10 +63,18 @@ export async function dokasavReport(db: any, codes: string[]) {
   const delivered = scoped.filter((p) => p.status === "Livré" && Date.parse(String(p.delivered_at ?? "")) >= sinceMs);
   const invoiceIds = Array.from(new Set(scoped.map((p) => code(p.invoice_id)).filter(Boolean)));
   const payments: Row[] = [];
+  let balanceUsd = 0;
   for (let i = 0; i < invoiceIds.length; i += 200) {
     const chunk = invoiceIds.slice(i, i + 200);
     payments.push(...await readAll((a, b) => db.from("invoice_payments").select("id, amount, currency, amount_usd, created_at")
       .in("invoice_id", chunk).gte("created_at", since).order("created_at").order("id").range(a, b)));
+    // Reste à recevoir sur ces mêmes factures (PDF émis).
+    const open = await db.from("invoices").select("grand_total, total_usd, total_htg, exchange_rate_used, order_deposit, balance_due, payment_paid_usd, payment_paid_htg")
+      .in("id", chunk).eq("has_pdf", true);
+    if (open.error) throw open.error;
+    for (const inv of (open.data ?? []) as Row[]) {
+      if (hasSignificantInvoiceBalance(inv as never)) balanceUsd += invoiceRemainingAmounts(inv as never).remainingUsd;
+    }
   }
 
   const days = new Map(dayKeys.map((k) => [k, empty()]));
@@ -88,6 +97,8 @@ export async function dokasavReport(db: any, codes: string[]) {
 
   return {
     today,
+    start_label: DOKASAV_START_LABEL,
+    balance_usd: money(balanceUsd),
     days: dayKeys.map((k) => ({ key: k, ...round(days.get(k) ?? empty()) })),
     months: monthKeys.map((k) => ({ key: k, ...round(months.get(k) ?? empty()) })).reverse(),
     history: ((journal.data ?? []) as Row[]).map((row) => ({

@@ -13,7 +13,6 @@ import {
 } from "@/lib/dokasav-parcels-server";
 import { isBannedUser } from "@/lib/auth-ban";
 import { dokasavReport } from "@/lib/dokasav-report-server";
-import { DOKASAV_START_ISO, DOKASAV_START_LABEL, parcelInScope, scopedParcels } from "@/lib/dokasav-scope-server";
 import { manageDokasavAccount, readDokasavSettings, saveDokasavBrand, saveDokasavNotify } from "@/lib/dokasav-settings-server";
 import { cancelDokasavInvoice, cancelDokasavPayment, paymentUndoable } from "@/lib/dokasav-invoices-server";
 import { assetOrigin, counterDeliver, invoiceCounterParcels, readPackageIds } from "@/lib/counter-deliver-server";
@@ -42,7 +41,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const MC_CODE = /^MC-\d{3,}$/;
 const ACCOUNT_TYPES = new Set(["Personnel", "Business", "VIP"]);
 const CLIENT_COLUMNS = "id, customer_code, fullname, surname, whatsapp, whatsapp_encrypted, phone, phone_encrypted, email, ville_id, account_type, vip_price_per_lb, pickup_location, created_at";
-const PACKAGE_COLUMNS = "id, tracking_number, tracking_manual, customer_code, quantity, content, weight, status, price_usd, tax_usd, price_htg, tax_htg, invoice_id, archived, created_at, received_at, delivered_at, mcpack_data, conduce_id, conduce_linked_at";
+const PACKAGE_COLUMNS = "id, tracking_number, tracking_manual, customer_code, quantity, content, weight, status, price_usd, tax_usd, price_htg, tax_htg, invoice_id, archived, created_at, received_at, delivered_at, mcpack_data";
 const INVOICE_COLUMNS = "id, invoice_number, customer_code, customer_name, package_count, grand_total, total_usd, total_htg, exchange_rate_used, order_deposit, balance_due, has_pdf, created_at, payment_status, payment_paid_usd, payment_paid_htg";
 
 const code = (value: unknown) => String(value ?? "").trim();
@@ -199,9 +198,6 @@ export async function GET(req: Request) {
         : [];
       const numberById = new Map(invoices.map((row) => [code(row.id), code(row.invoice_number)]));
       const withDelivered = new Set(packages.filter((p) => code(p.status) === "Livré").map((p) => code(p.invoice_id)).filter(Boolean));
-      // Suivi Dokasav : colis des conduces depuis le début du suivi, et leurs factures / paiements.
-      const scopedIds = new Set(packages.filter((p) => parcelInScope(p)).map((p) => code(p.id)));
-      const scopedInvoices = new Set(packages.filter((p) => scopedIds.has(code(p.id))).map((p) => code(p.invoice_id)).filter(Boolean));
       return NextResponse.json({
         ok: true,
         client: clientResult.data ? publicClient(clientResult.data, villes.byId) : { customer_code: wanted, missing: true },
@@ -212,35 +208,25 @@ export async function GET(req: Request) {
           invoice_number: numberById.get(code(p.invoice_id)) ?? "", invoiceable: isInvoiceable(p),
           special: specialPackageInfo(p).isSpecial, special_kind: specialPackageInfo(p).kind ?? "",
           special_pending: specialPackageInfo(p).isSpecial && specialPriceOf(p) === null,
-          created_at: p.created_at, delivered_at: p.delivered_at ?? null, in_scope: scopedIds.has(code(p.id))
+          created_at: p.created_at, delivered_at: p.delivered_at ?? null
         })),
-        invoices: invoices.map((row) => ({ ...invoiceView(row), in_scope: scopedInvoices.has(code(row.id)) })),
-        start_label: DOKASAV_START_LABEL,
+        invoices: invoices.map(invoiceView),
         payments: payments.map((row) => ({
           id: code(row.id), invoice_number: numberById.get(code(row.invoice_id)) ?? "", amount: money(row.amount),
           currency: code(row.currency), method: code(row.payment_method), reference: code(row.payment_reference),
           received_by: code(row.received_by_name), created_at: row.created_at,
           // Annulable ici : reçu par Dokasav il y a moins de 24 h, pas clôturé, colis pas encore remis.
-          cancellable: paymentUndoable(row, withDelivered.has(code(row.invoice_id))),
-          in_scope: scopedInvoices.has(code(row.invoice_id))
+          cancellable: paymentUndoable(row, withDelivered.has(code(row.invoice_id)))
         })),
       });
     }
 
     // ── Vue d'ensemble : tous les clients Dokasav ──
-    // Chiffres : seulement les colis suivis (conduces depuis le début du suivi) et leurs factures.
-    const [clients, scoped] = list.length ? await Promise.all([
+    const [clients, packages, invoices] = list.length ? await Promise.all([
       fetchAll<Row>((a, b) => db.from("clients").select(CLIENT_COLUMNS).in("customer_code", list).order("id").range(a, b)),
-      scopedParcels(db, list, "customer_code, status, content, archived, invoice_id, price_usd, tax_usd, mcpack_data, conduce_id, conduce_linked_at, created_at"),
-    ]) : [[], []];
-    const packages = scoped.filter((p) => code(p.status) !== "Livré");
-    const scopedInvoiceIds = Array.from(new Set(scoped.map((p) => code(p.invoice_id)).filter(Boolean)));
-    const invoices: Row[] = [];
-    for (let i = 0; i < scopedInvoiceIds.length; i += 200) {
-      const chunk = await db.from("invoices").select(INVOICE_COLUMNS).in("id", scopedInvoiceIds.slice(i, i + 200)).eq("has_pdf", true);
-      if (chunk.error) throw chunk.error;
-      invoices.push(...((chunk.data ?? []) as Row[]));
-    }
+      fetchAll<Row>((a, b) => db.from("packages").select("customer_code, status, content, archived, invoice_id, price_usd, tax_usd, mcpack_data").in("customer_code", list).neq("status", "Livré").order("id").range(a, b), 50_000),
+      fetchAll<Row>((a, b) => db.from("invoices").select(INVOICE_COLUMNS).in("customer_code", list).eq("has_pdf", true).order("id").range(a, b), 20_000),
+    ]) : [[], [], []];
 
     const stats = new Map<string, { transit: number; ready: number; unpriced: number; pending_invoice: number; invoiced: number; ready_usd: number; balance_usd: number; balance_htg: number }>();
     const statOf = (c: string) => {
@@ -280,12 +266,9 @@ export async function GET(req: Request) {
       return { ...row, ...s, ready_usd: money(s.ready_usd), balance_usd: money(s.balance_usd), balance_htg: money(s.balance_htg) };
     });
     // Derniers paiements des clients Dokasav (accueil « Comptoir »).
-    // Les plus récents d'abord, puis seulement ceux des factures suivies (aucune liste d'id dans l'URL).
-    const scopedInvoiceSet = new Set(scopedInvoiceIds);
-    const recentRaw = scopedInvoiceIds.length ? await db.from("invoice_payments")
-      .select("id, invoice_id, amount, currency, payment_method, created_at, invoices!inner(customer_code, invoice_number)")
-      .in("invoices.customer_code", list).gte("created_at", DOKASAV_START_ISO).order("created_at", { ascending: false }).limit(60) : { data: [], error: null };
-    const recent = { error: recentRaw.error, data: ((recentRaw.data ?? []) as Row[]).filter((row) => scopedInvoiceSet.has(code(row.invoice_id))).slice(0, 8) };
+    const recent = list.length ? await db.from("invoice_payments")
+      .select("id, amount, currency, payment_method, created_at, invoices!inner(customer_code, invoice_number)")
+      .in("invoices.customer_code", list).order("created_at", { ascending: false }).limit(8) : { data: [], error: null };
     if (recent.error) console.error("[dokasav-portal:recent]", recent.error);
     const nameByCode = new Map(rows.map((row) => [row.customer_code, [row.fullname, row.surname].filter(Boolean).join(" ").trim()]));
     const recentPayments = ((recent.data ?? []) as Row[]).map((row) => {
@@ -302,7 +285,6 @@ export async function GET(req: Request) {
       recent_payments: recentPayments,
       villes: villes.rows.filter((v) => v.active !== false).map((v) => ({ id: code(v.id), name: code(v.name) })),
       clients: rows,
-      start_label: DOKASAV_START_LABEL,
     });
   } catch (error) {
     console.error("[dokasav-portal:get]", error);
