@@ -2219,6 +2219,89 @@ export async function cancelInvoice(invoiceId: string): Promise<{ ok: boolean; r
   return { ok: true, restored };
 }
 
+/**
+ * MODIFIER une facture (ADMIN) — étape 1 : supprimer l'ancienne, avec les mêmes
+ * gardes que l'espace Dokasav, vérifiées AU MOMENT de la suppression :
+ *   • refus si paiement enregistré, commission d'affiliation déjà versée,
+ *     colis déjà remis, facture de commande (Service Order) ou facture sans colis ;
+ *   • les colis quittent la facture seulement s'ils sont encore au comptoir ;
+ *   • la facture n'est supprimée que si elle est toujours à 0 payé ; sinon tout est remis.
+ * Les colis gardent leur prix et leur taxe (sauf la taxe des colis spéciaux, à
+ * ressaisir dans la fenêtre de facturation pour ne pas la compter deux fois).
+ * Retourne l'ancienne facture (réduction, taxe fixe, DGA… reprises dans la nouvelle).
+ */
+export async function deleteInvoiceForEdit(invoiceId: string): Promise<
+  { ok: true; invoice: Invoice; parcelIds: string[]; specialTaxCleared: number } | { ok: false; reason: string }
+> {
+  const fail = (reason: string) => ({ ok: false as const, reason });
+  const { data: inv, error } = await supabase.from("invoices").select("*").eq("id", invoiceId).maybeSingle();
+  if (error) return fail(error.message);
+  if (!inv) return fail("Facture introuvable. Actualisez la liste.");
+  const invoice = inv as Invoice;
+  if (invoice.invoice_kind === "service_order" || (Number(invoice.order_deposit) || 0) > 0) {
+    return fail("Facture de commande (Service Order) : elle ne se modifie pas. Supprimez-la puis refaites-la.");
+  }
+  if ((Number(invoice.payment_paid_usd) || 0) > 0.009 || (Number(invoice.payment_paid_htg) || 0) > 0.009) {
+    return fail(`La facture ${invoice.invoice_number} a déjà des paiements : elle ne peut pas être modifiée.`);
+  }
+  const [payments, commissions, parcels] = await Promise.all([
+    supabase.from("invoice_payments").select("id", { count: "exact", head: true }).eq("invoice_id", invoiceId),
+    supabase.from("affiliate_commissions").select("id", { count: "exact", head: true }).eq("invoice_id", invoiceId).eq("status", "paid"),
+    supabase.from("packages").select("id, status, content, mcpack_data, archived, tax_usd").eq("invoice_id", invoiceId),
+  ]);
+  if (payments.error) return fail(payments.error.message);
+  if (commissions.error) return fail(commissions.error.message);
+  if (parcels.error) return fail(parcels.error.message);
+  if ((payments.count ?? 0) > 0) return fail(`La facture ${invoice.invoice_number} a déjà des paiements : elle ne peut pas être modifiée.`);
+  if ((commissions.count ?? 0) > 0) return fail("La commission d'affiliation de cette facture est déjà versée : elle ne peut pas être modifiée.");
+  const list = (parcels.data ?? []) as Array<{ id: string; status: string; content: string; mcpack_data: Record<string, string> | null; archived: boolean | null; tax_usd: number | null }>;
+  if (!list.length) return fail("Cette facture n'a aucun colis : supprimez-la plutôt.");
+  if (list.some((p) => p.status === "Livré")) return fail("Des colis de cette facture sont déjà remis au client : elle ne peut pas être modifiée.");
+  if (list.some((p) => p.archived)) return fail("Un colis de cette facture est archivé : désarchivez-le avant de modifier la facture.");
+
+  const statusById = new Map(list.map((p) => [p.id, p.status]));
+  const ids = list.map((p) => p.id);
+  const restore = async (moved: string[]) => {
+    for (const status of new Set(moved.map((id) => statusById.get(id) ?? "Facturé"))) {
+      const group = moved.filter((id) => (statusById.get(id) ?? "Facturé") === status);
+      const back = await supabase.from("packages").update({ invoice_id: invoiceId, status }).in("id", group).is("invoice_id", null).eq("status", "Disponible");
+      if (back.error) console.error("[deleteInvoiceForEdit:rollback]", back.error);
+    }
+  };
+  // 1) Colis au comptoir seulement : une remise lancée en même temps ne passe pas.
+  const detach = await supabase.from("packages").update({ invoice_id: null, status: "Disponible" })
+    .in("id", ids).eq("invoice_id", invoiceId).in("status", ["Disponible", "Facturé"]).select("id");
+  if (detach.error) return fail(detach.error.message);
+  const moved = ((detach.data ?? []) as Array<{ id: string }>).map((p) => p.id);
+  if (moved.length !== ids.length) {
+    await restore(moved);
+    return fail("Un colis de cette facture vient de changer (remis ou modifié). Actualisez la liste.");
+  }
+  // 2) Suppression gardée : un paiement arrivé entre-temps l'empêche.
+  const removed = await supabase.from("invoices").delete().eq("id", invoiceId)
+    .eq("payment_paid_usd", 0).eq("payment_paid_htg", 0).select("id");
+  if (removed.error || !(removed.data ?? []).length) {
+    await restore(moved);
+    return fail(removed.error?.message ?? "Un paiement vient d'être enregistré sur cette facture. Actualisez la liste.");
+  }
+  // 3) Taxe des colis spéciaux remise à zéro (elle se ressaisit avec le mode de prix du colis).
+  const special = list.filter((p) => specialPackageInfo(p as never).isSpecial && (Number(p.tax_usd) || 0) > 0).map((p) => p.id);
+  if (special.length) {
+    const cleared = await supabase.from("packages").update({ tax_usd: 0, tax_htg: 0 }).in("id", special);
+    if (cleared.error) console.error("[deleteInvoiceForEdit:special-tax]", cleared.error);
+  }
+  if (invoice.pdf_path || invoice.pdf_url) {
+    try {
+      const path = String(invoice.pdf_path || invoice.pdf_url).split("/invoices/").pop();
+      if (path) await supabase.storage.from("invoices").remove([decodeURIComponent(path)]);
+    } catch { /* PDF opsyonèl */ }
+  }
+  await logAction("Modification Facture",
+    `${invoice.invoice_number} supprimée pour être refaite | Client:${invoice.customer_code} | Montant:${invoice.total_usd} USD | ${ids.length} colis remis en "Disponible"`,
+    invoice.invoice_number, invoice.customer_code);
+  return { ok: true, invoice, parcelIds: ids, specialTaxCleared: special.length };
+}
+
 const PAYMENT_METHODS = new Set(["Espèces", "MonCash", "NatCash", "Zelle", "Virement bancaire"]);
 
 export interface RecordInvoicePaymentInput {

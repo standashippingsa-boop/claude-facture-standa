@@ -1,6 +1,7 @@
 "use client";
 import { createBonRemiseNumber } from "@/lib/bonremise";
 import { useEffect, useState } from "react";
+import type { RefacturationInitial } from "@/lib/refacturation";
 import { AlertTriangle, X } from "@/components/icons";
 import { cancelInvoice, createBonRemiseRecord, createInvoiceFromComputation, getCentralAccountCode, getOrderFeeTiers, getSmallParcelConfig, getSpecialArticles, getUsdRate, getVilles, notifyEmail, saveInvoicePdfPath } from "@/lib/db";
 import AdminDeliverSheet from "@/components/AdminDeliverSheet";
@@ -69,25 +70,28 @@ import { useNoticeToast } from "@/lib/notify";
  *     onClose={() => ...} onDone={(msg) => ...} />
  */
 export default function InvoiceDialog({
-  client, pkgs, footer, onClose, onDone
+  client, pkgs, footer, onClose, onDone, initial
 }: {
   client: Client;
   pkgs: Pkg[];
   footer: string;
+  /** « Modifier la facture » : montants de l'ancienne facture repris (modifiables). */
+  initial?: RefacturationInitial;
   onClose: () => void;
-  onDone: (message: string) => void;
+  /** `cancelled` : la facture vient d'être annulée dans cette fenêtre (aucune facture créée). */
+  onDone: (message: string, info?: { cancelled?: boolean }) => void;
 }) {
   const [rate, setRate] = useState(0);
   const [smallCfg, setSmallCfg] = useState({ min: 0.1, max: 0.99, price: 3.7 });
   const [ready, setReady] = useState(false);
 
-  const [useTaxe, setUseTaxe] = useState(false);
-  const [taxeVal, setTaxeVal] = useState("");
-  const [useDga, setUseDga] = useState(false);
-  const [fraisDga, setFraisDga] = useState("");
-  const [useDisc, setUseDisc] = useState(false);
-  const [discount, setDiscount] = useState("");
-  const [calcMode, setCalcMode] = useState<"addition" | "small_control">("addition");
+  const [useTaxe, setUseTaxe] = useState(() => (initial?.taxeFixe ?? 0) > 0);
+  const [taxeVal, setTaxeVal] = useState(() => (initial?.taxeFixe ?? 0) > 0 ? String(initial!.taxeFixe) : "");
+  const [useDga, setUseDga] = useState(() => (initial?.fraisDga ?? 0) > 0);
+  const [fraisDga, setFraisDga] = useState(() => (initial?.fraisDga ?? 0) > 0 ? String(initial!.fraisDga) : "");
+  const [useDisc, setUseDisc] = useState(() => (initial?.discount ?? 0) > 0);
+  const [discount, setDiscount] = useState(() => (initial?.discount ?? 0) > 0 ? String(initial!.discount) : "");
+  const [calcMode, setCalcMode] = useState<"addition" | "small_control">(() => initial?.calcMode ?? "addition");
   /** true depi admin an manyen kaz/montan taks la — nou sispann pwopoze. */
   /** Katalòg atik a pri fiks (Paramètres). */
   const [articles, setArticles] = useState<SpecialArticle[]>([]);
@@ -162,8 +166,10 @@ export default function InvoiceDialog({
         try {
           const vs = (await getVilles()).filter((v) => v.active);
           setVilles(vs);
-          // Aucune ville d'office : l'administrateur doit la choisir lui-même.
-          setVilleId("");
+          // Aucune ville d'office : l'administrateur doit la choisir lui-même
+          // (sauf « Modifier la facture » : la ville de l'ancienne facture est reprise).
+          const previous = initial?.villeName ? vs.find((v) => v.name.trim().toLowerCase() === initial.villeName.trim().toLowerCase()) : undefined;
+          setVilleId(previous?.id ?? "");
         } catch { /* pa bloke fakti a */ }
       }
       setReady(true);
@@ -181,7 +187,7 @@ export default function InvoiceDialog({
    */
   const villeChoisie = villes.find((v) => v.id === villeId) ?? null;
   /** Compte central : nom du client final, imprimé sur la facture. */
-  const [endClientName, setEndClientName] = useState("");
+  const [endClientName, setEndClientName] = useState(() => initial?.endClientName ?? "");
   /** Compte central : informations manquantes (la facture reste bloquée). */
   const centralMissing = isCentral
     ? [!villeChoisie ? "la ville" : "", endClientName.trim().length < 2 ? "le nom du client" : ""].filter(Boolean)
@@ -373,7 +379,7 @@ export default function InvoiceDialog({
     try {
       const r = await cancelInvoice(pending.inv.id);
       if (!r.ok) { setErr(r.reason ?? "Annulation impossible."); return; }
-      onDone(`Facture ${pending.inv.invoice_number} annulée · ${r.restored} colis remis en « Disponible ».`);
+      onDone(`Facture ${pending.inv.invoice_number} annulée · ${r.restored} colis remis en « Disponible ».`, { cancelled: true });
       onClose();
     } catch (e: unknown) {
       setErr((e as Error)?.message ?? "Erreur");

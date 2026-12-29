@@ -78,7 +78,7 @@ export async function cancelDokasavInvoice(db: any, input: { id: string } & Scop
     moved = ((detach.data ?? []) as Row[]).map((p) => code(p.id));
     if (moved.length !== ids.length) {
       await restore(moved);
-      return fail("Un colis de cette facture vient d'être remis. Actualisez l'écran.", 409);
+      return fail("Un colis de cette facture vient de changer (remis ou modifié). Actualisez l'écran.", 409);
     }
   }
 
@@ -100,7 +100,7 @@ export async function cancelDokasavInvoice(db: any, input: { id: string } & Scop
     } catch (error) { console.error("[dokasav-invoices:pdf]", error); }
   }
   await input.audit("Annulation Facture",
-    `${invoice.invoice_number} annulée · ${money(invoice.total_usd)} USD · ${ids.length} colis remis au comptoir · espace Dokasav`,
+    `${invoice.invoice_number} supprimée · ${money(invoice.total_usd)} USD · ${ids.length} colis remis au comptoir · espace Dokasav`,
     code(invoice.invoice_number), code(invoice.customer_code));
   return { ok: true, restored: ids.length };
 }

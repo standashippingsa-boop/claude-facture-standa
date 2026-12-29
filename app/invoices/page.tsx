@@ -1,8 +1,9 @@
 "use client";
 import PageHeader from "@/components/PageHeader";
 import { useEffect, useState } from "react";
-import { Banknote, Eye, Download, Printer, Send, XCircle, Scale } from "@/components/icons";
-import { cancelInvoice, closeInvoicePayments, getInvoiceItems, getInvoices, getSettings, getUnsettledAgentPaymentIdsByInvoice, saveInvoicePdfPath } from "@/lib/db";
+import { useRouter } from "next/navigation";
+import { Banknote, Eye, Download, Pencil, Printer, Send, XCircle, Scale } from "@/components/icons";
+import { cancelInvoice, closeInvoicePayments, deleteInvoiceForEdit, getInvoiceItems, getInvoices, getSettings, getUnsettledAgentPaymentIdsByInvoice, saveInvoicePdfPath } from "@/lib/db";
 import { useRole } from "@/lib/authx";
 import RefreshButton from "@/components/RefreshButton";
 import { Spinner } from "@/components/Loader";
@@ -11,7 +12,9 @@ import { generateUploadDownload, openInvoicePdf } from "@/lib/pdf";
 import { sendInvoicePdfWhatsApp } from "@/lib/whatsapp";
 import { Invoice } from "@/lib/types";
 import { invoicePayableAmounts, invoiceRemainingAmounts, paymentStatusFromAmounts } from "@/lib/invoice-payable";
-import { dateFr, htg, usd } from "@/lib/utils";
+import { dateFr, htg, normalizeMcCode, usd } from "@/lib/utils";
+import { dokasavCodesFrom } from "@/lib/invoice-brand";
+import { saveRefacturation } from "@/lib/refacturation";
 import { useRememberListContext } from "@/lib/list-context";
 import { openSecureDocument } from "@/lib/secure-document";
 
@@ -52,6 +55,7 @@ export default function InvoicesPage() {
   useNoticeToast(notice, setNotice);
   const [busy, setBusy] = useState(false);
   const { role, staff } = useRole();
+  const router = useRouter();
   const staffName = staff ? `${staff.prenom ?? ""} ${staff.nom ?? ""}`.trim() || (staff.username ?? "") : "";
 
   const [paymentTarget, setPaymentTarget] = useState<Invoice | null>(null);
@@ -96,10 +100,12 @@ export default function InvoicesPage() {
 
   const withItems = async (inv: Invoice) => ({ inv, items: await getInvoiceItems(inv.id) });
 
-  /** ANNULER une facture (koreksyon erè) — koli yo retounen "Disponible" pou refakturasyon. */
+  /** SUPPRIMER une facture (koreksyon erè) — koli yo retounen "Disponible" pou refakturasyon. */
   const annuler = async (inv: Invoice) => {
+    const paidUsd = Number(inv.payment_paid_usd) || 0;
+    const paidHtg = Number(inv.payment_paid_htg) || 0;
     if (!confirm(
-      `Annuler la facture ${inv.invoice_number} ?
+      `Supprimer la facture ${inv.invoice_number} ?
 
 ` +
       `Client : ${inv.customer_name}
@@ -113,19 +119,71 @@ export default function InvoicesPage() {
 ` +
       `➜ La facture sera supprimée définitivement.
 ` +
+      (paidUsd > 0.009 || paidHtg > 0.009
+        ? `➜ ATTENTION : les paiements déjà enregistrés (${usd(paidUsd)}${paidHtg > 0.009 ? ` · ${htg(paidHtg)}` : ""}) seront supprimés avec elle.
+`
+        : "") +
       `➜ L'opération est enregistrée dans l'audit.`
     )) return;
     setBusy(true);
     try {
       const r = await cancelInvoice(inv.id);
       if (r.ok) {
-        setNotice(`✅ Facture ${inv.invoice_number} annulée · ${r.restored} colis remis en « Disponible ».`);
+        setNotice(`✅ Facture ${inv.invoice_number} supprimée · ${r.restored} colis remis en « Disponible ».`);
         setInvoices((prev) => prev.filter((x) => x.id !== inv.id));
       } else {
         setNotice("Erè anilasyon: " + (r.reason ?? "inconnue"));
       }
     } catch (e: any) {
       setNotice("Erè anilasyon: " + (e?.message ?? String(e)));
+    } finally { setBusy(false); }
+  };
+
+  /**
+   * MODIFIER une facture : l'ancienne est supprimée (deleteInvoiceForEdit, gardes vérifiées
+   * au moment de la suppression), puis la fiche du client s'ouvre avec ses colis
+   * sélectionnés et la fenêtre de facturation, réduction / taxe fixe / DGA repris.
+   * Les factures des clients Dokasav se modifient depuis l'espace Dokasav (taux Dokasav).
+   */
+  const modifier = async (inv: Invoice) => {
+    setBusy(true);
+    try {
+      const codes = await supabase.from("app_settings").select("value").eq("key", "mcpack_ergens_codes").maybeSingle();
+      if (codes.error) throw codes.error;
+      if (dokasavCodesFrom(codes.data?.value).has(normalizeMcCode(inv.customer_code))) {
+        setNotice(`La facture ${inv.invoice_number} est à un client Dokasav : elle se modifie depuis l'espace Dokasav (taux et prix Dokasav). Vous pouvez la supprimer ici.`);
+        return;
+      }
+      if (!confirm(
+        `Modifier la facture ${inv.invoice_number} ?
+
+` +
+        `Client : ${inv.customer_name}
+` +
+        `Montant actuel : ${usd(inv.total_usd)} · ${inv.package_count} colis
+
+` +
+        `➜ La facture ${inv.invoice_number} sera supprimée (avec son PDF).
+` +
+        `➜ La fiche du client s'ouvre avec ces colis sélectionnés.
+` +
+        `➜ Corrigez (colis, poids, taxes, réduction…) puis générez la nouvelle facture.`
+      )) return;
+      const r = await deleteInvoiceForEdit(inv.id);
+      if (!r.ok) { setNotice(r.reason); return; }
+      setInvoices((prev) => prev.filter((x) => x.id !== inv.id));
+      saveRefacturation({
+        number: r.invoice.invoice_number, customerCode: r.invoice.customer_code, parcelIds: r.parcelIds,
+        specialTaxCleared: r.specialTaxCleared,
+        initial: {
+          taxeFixe: Number(r.invoice.tax) || 0, fraisDga: Number(r.invoice.frais_dga) || 0, discount: Number(r.invoice.discount) || 0,
+          calcMode: r.invoice.calc_mode === "small_control" ? "small_control" : "addition",
+          villeName: r.invoice.ville || "", endClientName: r.invoice.customer_name || "",
+        },
+      });
+      router.push(`/clients/${encodeURIComponent(r.invoice.customer_code)}?refacturer=${encodeURIComponent(r.invoice.invoice_number)}`);
+    } catch (e: any) {
+      setNotice("Erè modification: " + (e?.message ?? String(e)));
     } finally { setBusy(false); }
   };
 
@@ -252,8 +310,13 @@ export default function InvoicesPage() {
                       className="text-emerald-600 hover:text-emerald-800 ml-3" disabled={busy}
                       onClick={() => startPayment(f)}><Banknote size={16} /></button>
                   )}
+                  {role === "admin" && paymentStatus === "Non payé" && (
+                    <button title="Modifier la facture" aria-label={`Modifier la facture ${f.invoice_number}`}
+                      className="text-navy hover:text-navy-light ml-3 disabled:opacity-50" disabled={busy}
+                      onClick={() => void modifier(f)}><Pencil size={16} /></button>
+                  )}
                   {role === "admin" && (
-                    <button title="Annuler la facture"
+                    <button title="Supprimer la facture" aria-label={`Supprimer la facture ${f.invoice_number}`}
                       className="text-slate-400 hover:text-red-600 ml-3 disabled:opacity-50" disabled={busy}
                       onClick={() => annuler(f)}>{busy ? <Spinner size={14} /> : <XCircle size={16} />}</button>
                   )}

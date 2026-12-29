@@ -93,7 +93,8 @@ async function api<T>(method: "GET" | "POST", query = "", body?: unknown): Promi
     body: body ? JSON.stringify(allowDuplicate ? { ...(body as Record<string, unknown>), allow_duplicate: true } : body) : undefined,
   }), "Réponse du serveur illisible. Actualisez avant de réessayer.",
     (body as { action?: string } | undefined)?.action === "counter_deliver" ? DUPLICATE_CANCELLED_REMISE : DUPLICATE_CANCELLED_REASON);
-  if (!json?.ok) throw new Error(json?.reason || "Opération impossible.");
+  // `deleted` : l'ancienne facture est supprimée même si l'opération a échoué ensuite (modify_invoice).
+  if (!json?.ok) throw Object.assign(new Error(json?.reason || "Opération impossible."), { deleted: json?.deleted === true });
   return json as T;
 }
 
@@ -371,6 +372,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
   const [tab, setTab] = useState<"colis" | "factures" | "paiements" | "historique">("colis");
   const [dialog, setDialog] = useState<"pay" | "deliver" | "vip" | "tax" | null>(null);
   const [parcel, setParcel] = useState<Parcel | null>(null);
+  const [editing, setEditing] = useState<InvoiceRow | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [autoDone, setAutoDone] = useState(false);
   const [undo, setUndo] = useState<Undo | null>(null);
@@ -525,8 +527,12 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
               : <span className={cn("shrink-0 text-right font-bold tabular-nums", i.remaining_usd > 0.009 ? "text-[#A3361F]" : "text-[#0B6E4F]")}>{i.remaining_usd > 0.009 ? `reste ${usd(i.remaining_usd)}` : "Payée"}</span>}
             {i.has_pdf && <button type="button" aria-label={`Ouvrir la facture ${i.invoice_number}`} onClick={() => openSecureDocument("invoice", i.id).catch((e) => notify.error((e as Error).message))}
               className="grid h-11 w-11 shrink-0 place-items-center rounded-[3px] border border-[#AEB6C0] hover:bg-[#F2F4F6]"><FileText size={18} /></button>}
-            {!i.paid && !hasDelivered(i.id) && <button type="button" aria-label={`Annuler la facture ${i.invoice_number}`} onClick={() => setUndo({ kind: "invoice", row: i })}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-[3px] border border-[#AEB6C0] text-[#A3361F] hover:bg-red-50"><X size={18} /></button>}
+            {!i.paid && !hasDelivered(i.id) && <>
+              <button type="button" onClick={() => setEditing(i)} aria-label={`Modifier la facture ${i.invoice_number}`}
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[3px] border border-[#AEB6C0] px-3 font-bold hover:bg-[#F2F4F6]"><Pencil size={16} /><span className="hidden sm:inline">Modifier</span></button>
+              <button type="button" onClick={() => setUndo({ kind: "invoice", row: i })} aria-label={`Supprimer la facture ${i.invoice_number}`}
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[3px] border border-[#AEB6C0] px-3 font-bold text-[#A3361F] hover:bg-red-50"><X size={16} /><span className="hidden sm:inline">Supprimer</span></button>
+            </>}
           </div>
         )) : <Empty>Aucune facture.</Empty>)}
 
@@ -549,6 +555,8 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
       {dialog === "pay" && <PayDialog invoices={openInvoices} onClose={() => setDialog(null)} onDone={finish} />}
       {dialog === "tax" && <TaxDialog parcels={taxable} onClose={() => setDialog(null)} onDone={finish} />}
       {dialog === "vip" && <VipDialog customerCode={c.customer_code} current={Number(c.vip_price_per_lb) || 0} onClose={() => setDialog(null)} onDone={finish} />}
+      {editing && <EditInvoiceDialog invoice={editing} packages={detail.packages} pricePerLb={vip ? Number(c.vip_price_per_lb) : 0}
+        onClose={() => setEditing(null)} onDone={async () => { setEditing(null); await finish(); }} />}
       {undo && <UndoDialog undo={undo} onClose={() => setUndo(null)} onDone={async () => { setUndo(null); await finish(); }} />}
       {ticket && <RemiseTicketOverlay key={`${ticket.id}:${ticket.print}`} packageId={ticket.id} autoPrint={ticket.print} onClose={() => setTicket(null)} />}
       {parcel && <ParcelDialog parcel={parcel} onClose={() => setParcel(null)} onTicket={() => setTicket({ id: parcel.id, print: false })} onDone={async () => { setParcel(null); await finish(); }} />}
@@ -1226,7 +1234,7 @@ function UndoDialog({ undo, onClose, onDone }: { undo: Undo; onClose: () => void
     try {
       if (undo.kind === "invoice") {
         await api("POST", "", { action: "cancel_invoice", invoice_id: undo.row.id });
-        notify.success(`Facture ${undo.row.invoice_number} annulée`);
+        notify.success(`Facture ${undo.row.invoice_number} supprimée`);
       } else {
         await api("POST", "", { action: "cancel_payment", payment_id: undo.row.id });
         notify.success("Paiement annulé");
@@ -1236,18 +1244,124 @@ function UndoDialog({ undo, onClose, onDone }: { undo: Undo; onClose: () => void
     finally { setBusy(false); }
   };
   return (
-    <Modal title={isInvoice ? "Annuler la facture" : "Annuler le paiement"} busy={busy} onClose={onClose} footer={<>
+    <Modal title={isInvoice ? "Supprimer la facture" : "Annuler le paiement"} busy={busy} onClose={onClose} footer={<>
       <button type="button" disabled={busy} onClick={onClose} className="h-12 rounded-[3px] border border-[#AEB6C0] px-4 font-bold">Garder</button>
       <button type="button" disabled={busy} onClick={run} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[3px] bg-[#A3361F] text-[16px] font-bold text-white disabled:opacity-40">
-        {busy ? <Spinner /> : <X size={18} />}{isInvoice ? "Annuler la facture" : "Annuler le paiement"}</button>
+        {busy ? <Spinner /> : <X size={18} />}{isInvoice ? "Supprimer la facture" : "Annuler le paiement"}</button>
     </>}>
       {undo.kind === "invoice" ? <>
         <p className="text-[16px] font-bold">{undo.row.invoice_number} · {usd(undo.row.total_usd)} · {undo.row.package_count} colis</p>
-        <p className="mt-2 text-[15px] text-[#5B6675]">Les colis reviennent au comptoir, sans facture. Vous pourrez les corriger puis les refacturer.</p>
+        <p className="mt-2 text-[15px] text-[#5B6675]">La facture et son PDF sont supprimés. Les colis reviennent au comptoir, sans facture, avec leur prix : vous pourrez les corriger puis les refacturer. Pour corriger et refacturer en une fois, utilisez « Modifier ».</p>
       </> : <>
         <p className="text-[16px] font-bold">{amountIn(undo.row.amount, undo.row.currency)} · {undo.row.method} · {undo.row.invoice_number}</p>
         <p className="mt-2 text-[15px] text-[#5B6675]">Le montant est retiré de la facture, qui redevient à payer.</p>
       </>}
+    </Modal>
+  );
+}
+
+/* ───────────────────────── Modifier une facture ───────────────────────── */
+
+type EditLine = { on: boolean; weight: string; tax: string; price: string };
+const num = (raw: string) => { const n = Number(raw.trim().replace(",", ".")); return raw.trim() && Number.isFinite(n) ? n : NaN; };
+const fmtNum = (n: number) => (Number(n) || 0) > 0 ? String(Math.round(Number(n) * 100) / 100).replace(".", ",") : "";
+
+/**
+ * L'ancienne facture est supprimée et remplacée par une nouvelle (nouveau numéro) :
+ * mêmes colis ou une autre sélection, poids, taxes et prix des colis spéciaux corrigés.
+ */
+function EditInvoiceDialog({ invoice, packages, pricePerLb, onClose, onDone }: {
+  invoice: InvoiceRow; packages: Parcel[]; pricePerLb: number; onClose: () => void; onDone: () => Promise<void>;
+}) {
+  // Colis de cette facture d'abord, puis les autres colis au comptoir sans facture.
+  const rows = useMemo(() => [
+    ...packages.filter((p) => p.invoice_id === invoice.id),
+    ...packages.filter((p) => !p.invoice_id && p.status === "Disponible" && !p.archived),
+  ], [packages, invoice.id]);
+  const [lines, setLines] = useState<Record<string, EditLine>>(() => Object.fromEntries(rows.map((p) => [p.id, {
+    on: p.invoice_id === invoice.id, weight: fmtNum(p.weight), tax: fmtNum(p.tax_usd), price: p.special ? fmtNum(p.price_usd) : "",
+  }])));
+  const [busy, setBusy] = useState(false);
+  const set = (id: string, patch: Partial<EditLine>) => setLines((all) => ({ ...all, [id]: { ...all[id], ...patch } }));
+  const chosen = rows.filter((p) => lines[p.id]?.on);
+  const badTax = (p: Parcel) => { const t = lines[p.id].tax.trim(); return Boolean(t) && !(num(t) >= 0); };
+  const badMain = (p: Parcel) => !((p.special ? num(lines[p.id].price) : num(lines[p.id].weight)) > 0);
+  const invalid = chosen.filter((p) => badTax(p) || badMain(p));
+  const estimable = pricePerLb > 0 || chosen.every((p) => p.special);
+  const total = chosen.reduce((t, p) => {
+    const l = lines[p.id];
+    const tax = l.tax.trim() ? num(l.tax) || 0 : 0;
+    return t + tax + (p.special ? num(l.price) || 0 : (num(l.weight) || 0) * pricePerLb);
+  }, 0);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const json = await api<{ invoice: { invoice_number: string }; replaced: string }>("POST", "", {
+        action: "modify_invoice", invoice_id: invoice.id,
+        // Poids envoyé seulement s'il a été changé (sinon le poids enregistré est gardé tel quel).
+        lines: chosen.map((p) => ({
+          id: p.id, tax_usd: lines[p.id].tax.trim(),
+          ...(p.special ? { price_usd: lines[p.id].price.trim() } : lines[p.id].weight.trim() !== fmtNum(p.weight) ? { weight: lines[p.id].weight.trim() } : {}),
+        })),
+      });
+      notify.success(`Facture ${json.replaced} supprimée · nouvelle facture ${json.invoice.invoice_number}`);
+      await onDone();
+    } catch (e) {
+      notify.error((e as Error).message);
+      // L'ancienne facture est supprimée même si la nouvelle a échoué : on recharge le dossier.
+      if ((e as { deleted?: boolean }).deleted) await onDone();
+    } finally { setBusy(false); }
+  };
+  const small = "h-11 w-full rounded-[3px] border border-[#AEB6C0] bg-white px-2 text-right text-[15px] tabular-nums outline-none focus:border-[#0B6E4F] disabled:bg-[#F2F4F6] disabled:text-[#5B6675]";
+  return (
+    <Modal title={`Modifier la facture ${invoice.invoice_number}`} busy={busy} onClose={onClose} footer={<>
+      <div className="mr-auto min-w-0">
+        <p className="text-[14px] text-[#5B6675]">{chosen.length} colis · nouveau total</p>
+        <p className="text-[20px] font-bold tabular-nums">{estimable ? `≈ ${usd(total)}` : "calculé à l’enregistrement"}</p>
+      </div>
+      <button type="button" disabled={busy} onClick={onClose} className="h-12 rounded-[3px] border border-[#AEB6C0] px-4 font-bold">Fermer</button>
+      <button type="button" disabled={busy || !chosen.length || invalid.length > 0 || chosen.length > 100} onClick={save}
+        className="inline-flex h-12 items-center justify-center gap-2 rounded-[3px] bg-[#0B6E4F] px-4 text-[16px] font-bold text-white disabled:opacity-40">
+        {busy ? <Spinner /> : <Check size={18} />}Remplacer la facture</button>
+    </>}>
+      <p className="rounded-[3px] border border-[#D3D8DE] bg-[#F7F8FA] p-3 text-[14px]">
+        La facture <b>{invoice.invoice_number}</b> ({usd(invoice.total_usd)}) sera <b>supprimée</b> et remplacée par une nouvelle facture, avec un nouveau numéro et un nouveau PDF.
+        Prix au poids : {pricePerLb > 0 ? `${usd(pricePerLb)} / lb` : "à fixer sur la fiche du client"}.
+      </p>
+      <div className="mt-3 overflow-x-auto rounded-[3px] border border-[#B8BEC6]">
+        <table className="w-full min-w-[520px] border-separate border-spacing-0 text-[15px] tabular-nums">
+          <thead><tr className="text-left text-[13px] text-[#1D2733]">
+            <th scope="col" className={cn(TH, "w-10")}><span className="sr-only">Inclure</span></th>
+            <th scope="col" className={TH}>Colis</th>
+            <th scope="col" className={cn(TH, "w-28 text-right")}>Poids (lb) / prix</th>
+            <th scope="col" className={cn(TH, "w-28 text-right")}>Taxe (USD)</th>
+          </tr></thead>
+          <tbody>
+            {rows.map((p, n) => {
+              const l = lines[p.id];
+              const bad = l.on && badMain(p);
+              const taxBad = l.on && badTax(p);
+              return (
+                <tr key={p.id} className={cn(n % 2 ? "bg-[#F7F8FA]" : "bg-white", !l.on && "text-[#5B6675]")}>
+                  <td className={TD}><input type="checkbox" className="h-5 w-5 accent-[#0B6E4F]" checked={l.on} onChange={(e) => set(p.id, { on: e.target.checked })} aria-label={`Inclure ${p.tracking || "le colis"}`} /></td>
+                  <td className={cn(TD, "max-w-[240px]")}>
+                    <span className="block truncate font-bold">{p.tracking || "—"}</span>
+                    <span className="block truncate text-[13px] text-[#5B6675]">{p.content || "—"}{p.invoice_id === invoice.id ? " · sur cette facture" : " · au comptoir"}{p.special ? " · colis spécial (prix fixe)" : ""}</span>
+                  </td>
+                  <td className={TD}>
+                    {p.special
+                      ? <input className={cn(small, bad && "border-[#A3361F]")} value={l.price} onChange={(e) => set(p.id, { price: e.target.value })} disabled={!l.on} inputMode="decimal" placeholder="prix $" aria-label={`Prix fixe ${p.tracking}`} aria-invalid={bad || undefined} aria-describedby={bad ? "edit-invoice-error" : undefined} />
+                      : <input className={cn(small, bad && "border-[#A3361F]")} value={l.weight} onChange={(e) => set(p.id, { weight: e.target.value })} disabled={!l.on} inputMode="decimal" placeholder="lb" aria-label={`Poids ${p.tracking}`} aria-invalid={bad || undefined} aria-describedby={bad ? "edit-invoice-error" : undefined} />}
+                  </td>
+                  <td className={TD}><input className={cn(small, taxBad && "border-[#A3361F]")} value={l.tax} onChange={(e) => set(p.id, { tax: e.target.value })} disabled={!l.on} inputMode="decimal" placeholder="0" aria-label={`Taxe ${p.tracking}`} aria-invalid={taxBad || undefined} aria-describedby={taxBad ? "edit-invoice-error" : undefined} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {invalid.length > 0 && <p id="edit-invoice-error" role="alert" className="mt-2 text-[14px] font-semibold text-[#A3361F]">Vérifiez le poids, le prix ou la taxe des colis encadrés en rouge.</p>}
+      {chosen.length > 100 && <p role="alert" className="mt-2 text-[14px] font-semibold text-[#A3361F]">100 colis au maximum par facture.</p>}
     </Modal>
   );
 }

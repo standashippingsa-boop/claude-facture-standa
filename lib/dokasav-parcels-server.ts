@@ -292,3 +292,80 @@ export async function setParcelsTax(db: any, input: {
   await input.audit("Taxe colis", `${tax > 0 ? `Taxe ${tax.toFixed(2)} USD` : "Taxe retirée"} · ${rows.map(trackingOf).join(", ")} · espace Dokasav`, trackingOf(rows[0]), code(rows[0].customer_code));
   return { ok: true, updated };
 }
+
+/**
+ * MODIFIER UNE FACTURE (espace Dokasav) — préparation.
+ * Vérifie AVANT toute suppression la nouvelle liste de colis et leurs corrections :
+ * chaque colis est un colis Dokasav du même client, soit sur la facture modifiée,
+ * soit au comptoir sans facture. Retourne `apply`, à appeler une fois l'ancienne
+ * facture supprimée : poids, taxe et prix fixe (colis spécial) sont alors écrits,
+ * le prix au poids étant recalculé au tarif du client et au taux Dokasav.
+ */
+export async function planInvoiceRevision(db: any, input: {
+  invoiceId: string; customerCode: string; lines: unknown; codes: Set<string>; normalize: (c: string) => string;
+}): Promise<Ok<{ ids: string[]; apply: () => Promise<void> }> | Fail> {
+  const raw = Array.isArray(input.lines) ? (input.lines as Row[]) : [];
+  if (!raw.length || raw.length > 100) return fail("Choisissez entre 1 et 100 colis pour la nouvelle facture.");
+  const ids = Array.from(new Set(raw.map((l) => code(l?.id))));
+  if (ids.length !== raw.length || ids.some((id) => !/^[0-9a-f-]{36}$/i.test(id))) return fail("Sélection de colis invalide.");
+  const { data, error } = await db.from("packages").select(PARCEL_COLUMNS).in("id", ids);
+  if (error) throw error;
+  const rows = (data ?? []) as Row[];
+  if (rows.length !== ids.length) return fail("Un colis est introuvable. Actualisez l'écran.", 404);
+  const byId = new Map(rows.map((p) => [code(p.id), p]));
+  // Un colis archivé sur la facture : refus AVANT la suppression (il ne serait pas refacturable).
+  const onInvoice = await db.from("packages").select("id").eq("invoice_id", input.invoiceId).eq("archived", true).limit(1);
+  if (onInvoice.error) throw onInvoice.error;
+  if ((onInvoice.data ?? []).length) return fail("Un colis de cette facture est archivé : désarchivez-le avant de modifier la facture.", 409);
+  for (const p of rows) {
+    // Code identique à celui de la facture (le moteur de facture compare le code exact).
+    if (code(p.customer_code) !== code(input.customerCode)) return fail("La facture ne peut contenir que les colis de ce client.", 403);
+    if (!input.codes.has(input.normalize(code(p.customer_code)))) return fail("Ces colis ne sont pas à un client Dokasav.", 403);
+    const onThis = code(p.invoice_id) === input.invoiceId;
+    const free = !code(p.invoice_id) && code(p.status) === "Disponible" && !p.archived;
+    if (!onThis && !free) return fail(`Le colis ${trackingOf(p) || "?"} n'est pas disponible au comptoir.`, 409);
+    if (p.archived) return fail(`Le colis ${trackingOf(p) || "?"} est archivé : désarchivez-le avant de modifier la facture.`, 409);
+    if (onThis && code(p.status) === "Livré") return fail("Des colis de cette facture sont déjà remis : elle ne peut plus être modifiée.", 409);
+  }
+  // Toujours vérifié (fiche client + prix par livre) : la nouvelle facture en a besoin même sans colis au poids.
+  const tariff = await tariffFor(db, input.customerCode);
+  if (!tariff.ok) return tariff;
+  const rate = await readUsdRate(db);
+  if (!(rate > 0)) return fail("Taux du dollar introuvable. Vérifiez Réglages.", 409);
+
+  const patches: Array<{ id: string; patch: Row }> = [];
+  for (const line of raw) {
+    const p = byId.get(code(line.id))!;
+    const label = trackingOf(p) || "colis";
+    const patch: Row = {};
+    const tax = code(line.tax_usd) === "" ? 0 : readMoney(line.tax_usd);
+    if (tax === null) return fail(`Taxe invalide pour ${label}.`);
+    patch.tax_usd = tax; patch.tax_htg = round2(tax * rate);
+    if (specialPackageInfo(p as never).isSpecial) {
+      const price = readMoney(line.price_usd);
+      if (price === null || price <= 0) return fail(`Fixez le prix du colis spécial ${label}.`);
+      patch.price_usd = price; patch.price_htg = round2(price * rate);
+      patch.mcpack_data = withSpecialPrice(p.mcpack_data, price);
+    } else {
+      // Poids non envoyé = poids enregistré, gardé tel quel (pas réécrit).
+      const typed = code(line.weight) !== "";
+      const weight = typed ? readMoney(line.weight, 2000) : Number(p.weight) || 0;
+      if (weight === null || weight <= 0) return fail(`Poids invalide pour ${label}.`);
+      const price = tariff.price({ ...p, weight });
+      if (price === null || !(price > 0)) return fail(`Prix introuvable pour ${label} : vérifiez le prix par livre du client.`, 409);
+      if (typed) patch.weight = weight;
+      patch.price_usd = price; patch.price_htg = round2(price * rate);
+    }
+    patches.push({ id: code(p.id), patch });
+  }
+  return {
+    ok: true, ids,
+    apply: async () => {
+      for (const { id, patch } of patches) {
+        const res = await db.from("packages").update(patch).eq("id", id).is("invoice_id", null).select("id");
+        if (res.error) throw res.error;
+        if (!(res.data ?? []).length) throw new Error("colis facturé entre-temps");
+      }
+    },
+  };
+}

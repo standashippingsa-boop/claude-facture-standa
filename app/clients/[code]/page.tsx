@@ -18,6 +18,7 @@ import { useRole } from "@/lib/authx";
 import { parseMcpackPdf, PdfPkgRow } from "@/lib/pdfimport";
 import { computePrice, round2, villeForClient } from "@/lib/pricing";
 import InvoiceDialog from "@/components/InvoiceDialog";
+import { takeRefacturation, type Refacturation } from "@/lib/refacturation";
 import TimeSeriesBarChart from "@/components/TimeSeriesBarChart";
 import { bucketByMonth, peakIndex } from "@/lib/dashboard-charts";
 import { Client, INTERNAL_STATUSES, Invoice, Pkg } from "@/lib/types";
@@ -329,7 +330,36 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
     }).catch((e: unknown) => setNotice("Erè: " + (e as Error).message));
     /* eslint-disable-next-line */
   }, [retraitId, pkgs]);
-  const apresFacture = async (msg: string) => {
+  // ===== « Modifier la facture » (paj Factures) =====
+  // Ansyen fakti a deja efase; koli li yo seleksyone epi fenèt fakti a louvri pou nouvo a,
+  // ak rediksyon / taks fiks / DGA ansyen fakti a. Done yo soti nan sessionStorage (yon sèl fwa).
+  const refacturer = searchParams.get("refacturer");
+  const refacturerApplied = useRef(false);
+  const [replacing, setReplacing] = useState<Refacturation | null>(null);
+  useEffect(() => {
+    if (!refacturer || refacturerApplied.current || !pkgs.length) return;
+    refacturerApplied.current = true;
+    const data = takeRefacturation(refacturer, decoded);
+    // Paramèt la retire nan URL la: yon rechajman pa rekòmanse operasyon an.
+    const rest = new URLSearchParams(searchParams.toString());
+    rest.delete("refacturer");
+    router.replace(`/clients/${encodeURIComponent(decoded)}${rest.toString() ? `?${rest.toString()}` : ""}`, { scroll: false });
+    if (!data) { setNotice(`Facture ${refacturer} supprimée : sélectionnez ses colis puis cliquez « Facturer ».`); return; }
+    const ids = new Set(data.parcelIds);
+    const wanted = pkgs.filter((p) => ids.has(p.id) && p.status === "Disponible" && !p.invoice_id);
+    const missing = data.parcelIds.length - wanted.length;
+    clearFilters();
+    sel.setMany(pkgs.map(snap), false);
+    sel.setMany(wanted.map(snap), true);
+    setReplacing(data);
+    setNotice(`Facture ${data.number} supprimée · ${wanted.length} colis sélectionnés. Corrigez puis générez la nouvelle facture.` +
+      (missing > 0 ? ` Attention : ${missing} colis de l'ancienne facture ne sont plus disponibles ici.` : "") +
+      (data.specialTaxCleared ? ` Taxe des colis spéciaux à ressaisir (${data.specialTaxCleared}).` : ""));
+    if (wanted.length) setShowInvoice(true);
+    /* eslint-disable-next-line */
+  }, [refacturer, pkgs]);
+  const apresFacture = async (msg: string, info?: { cancelled?: boolean }) => {
+    if (replacing && !info?.cancelled) { msg = `${msg} (remplace la facture ${replacing.number})`; setReplacing(null); }
     if (!retraitId || retraitCount === null) { setNotice(msg); await load(); return; }
     try {
       await setRetraitStatus(retraitId, "Préparé");
@@ -606,6 +636,7 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
           client={client}
           pkgs={selectedDisponible}
           footer={footer}
+          initial={replacing?.initial}
           onClose={() => setShowInvoice(false)}
           onDone={apresFacture}
         />

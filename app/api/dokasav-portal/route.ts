@@ -8,7 +8,7 @@ import { decryptPII, encryptPII } from "@/lib/pii-crypto";
 import { hasSignificantInvoiceBalance, invoiceRemainingAmounts } from "@/lib/invoice-payable";
 import { specialPackageInfo, specialPriceOf } from "@/lib/special-package";
 import {
-  archiveParcel, markParcelSpecial, priceUnpricedParcels, readMoney, setParcelSpecialPrice, setParcelsTax, setVipPrice, updateParcel
+  archiveParcel, markParcelSpecial, planInvoiceRevision, priceUnpricedParcels, readMoney, setParcelSpecialPrice, setParcelsTax, setVipPrice, updateParcel
 } from "@/lib/dokasav-parcels-server";
 import { isBannedUser } from "@/lib/auth-ban";
 import { dokasavConduceDetail, dokasavConduceList, dokasavParcelInfo } from "@/lib/dokasav-info-server";
@@ -473,6 +473,47 @@ export async function POST(req: Request) {
         ? await cancelDokasavInvoice(db, { id, ...scope })
         : await cancelDokasavPayment(db, { id, ...scope });
       return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
+
+    // ── Modifier une facture : l'ancienne est supprimée, une nouvelle est créée avec la liste corrigée ──
+    if (action === "modify_invoice") {
+      const id = code(body?.invoice_id);
+      if (!UUID.test(id)) return fail("Facture invalide.");
+      const found = await db.from("invoices").select("id, invoice_number, customer_code").eq("id", id).maybeSingle();
+      if (found.error) throw found.error;
+      if (!found.data) return fail("Facture introuvable. Actualisez l'écran.", 404);
+      const customerCode = code(found.data.customer_code);
+      const oldNumber = code(found.data.invoice_number);
+      if (!codes.has(normalizeMcCode(customerCode))) return fail("Cette facture n'est pas à un client Dokasav.", 403);
+      // 1) Tout est vérifié AVANT de supprimer quoi que ce soit.
+      const plan = await planInvoiceRevision(db, { invoiceId: id, customerCode, lines: body?.lines, codes, normalize: normalizeMcCode });
+      if (!plan.ok) return fail(plan.reason, plan.status);
+      // 2) Suppression de l'ancienne facture (mêmes gardes que « Supprimer » : sans paiement, sans colis remis).
+      const cancelled = await cancelDokasavInvoice(db, { id, ...scope });
+      if (!cancelled.ok) return fail(cancelled.reason, cancelled.status);
+      // Après la suppression, toute erreur est expliquée (deleted: true) : l'écran se recharge.
+      const afterDelete = (reason: string) => NextResponse.json({
+        ok: false, deleted: true,
+        reason: `La facture ${oldNumber} est supprimée et ses colis sont au comptoir, mais la nouvelle facture n'a pas été créée : ${reason} Facturez-les depuis « Remettre ».`,
+      }, { status: 409 });
+      // 3) Corrections des colis, puis nouvelle facture (même moteur et même PDF).
+      try {
+        try { await plan.apply(); }
+        catch (error) { console.error("[dokasav-portal:modify-apply]", error); return afterDelete("les corrections n'ont pas pu être enregistrées."); }
+        const reread = await db.from("packages").select("*").in("id", plan.ids);
+        if (reread.error) throw reread.error;
+        const rows = (reread.data ?? []) as Row[];
+        if (rows.length !== plan.ids.length || rows.some((p) => !isInvoiceable(p))) return afterDelete("un colis a changé entre-temps.");
+        const invoiced = await invoiceCounterParcels(db, {
+          customerCode, parcels: rows, assetOrigin: assetOrigin(req), auditLabel: "Facture Dokasav", place: "espace Dokasav", audit, dokasavPricing: true,
+        });
+        if (!invoiced.ok) return afterDelete(invoiced.reason.endsWith(".") ? invoiced.reason : `${invoiced.reason}.`);
+        await audit("Facture modifiée", `${oldNumber} supprimée → ${invoiced.invoice.invoice_number} · ${rows.length} colis · espace Dokasav`, invoiced.invoice.invoice_number, customerCode);
+        return NextResponse.json({ ok: true, invoice: invoiced.invoice, replaced: oldNumber });
+      } catch (error) {
+        console.error("[dokasav-portal:modify-invoice]", error);
+        return afterDelete("erreur technique.");
+      }
     }
 
     // ── Facturer les colis disponibles d'un client (même moteur et même PDF que l'administration) ──
