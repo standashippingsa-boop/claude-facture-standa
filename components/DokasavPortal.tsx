@@ -101,7 +101,7 @@ const STATUS_TONE: Record<string, string> = {
   "Disponible": "bg-emerald-100 text-emerald-800", "Facturé": "bg-amber-100 text-amber-900", "Livré": "bg-slate-200 text-slate-700",
 };
 const StatusTag = ({ status }: { status: string }) =>
-  <span className={cn("inline-block rounded-full px-2.5 py-0.5 text-[13px] font-bold", STATUS_TONE[status] ?? "bg-sky-100 text-sky-900")}>{status === "Disponible" || status === "Facturé" ? "Au comptoir" : status}</span>;
+  <span className={cn("inline-block rounded-[3px] px-2.5 py-0.5 text-[13px] font-bold", STATUS_TONE[status] ?? "bg-sky-100 text-sky-900")}>{status === "Disponible" || status === "Facturé" ? "Au comptoir" : status}</span>;
 
 export default function DokasavPortal() {
   const router = useRouter();
@@ -146,103 +146,133 @@ export default function DokasavPortal() {
   }, [clients, query]);
   const allSorted = useMemo(() => [...clients].sort((a, b) => fullName(a).localeCompare(fullName(b)) || a.customer_code.localeCompare(b.customer_code)), [clients]);
 
+  const navItem = (key: View, label: string, Icon: typeof Home, count?: number) => (
+    <button key={key} type="button" onClick={() => go(key)} aria-current={!open && !query && view === key ? "page" : undefined}
+      className={cn("flex min-h-[44px] shrink-0 items-center gap-2.5 whitespace-nowrap px-4 text-left text-[15px] lg:w-full",
+        !open && !query && view === key ? "border-b-[3px] border-b-[#0B6E4F] bg-white font-semibold text-[#0B6E4F] lg:border-b-0 lg:border-l-[3px] lg:border-l-[#0B6E4F]" : "border-b-[3px] border-transparent text-[#1D2733] hover:bg-[#E6E9ED] lg:border-b-0 lg:border-l-[3px]")}>
+      <Icon size={17} className="shrink-0" /><span className="flex-1">{label}</span>
+      {count ? <span className="rounded-[3px] bg-[#DDE1E6] px-1.5 text-[12px] font-semibold tabular-nums text-[#3B4654]">{count}</span> : null}
+    </button>
+  );
+  const today = new Intl.DateTimeFormat("fr-FR", { timeZone: "America/Port-au-Prince", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
+
   return (
-    <div className="min-h-screen bg-[#EEF1F6] text-[15px] text-[#0E1B3D]">
-      <header className={cn("bg-[#0E1B3D] text-white", !open && !query && view === "home" ? "pb-20 sm:pb-24" : "pb-4")}>
-        <div className="mx-auto flex max-w-none flex-wrap items-center gap-3 px-4 pt-3 sm:px-6 lg:px-10">
-          <button type="button" onClick={() => go("home")} className="rounded-xl bg-white px-2.5 py-1.5" aria-label="Accueil Dokasav">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={DOKASAV_LOGO} alt="Dokasav Sèvis ak Boutik" className="block h-8 w-auto sm:h-9" />
-          </button>
-          <nav className="order-3 flex w-full gap-1 sm:order-none sm:ml-4 sm:w-auto">
-            {([["home", "Accueil", Home], ["clients", "Clients", Users], ["rapports", "Rapports", BarChart3], ["reglages", "Réglages", Settings]] as const).map(([key, label, Icon]) => (
-              <button key={key} type="button" onClick={() => go(key)}
-                className={cn("inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-1.5 text-[14px] font-bold sm:flex-none sm:gap-2 sm:px-4 sm:text-[15px]",
-                  !open && view === key ? "bg-white/15 text-white" : "text-white/75 hover:bg-white/10 hover:text-white")}>
-                <Icon size={18} className="hidden sm:block" />{label}
-              </button>
-            ))}
-          </nav>
-          <div className="ml-auto flex items-center gap-2">
-            <button type="button" className="grid h-11 w-11 place-items-center rounded-xl border border-white/20 hover:bg-white/10" onClick={() => { setLoading(true); void load(); }} aria-label="Actualiser"><RefreshCw size={18} /></button>
-            <button type="button" className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/20 px-3 font-semibold hover:bg-white/10" onClick={logout}><LogOut size={17} /><span className="hidden sm:inline">Quitter</span></button>
-          </div>
-        </div>
-        <div className="mx-auto max-w-none px-4 pt-4 sm:px-6 lg:px-10">
-          <label className="flex h-12 items-center gap-3 rounded-xl bg-[#1A2A55] px-4 text-[#C5CDE0] focus-within:ring-2 focus-within:ring-[#D4AF37] sm:max-w-xl">
-            <Search size={18} />
-            <input type="search" value={query} onChange={(e) => { setQuery(e.target.value); setOpen(null); }} placeholder="Chercher un client : nom, code ou téléphone"
-              aria-label="Chercher un client" className="min-w-0 flex-1 bg-transparent text-[16px] font-medium text-white outline-none placeholder:text-[#9AA6C2]" />
-            {query && <button type="button" onClick={() => setQuery("")} aria-label="Effacer la recherche" className="grid h-11 w-11 place-items-center rounded-lg hover:bg-white/10"><X size={16} /></button>}
-          </label>
-          {!open && !query && view === "home" && <h1 className="mt-5 text-[24px] font-extrabold tracking-tight sm:text-[30px]">Bonjour {me?.name?.split(" ")[0] ?? ""} — que faites-vous ?</h1>}
-        </div>
+    <div className="flex min-h-screen flex-col bg-[#DDE1E6] font-[family-name:var(--font-staff)] text-[15px] text-[#1D2733]">
+      <header className="flex min-h-[48px] flex-wrap items-center gap-x-4 gap-y-1 bg-[#1D2733] px-3 py-1.5 text-[#E6EAEF] sm:px-4">
+        <button type="button" onClick={() => go("home")} className="rounded-[3px] bg-white px-2 py-1" aria-label="Accueil Dokasav">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={DOKASAV_LOGO} alt="Dokasav Sèvis ak Boutik" className="block h-7 w-auto" />
+        </button>
+        <span className="hidden text-[14px] text-[#9AA6B4] sm:inline">Gestion comptoir</span>
+        <span className="flex-1" />
+        {me?.name && <span className="text-[14px]">Session · <b className="font-semibold text-white">{me.name}</b></span>}
+        <button type="button" className="grid h-10 w-10 place-items-center rounded-[3px] border border-[#4A5768] hover:bg-white/10" onClick={() => { setLoading(true); void load(); }} aria-label="Actualiser"><RefreshCw size={16} /></button>
+        <button type="button" className="inline-flex h-10 items-center gap-2 rounded-[3px] border border-[#4A5768] px-3 text-[14px] font-medium hover:bg-white/10" onClick={logout}><LogOut size={16} /><span className="hidden sm:inline">Quitter</span></button>
       </header>
 
-      <main className={cn("mx-auto max-w-none space-y-5 px-4 pb-10 sm:px-6 lg:px-10", !open && !query && view === "home" ? "-mt-14 sm:-mt-16" : "pt-5")}>
-        {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 font-semibold text-red-800">{error}</div>}
+      <div className="flex flex-1 flex-col lg:flex-row">
+        <nav aria-label="Menu Dokasav" className="flex shrink-0 overflow-x-auto border-b border-[#B8BEC6] bg-[#F2F4F6] lg:w-[220px] lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r lg:py-3">
+          <span className="hidden px-4 pb-1 pt-1 text-[12px] font-semibold tracking-wide text-[#5B6675] lg:block">COMPTOIR</span>
+          {navItem("home", "Accueil", Home)}
+          {navItem("remettre", "Remettre", Package, totals.parcels)}
+          {navItem("encaisser", "Encaisser", Wallet, owing.length)}
+          {navItem("clients", "Clients", Users, clients.length)}
+          <span className="hidden px-4 pb-1 pt-4 text-[12px] font-semibold tracking-wide text-[#5B6675] lg:block">GESTION</span>
+          {navItem("rapports", "Rapports", BarChart3)}
+          {navItem("reglages", "Réglages", Settings)}
+        </nav>
 
-        {open ? (
-          <ClientDetail key={`${open.code}:${detailRev}`} code={open.code} autoAction={detailRev ? undefined : open.action} onBack={() => { setOpen(null); void load(); }}
-            onChanged={() => void load()} onEdit={(client) => setForm({ mode: "update", client })} />
-        ) : query ? (
-          <Panel title={`Résultats · ${found.length}`}>
-            {found.length ? found.map((c) => <ClientLine key={c.customer_code} c={c} onOpen={() => openClient(c.customer_code)} />)
-              : <Empty>Aucun client ne correspond à « {query} ».</Empty>}
-          </Panel>
-        ) : loading ? (
-          <div className="grid place-items-center rounded-2xl bg-white py-24"><Spinner /></div>
-        ) : view === "home" ? (
-          <>
-            <section className="grid gap-3 sm:grid-cols-3 sm:gap-4">
-              <Tile icon={<Package size={28} />} title="Remettre des colis" accent onClick={() => go("remettre")}
-                sub={totals.parcels ? <><b className="text-[#1B7A45]">{totals.parcels} colis prêts</b> · {ready.length} client{ready.length > 1 ? "s" : ""}</> : "Aucun colis au comptoir"} />
-              <Tile icon={<Wallet size={28} />} title="Encaisser" onClick={() => go("encaisser")}
-                sub={totals.balance > 0.01 ? <><b className="text-[#B42318]">{usd(totals.balance)}</b> à recevoir</> : "Aucun solde dû"} />
-              <Tile icon={<UserPlus size={28} />} title="Nouveau client" onClick={() => setForm({ mode: "create" })} sub={`Créer une fiche · ${clients.length} clients`} />
-            </section>
-            <div className="grid gap-5 lg:grid-cols-[1.7fr_1fr]">
-              <Panel title="Prêts à remettre" action={ready.length > 6 ? <button type="button" onClick={() => go("remettre")} className="inline-flex h-11 items-center px-2 font-bold underline underline-offset-2">Tout voir</button> : undefined}>
-                {ready.length ? ready.slice(0, 6).map((c) => <ReadyLine key={c.customer_code} c={c} onOpen={() => openClient(c.customer_code)} onDeliver={() => openClient(c.customer_code, "deliver")} />)
-                  : <Empty>Aucun colis au comptoir pour le moment.</Empty>}
-              </Panel>
-              <Panel title="Derniers paiements">
-                {recent.length ? recent.map((p) => (
-                  <button key={p.id} type="button" onClick={() => openClient(p.customer_code)} className="flex w-full items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 text-left first:border-t-0 hover:bg-[#F6F8FB] sm:px-5">
-                    <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.name}</span><span className="block text-[14px] text-[#4F5B78]">{p.method} · {when(p.created_at)}</span></span>
-                    <span className="font-extrabold tabular-nums text-[#1B7A45]">{amountIn(p.amount, p.currency)}</span>
-                  </button>
-                )) : <Empty>Aucun paiement enregistré.</Empty>}
-              </Panel>
-            </div>
-          </>
-        ) : view === "remettre" ? (
-          <Panel title={`Prêts à remettre · ${ready.length} client${ready.length > 1 ? "s" : ""}`}>
-            {ready.length ? ready.map((c) => <ReadyLine key={c.customer_code} c={c} onOpen={() => openClient(c.customer_code)} onDeliver={() => openClient(c.customer_code, "deliver")} />)
-              : <Empty>Aucun colis au comptoir pour le moment.</Empty>}
-          </Panel>
-        ) : view === "encaisser" ? (
-          <Panel title={`À encaisser · ${usd(totals.balance)}`}>
-            {owing.length ? owing.map((c) => (
-              <div key={c.customer_code} className="flex items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
-                <button type="button" onClick={() => openClient(c.customer_code)} className="min-w-0 flex-1 text-left">
-                  <span className="block truncate text-[16px] font-bold">{fullName(c) || c.customer_code}</span>
-                  <span className="block text-[14px] text-[#4F5B78]">{c.customer_code} · doit <b className="text-[#B42318]">{usd(c.balance_usd)}</b></span>
-                </button>
-                <button type="button" onClick={() => openClient(c.customer_code, "pay")} className="h-11 shrink-0 rounded-xl bg-[#0E1B3D] px-4 font-bold text-white hover:bg-[#1A2A55]">Encaisser</button>
+        <main className="min-w-0 flex-1 space-y-4 p-3 pb-8 sm:p-4 lg:p-5">
+          <div className="flex flex-wrap items-center gap-2 rounded-[3px] border border-[#B8BEC6] bg-white p-2">
+            <button type="button" onClick={() => setForm({ mode: "create" })} className="inline-flex h-10 items-center gap-2 rounded-[3px] bg-[#0B6E4F] px-3.5 text-[14px] font-semibold text-white hover:bg-[#09593F]"><UserPlus size={16} />Nouveau client</button>
+            <button type="button" onClick={() => go("encaisser")} className="inline-flex h-10 items-center gap-2 rounded-[3px] border border-[#AEB6C0] bg-[#F7F8FA] px-3.5 text-[14px] font-medium hover:bg-[#ECEEF1]"><Wallet size={16} />Encaisser</button>
+            <button type="button" onClick={() => go("remettre")} className="inline-flex h-10 items-center gap-2 rounded-[3px] border border-[#AEB6C0] bg-[#F7F8FA] px-3.5 text-[14px] font-medium hover:bg-[#ECEEF1]"><Package size={16} />Remettre des colis</button>
+            <span className="hidden h-7 w-px bg-[#C9CED5] sm:block" />
+            <label className="flex h-10 min-w-[220px] flex-1 items-center gap-2 rounded-[3px] border border-[#AEB6C0] px-2.5 focus-within:border-[#0B6E4F]">
+              <Search size={16} className="shrink-0 text-[#5B6675]" />
+              <input type="search" value={query} onChange={(e) => { setQuery(e.target.value); setOpen(null); }} placeholder="Rechercher un client : nom, code, téléphone"
+                aria-label="Chercher un client" className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-[#6B7684]" />
+              {query && <button type="button" onClick={() => setQuery("")} aria-label="Effacer la recherche" className="grid h-10 w-10 place-items-center rounded-[3px] hover:bg-[#F2F4F6]"><X size={15} /></button>}
+            </label>
+          </div>
+
+          {error && <div role="alert" className="rounded-[3px] border border-red-300 bg-red-50 p-3 font-semibold text-red-800">{error}</div>}
+
+          {open ? (
+            <ClientDetail key={`${open.code}:${detailRev}`} code={open.code} autoAction={detailRev ? undefined : open.action} onBack={() => { setOpen(null); void load(); }}
+              onChanged={() => void load()} onEdit={(client) => setForm({ mode: "update", client })} />
+          ) : query ? (
+            <Panel title={`Résultats · ${found.length}`}>
+              {found.length ? found.map((c) => <ClientLine key={c.customer_code} c={c} onOpen={() => openClient(c.customer_code)} />)
+                : <Empty>Aucun client ne correspond à « {query} ».</Empty>}
+            </Panel>
+          ) : loading ? (
+            <div className="grid place-items-center rounded-[3px] border border-[#B8BEC6] bg-white py-24"><Spinner /></div>
+          ) : view === "home" ? (
+            <>
+              <h1 className="text-[20px] font-semibold">Accueil · {today.charAt(0).toUpperCase() + today.slice(1)}</h1>
+              <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                <Tile label="Au comptoir" value={`${totals.parcels}`} unit="colis" sub={`${ready.length} client${ready.length > 1 ? "s" : ""}`} onClick={() => go("remettre")} />
+                <Tile label="À encaisser" value={usd(totals.balance)} tone={totals.balance > 0.01 ? "text-[#A3361F]" : undefined} sub={`${owing.length} client${owing.length > 1 ? "s" : ""} avec un solde`} onClick={() => go("encaisser")} />
+                <Tile label="En route" value={`${clients.reduce((t, c) => t + c.transit, 0)}`} unit="colis" sub="pas encore arrivés" onClick={() => go("clients")} />
+                <Tile label="Clients Dokasav" value={`${clients.length}`} sub={`${clients.filter((c) => c.account_type === "VIP" && Number(c.vip_price_per_lb) > 0).length} avec prix VIP`} onClick={() => go("clients")} />
+              </section>
+              <div className="grid gap-4 xl:grid-cols-[1.7fr_1fr]">
+                <Panel title="Prêts à remettre" count={ready.length > 8 ? `8 sur ${ready.length}` : undefined} action={ready.length > 8 ? <button type="button" onClick={() => go("remettre")} className="inline-flex h-10 items-center px-2 text-[14px] underline underline-offset-2">Tout voir</button> : undefined}>
+                  {ready.length ? <ReadyTable rows={ready.slice(0, 8)} onOpen={openClient} /> : <Empty>Aucun colis au comptoir pour le moment.</Empty>}
+                </Panel>
+                <Panel title="Derniers paiements">
+                  {recent.length ? recent.map((p) => (
+                    <button key={p.id} type="button" onClick={() => openClient(p.customer_code)} className="flex w-full items-center gap-3 border-t border-[#D3D8DE] px-3 py-2.5 text-left first:border-t-0 even:bg-[#F7F8FA] hover:bg-[#EEF0F3]">
+                      <span className="min-w-0 flex-1"><span className="block truncate font-medium">{p.name}</span><span className="block text-[13px] text-[#5B6675]">{p.method} · {when(p.created_at)}</span></span>
+                      <span className="font-semibold tabular-nums text-[#0B6E4F]">{amountIn(p.amount, p.currency)}</span>
+                    </button>
+                  )) : <Empty>Aucun paiement enregistré.</Empty>}
+                </Panel>
               </div>
-            )) : <Empty>Aucun client ne doit d’argent.</Empty>}
-          </Panel>
-        ) : view === "rapports" ? (
-          <ReportView onOpenClient={(code) => openClient(code)} />
-        ) : view === "reglages" ? (
-          <SettingsView />
-        ) : (
-          <Panel title={`Tous les clients · ${clients.length}`} action={<button type="button" onClick={() => setForm({ mode: "create" })} className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#D4AF37] px-3 font-bold text-[#0E1B3D]"><UserPlus size={16} />Nouveau</button>}>
-            {allSorted.length ? allSorted.map((c) => <ClientLine key={c.customer_code} c={c} onOpen={() => openClient(c.customer_code)} />) : <Empty>Aucun client Dokasav pour le moment.</Empty>}
-          </Panel>
-        )}
-      </main>
+            </>
+          ) : view === "remettre" ? (
+            <Panel title="Prêts à remettre" count={`${ready.length} client${ready.length > 1 ? "s" : ""}`}>
+              {ready.length ? <ReadyTable rows={ready} onOpen={openClient} /> : <Empty>Aucun colis au comptoir pour le moment.</Empty>}
+            </Panel>
+          ) : view === "encaisser" ? (
+            <Panel title="À encaisser" count={usd(totals.balance)}>
+              {owing.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[560px] border-separate border-spacing-0 tabular-nums">
+                    <thead><tr className="text-left text-[13px] text-[#3B4654]">
+                      <th scope="col" className={TH}>Client</th><th scope="col" className={TH}>Code</th><th scope="col" className={cn(TH, "text-right")}>Solde</th><th scope="col" className={TH}><span className="sr-only">Action</span></th>
+                    </tr></thead>
+                    <tbody>{owing.map((c) => (
+                      <tr key={c.customer_code} className="even:bg-[#F7F8FA]">
+                        <th scope="row" className={cn(TD, "text-left font-medium")}><button type="button" onClick={() => openClient(c.customer_code)} className="inline-flex min-h-[40px] items-center text-left hover:underline">{fullName(c) || c.customer_code}</button></th>
+                        <td className={cn(TD, "font-mono text-[14px]")}>{c.customer_code}</td>
+                        <td className={cn(TD, "text-right font-semibold text-[#A3361F]")}>{usd(c.balance_usd)}</td>
+                        <td className={cn(TD, "w-[1%] text-right")}><button type="button" onClick={() => openClient(c.customer_code, "pay")} className="h-10 whitespace-nowrap rounded-[3px] bg-[#0B6E4F] px-3 text-[14px] font-semibold text-white hover:bg-[#09593F]">Encaisser</button></td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              ) : <Empty>Aucun client ne doit d’argent.</Empty>}
+            </Panel>
+          ) : view === "rapports" ? (
+            <ReportView onOpenClient={(code) => openClient(code)} />
+          ) : view === "reglages" ? (
+            <SettingsView />
+          ) : (
+            <Panel title="Tous les clients" count={`${clients.length}`}>
+              {allSorted.length ? allSorted.map((c) => <ClientLine key={c.customer_code} c={c} onOpen={() => openClient(c.customer_code)} />) : <Empty>Aucun client Dokasav pour le moment.</Empty>}
+            </Panel>
+          )}
+        </main>
+      </div>
+
+      <footer className="flex flex-wrap gap-x-5 gap-y-0.5 border-t border-[#B8BEC6] bg-[#F2F4F6] px-4 py-1.5 text-[12px] text-[#3B4654]">
+        <span>Espace partenaire Dokasav</span>
+        <span>{clients.length} clients · {totals.parcels} colis au comptoir</span>
+        <span className="flex-1" />
+        <span>{open ? `Client ${open.code}` : query ? "Recherche" : VIEW_LABEL[view]}</span>
+      </footer>
 
       {form && (
         <ClientForm mode={form.mode} client={form.client} villes={villes} onClose={() => setForm(null)}
@@ -257,41 +287,58 @@ export default function DokasavPortal() {
 
 /* ───────────────────────── Blocs de l'accueil ───────────────────────── */
 
-function Tile({ icon, title, sub, onClick, accent = false }: { icon: ReactNode; title: string; sub: ReactNode; onClick: () => void; accent?: boolean }) {
+const VIEW_LABEL: Record<View, string> = { home: "Accueil", remettre: "Remettre", encaisser: "Encaisser", clients: "Clients", rapports: "Rapports", reglages: "Réglages" };
+const TH = "border-b border-[#AEB6C0] bg-[#EEF0F3] px-3 py-2 font-semibold";
+const TD = "border-b border-[#D3D8DE] px-3 py-2.5 align-middle";
+
+function Tile({ label, value, unit, sub, tone, onClick }: { label: string; value: string; unit?: string; sub: string; tone?: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick}
-      className={cn("flex items-center gap-4 rounded-2xl bg-white p-4 text-left shadow-[0_10px_30px_rgba(14,27,61,0.12)] transition hover:-translate-y-0.5 hover:shadow-[0_14px_34px_rgba(14,27,61,0.16)] sm:flex-col sm:items-start sm:gap-2.5 sm:p-5",
-        accent && "border-l-[5px] border-[#D4AF37] sm:border-l-0 sm:border-t-[5px]")}>
-      <span className="shrink-0 text-[#0E1B3D]">{icon}</span>
-      <span className="min-w-0">
-        <span className="block text-[18px] font-extrabold sm:text-[20px]">{title}</span>
-        <span className="block text-[14px] text-[#4F5B78] sm:text-[15px]">{sub}</span>
-      </span>
+    <button type="button" onClick={onClick} className="min-w-0 rounded-[3px] border border-[#B8BEC6] bg-white px-3.5 py-3 text-left hover:border-[#7F8A98]">
+      <span className="block text-[13px] text-[#5B6675]">{label}</span>
+      <span className={cn("mt-0.5 block min-w-0 break-words text-[20px] font-bold tabular-nums leading-tight sm:text-[28px]", tone)}>{value}{unit && <span className="ml-1.5 text-[15px] font-medium text-[#5B6675]">{unit}</span>}</span>
+      <span className="block text-[13px] text-[#5B6675]">{sub}</span>
     </button>
   );
 }
 
-function Panel({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+function Panel({ title, count, action, children }: { title: string; count?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="overflow-hidden rounded-2xl bg-white">
-      <div className="flex items-center gap-3 px-4 pb-2 pt-4 sm:px-5"><h2 className="flex-1 text-[18px] font-extrabold">{title}</h2>{action}</div>
+    <section className="overflow-hidden rounded-[3px] border border-[#B8BEC6] bg-white">
+      <div className="flex min-h-[46px] flex-wrap items-center gap-2 border-b border-[#B8BEC6] px-3 py-1.5">
+        <h2 className="text-[16px] font-semibold">{title}</h2>
+        {count && <span className="text-[13px] text-[#5B6675]">{count}</span>}
+        <span className="flex-1" />{action}
+      </div>
       <div>{children}</div>
     </section>
   );
 }
 
-const Empty = ({ children }: { children: ReactNode }) => <p className="px-5 py-10 text-center text-[15px] text-[#4F5B78]">{children}</p>;
+const Empty = ({ children }: { children: ReactNode }) => <p className="px-5 py-10 text-center text-[15px] text-[#5B6675]">{children}</p>;
 
-function ReadyLine({ c, onOpen, onDeliver }: { c: ClientRow; onOpen: () => void; onDeliver: () => void }) {
-  const n = atCounterCount(c);
-  const due = dueOf(c);
+function ReadyTable({ rows, onOpen }: { rows: ClientRow[]; onOpen: (code: string, action?: "pay" | "deliver") => void }) {
   return (
-    <div className="flex items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
-      <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
-        <span className="block truncate text-[16px] font-bold">{fullName(c) || c.customer_code}</span>
-        <span className="block text-[14px] text-[#4F5B78]">{c.customer_code} · {n} colis · {due > 0.01 ? <>à payer <b className="text-[#B42318]">{usd(due)}</b></> : null}{c.unpriced || c.pending_invoice ? <>{due > 0.01 ? " · " : ""}<b className="text-amber-800">{[c.unpriced && `${c.unpriced} prix à fixer`, c.pending_invoice && "facture en attente"].filter(Boolean).join(" · ")}</b></> : due > 0.01 ? null : <b className="text-[#1B7A45]">déjà payé</b>}</span>
-      </button>
-      <button type="button" onClick={onDeliver} className="h-11 shrink-0 rounded-xl bg-[#0E1B3D] px-4 font-bold text-white hover:bg-[#1A2A55]">Remettre</button>
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[640px] border-separate border-spacing-0 tabular-nums">
+        <thead><tr className="text-left text-[13px] text-[#3B4654]">
+          <th scope="col" className={TH}>Client</th><th scope="col" className={TH}>Code</th><th scope="col" className={cn(TH, "text-right")}>Colis</th>
+          <th scope="col" className={cn(TH, "text-right")}>À payer</th><th scope="col" className={TH}>Note</th><th scope="col" className={TH}><span className="sr-only">Action</span></th>
+        </tr></thead>
+        <tbody>{rows.map((c) => {
+          const due = dueOf(c);
+          const note = [c.unpriced && `${c.unpriced} prix à fixer`, c.pending_invoice && "facture en attente"].filter(Boolean).join(" · ");
+          return (
+            <tr key={c.customer_code} className="even:bg-[#F7F8FA]">
+              <th scope="row" className={cn(TD, "text-left font-medium")}><button type="button" onClick={() => onOpen(c.customer_code)} className="inline-flex min-h-[40px] items-center text-left hover:underline">{fullName(c) || c.customer_code}</button></th>
+              <td className={cn(TD, "font-mono text-[14px]")}>{c.customer_code}</td>
+              <td className={cn(TD, "text-right")}>{atCounterCount(c)}</td>
+              <td className={cn(TD, "text-right font-semibold", due > 0.01 ? "text-[#A3361F]" : "text-[#0B6E4F]")}>{due > 0.01 ? usd(due) : "Payé"}</td>
+              <td className={cn(TD, "text-[13px] font-medium text-amber-800")}>{note || <span className="text-[#9AA3AF]">—</span>}</td>
+              <td className={cn(TD, "w-[1%] text-right")}><button type="button" onClick={() => onOpen(c.customer_code, "deliver")} className="h-10 whitespace-nowrap rounded-[3px] border border-[#AEB6C0] bg-[#F7F8FA] px-3 text-[14px] font-medium hover:bg-[#ECEEF1]">Remettre</button></td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
     </div>
   );
 }
@@ -299,14 +346,15 @@ function ReadyLine({ c, onOpen, onDeliver }: { c: ClientRow; onOpen: () => void;
 function ClientLine({ c, onOpen }: { c: ClientRow; onOpen: () => void }) {
   const n = atCounterCount(c);
   return (
-    <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 text-left first:border-t-0 hover:bg-[#F6F8FB] sm:px-5">
+    <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 border-t border-[#D3D8DE] px-3 py-2.5 text-left first:border-t-0 even:bg-[#F7F8FA] hover:bg-[#EEF0F3]">
+      <span className="w-[96px] shrink-0 font-mono text-[14px] text-[#3B4654]">{c.customer_code}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[16px] font-bold">{fullName(c) || <span className="italic text-[#4F5B78]">Fiche à compléter</span>}</span>
-        <span className="block truncate text-[14px] text-[#4F5B78]">{c.customer_code}{c.ville_name ? ` · ${c.ville_name}` : ""}{c.whatsapp ? ` · ${c.whatsapp}` : ""}</span>
+        <span className="block truncate font-medium">{fullName(c) || <span className="italic text-[#5B6675]">Fiche à compléter</span>}</span>
+        <span className="block truncate text-[13px] text-[#5B6675]">{[c.ville_name, c.whatsapp].filter(Boolean).join(" · ") || "—"}</span>
       </span>
-      <span className="shrink-0 text-right">
-        <span className={cn("block font-extrabold tabular-nums", c.balance_usd > 0.01 ? "text-[#B42318]" : "text-[#4F5B78]")}>{c.balance_usd > 0.01 ? usd(c.balance_usd) : "À jour"}</span>
-        <span className={cn("block text-[13px] font-bold", n ? "text-[#1B7A45]" : "text-[#4F5B78]")}>{n ? `${n} au comptoir` : c.transit ? `${c.transit} en route` : "—"}</span>
+      <span className="shrink-0 text-right tabular-nums">
+        <span className={cn("block font-semibold", c.balance_usd > 0.01 ? "text-[#A3361F]" : "text-[#5B6675]")}>{c.balance_usd > 0.01 ? usd(c.balance_usd) : "À jour"}</span>
+        <span className={cn("block text-[13px]", n ? "font-medium text-[#0B6E4F]" : "text-[#5B6675]")}>{n ? `${n} au comptoir` : c.transit ? `${c.transit} en route` : "—"}</span>
       </span>
     </button>
   );
@@ -343,12 +391,12 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
   const finish = async (ticketFor?: string) => { setDialog(null); if (ticketFor) setTicket(ticketFor); await load(); onChanged(); };
 
   if (!detail) return (
-    <div className="grid place-items-center gap-4 rounded-2xl bg-white px-4 py-20 text-center">
+    <div className="grid place-items-center gap-4 rounded-[3px] border border-[#B8BEC6] bg-white px-4 py-20 text-center">
       {failed ? <>
         <p className="font-semibold text-red-800">{failed}</p>
         <div className="flex gap-2">
-          <button type="button" onClick={onBack} className="h-11 rounded-xl border border-[#D5DBE7] px-4 font-bold">Retour</button>
-          <button type="button" onClick={() => { setFailed(null); void load(); }} className="h-11 rounded-xl bg-[#0E1B3D] px-4 font-bold text-white">Réessayer</button>
+          <button type="button" onClick={onBack} className="h-11 rounded-[3px] border border-[#AEB6C0] px-4 font-bold">Retour</button>
+          <button type="button" onClick={() => { setFailed(null); void load(); }} className="h-11 rounded-[3px] bg-[#0B6E4F] px-4 font-bold text-white">Réessayer</button>
         </div>
       </> : <Spinner />}
     </div>
@@ -383,104 +431,104 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
 
   return (
     <section className="space-y-4">
-      <button type="button" className="inline-flex h-11 items-center gap-2 rounded-xl px-1 font-bold" onClick={onBack}><ArrowLeft size={18} /> Retour</button>
+      <button type="button" className="inline-flex h-11 items-center gap-2 rounded-[3px] px-1 font-bold" onClick={onBack}><ArrowLeft size={18} /> Retour</button>
 
-      <div className="rounded-2xl bg-white p-4 sm:p-5">
+      <div className="rounded-[3px] border border-[#B8BEC6] bg-white p-4 sm:p-5">
         <div className="flex flex-wrap items-start gap-4">
           <div className="min-w-0 flex-1">
-            <h1 className="text-[22px] font-extrabold leading-tight sm:text-[26px]">{fullName(c) || "Fiche à compléter"}</h1>
-            <p className="mt-1 text-[15px] text-[#4F5B78]">{c.customer_code}{c.ville_name ? ` · ${c.ville_name}` : ""}</p>
+            <h1 className="text-[22px] font-bold leading-tight sm:text-[24px]">{fullName(c) || "Fiche à compléter"}</h1>
+            <p className="mt-1 text-[15px] text-[#5B6675]">{c.customer_code}{c.ville_name ? ` · ${c.ville_name}` : ""}</p>
             {!c.missing && <button type="button" onClick={() => setDialog("vip")}
-              className={cn("mt-1.5 inline-flex h-11 items-center gap-2 rounded-xl border px-3 text-[15px] font-bold", vip ? "border-[#D4AF37] bg-[#FBF6E4] text-[#0E1B3D]" : "border-amber-300 bg-amber-50 text-amber-900")}>
+              className={cn("mt-1.5 inline-flex h-11 items-center gap-2 rounded-[3px] border px-3 text-[15px] font-bold", vip ? "border-[#0B6E4F] bg-[#E7F2EE] text-[#1D2733]" : "border-amber-300 bg-amber-50 text-amber-900")}>
               <Pencil size={15} />{vip ? `VIP · ${usd(Number(c.vip_price_per_lb))} / lb` : "Prix par livre à fixer"}</button>}
-            <p className="mt-0.5 text-[15px]">{[c.whatsapp && `WhatsApp ${c.whatsapp}`, c.phone && `Tél. ${c.phone}`].filter(Boolean).join(" · ") || <span className="text-[#4F5B78]">Aucun contact</span>}</p>
-            {wa && <a href={wa} target="_blank" rel="noreferrer" className="mt-1.5 inline-flex h-11 items-center gap-2 rounded-xl bg-[#25D366]/15 px-3 text-[15px] font-bold text-[#0F6E3A] hover:bg-[#25D366]/25"><WhatsAppIcon size={16} />Écrire au client</a>}
-            {(c.email || c.pickup_location) && <p className="mt-0.5 truncate text-[14px] text-[#4F5B78]">{[c.email, c.pickup_location && `Retrait : ${c.pickup_location}`].filter(Boolean).join(" · ")}</p>}
+            <p className="mt-0.5 text-[15px]">{[c.whatsapp && `WhatsApp ${c.whatsapp}`, c.phone && `Tél. ${c.phone}`].filter(Boolean).join(" · ") || <span className="text-[#5B6675]">Aucun contact</span>}</p>
+            {wa && <a href={wa} target="_blank" rel="noreferrer" className="mt-1.5 inline-flex h-11 items-center gap-2 rounded-[3px] bg-[#25D366]/15 px-3 text-[15px] font-bold text-[#0F6E3A] hover:bg-[#25D366]/25"><WhatsAppIcon size={16} />Écrire au client</a>}
+            {(c.email || c.pickup_location) && <p className="mt-0.5 truncate text-[14px] text-[#5B6675]">{[c.email, c.pickup_location && `Retrait : ${c.pickup_location}`].filter(Boolean).join(" · ")}</p>}
           </div>
           <div className="text-right">
-            <p className="text-[14px] font-semibold text-[#4F5B78]">Solde dû</p>
-            <p className={cn("text-[26px] font-extrabold tabular-nums", balance > 0.01 ? "text-[#B42318]" : "text-[#1B7A45]")}>{balance > 0.01 ? usd(balance) : "À jour"}</p>
+            <p className="text-[14px] font-semibold text-[#5B6675]">Solde dû</p>
+            <p className={cn("text-[24px] font-bold tabular-nums", balance > 0.01 ? "text-[#A3361F]" : "text-[#0B6E4F]")}>{balance > 0.01 ? usd(balance) : "À jour"}</p>
           </div>
         </div>
         <div className="mt-4 grid gap-2 sm:grid-cols-[1.4fr_1fr_auto]">
           <button type="button" disabled={!handable} onClick={() => setDialog("deliver")}
-            className="inline-flex h-14 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[17px] font-extrabold text-white hover:bg-[#1A2A55] disabled:opacity-40">
+            className="inline-flex h-12 items-center justify-center gap-2 rounded-[3px] bg-[#0B6E4F] text-[16px] font-bold text-white hover:bg-[#09593F] disabled:opacity-40">
             <Package size={20} />{handable ? `Remettre ${handable} colis` : counter.length ? "Prix des colis spéciaux à fixer" : "Aucun colis au comptoir"}</button>
           <button type="button" disabled={!openInvoices.length} onClick={() => setDialog("pay")}
-            className="inline-flex h-14 items-center justify-center gap-2 rounded-xl border-2 border-[#0E1B3D] bg-white text-[17px] font-extrabold disabled:opacity-40">
+            className="inline-flex h-12 items-center justify-center gap-2 rounded-[3px] border border-[#AEB6C0] bg-[#F7F8FA] text-[16px] font-bold disabled:opacity-40">
             <Wallet size={20} />Encaisser</button>
           <button type="button" onClick={() => onEdit({ ...c, transit: 0, ready: 0, invoiced: 0, ready_usd: 0, balance_usd: 0, balance_htg: 0 })}
-            className="inline-flex h-14 items-center justify-center gap-2 rounded-xl border border-[#D5DBE7] px-5 font-bold">
+            className="inline-flex h-12 items-center justify-center gap-2 rounded-[3px] border border-[#AEB6C0] px-5 font-bold">
             <Pencil size={17} />{c.missing ? "Créer la fiche" : "Modifier"}</button>
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-2xl bg-white">
-        <div className="flex overflow-x-auto border-b border-[#EEF1F6] px-2" role="tablist">
+      <div className="overflow-hidden rounded-[3px] border border-[#B8BEC6] bg-white">
+        <div className="flex overflow-x-auto border-b border-[#D3D8DE] px-2" role="tablist">
           {tabs.map(([key, label]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-              className={cn("h-12 shrink-0 border-b-[3px] px-4 text-[15px] font-bold", tab === key ? "border-[#D4AF37] text-[#0E1B3D]" : "border-transparent text-[#4F5B78]")}>{label}</button>
+              className={cn("h-12 shrink-0 border-b-[3px] px-4 text-[15px] font-bold", tab === key ? "border-[#0B6E4F] text-[#1D2733]" : "border-transparent text-[#5B6675]")}>{label}</button>
           ))}
         </div>
 
         {tab === "colis" && taxable.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-[#EEF1F6] px-4 py-2.5 sm:px-5">
-            <span className="min-w-0 flex-1 text-[14px] text-[#4F5B78]">Touchez un colis pour corriger son poids, son prix, sa taxe ou le marquer spécial.</span>
-            <button type="button" onClick={() => setDialog("tax")} className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#D5DBE7] px-4 font-bold hover:bg-[#F6F8FB]">Mettre une taxe</button>
+          <div className="flex flex-wrap items-center gap-2 border-b border-[#D3D8DE] px-4 py-2.5 sm:px-5">
+            <span className="min-w-0 flex-1 text-[14px] text-[#5B6675]">Touchez un colis pour corriger son poids, son prix, sa taxe ou le marquer spécial.</span>
+            <button type="button" onClick={() => setDialog("tax")} className="inline-flex h-11 items-center gap-2 rounded-[3px] border border-[#AEB6C0] px-4 font-bold hover:bg-[#F2F4F6]">Mettre une taxe</button>
           </div>
         )}
         {(tab === "colis" || tab === "historique") && ((tab === "colis" ? current : delivered).length ? (tab === "colis" ? current : delivered).map((p) => (
-          <button key={p.id} type="button" onClick={() => (tab === "historique" ? setTicket(p.id) : setParcel(p))} className="flex w-full items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 text-left first:border-t-0 hover:bg-[#F6F8FB] sm:px-5">
+          <button key={p.id} type="button" onClick={() => (tab === "historique" ? setTicket(p.id) : setParcel(p))} className="flex w-full items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 text-left first:border-t-0 hover:bg-[#F2F4F6] sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{p.tracking || "—"}</p>
-              <p className="truncate text-[14px] text-[#4F5B78]">{p.content || "—"} · {p.weight ? `${p.weight} lb` : "—"} · {day(tab === "historique" ? p.delivered_at : p.created_at)}{p.invoice_number ? ` · ${p.invoice_number}` : ""}</p>
+              <p className="truncate text-[14px] text-[#5B6675]">{p.content || "—"} · {p.weight ? `${p.weight} lb` : "—"} · {day(tab === "historique" ? p.delivered_at : p.created_at)}{p.invoice_number ? ` · ${p.invoice_number}` : ""}</p>
               {p.special_pending && !p.invoice_id && <p className="text-[13px] font-bold text-amber-800">Colis spécial : prix à fixer</p>}
               {p.special && !p.special_pending && !p.invoice_id && <p className="text-[13px] font-bold text-amber-800">Colis spécial · prix fixe</p>}
-              {p.tax_usd > 0 && <p className="text-[13px] font-semibold text-[#4F5B78]">dont taxe {usd(p.tax_usd)}</p>}
+              {p.tax_usd > 0 && <p className="text-[13px] font-semibold text-[#5B6675]">dont taxe {usd(p.tax_usd)}</p>}
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
-              <span className="font-extrabold tabular-nums">{p.price_usd ? usd(p.price_usd + p.tax_usd) : "—"}</span>
-              {tab === "historique" ? <span className="inline-flex items-center gap-1 text-[13px] font-bold text-[#0E1B3D] underline underline-offset-2"><ReceiptText size={14} />Ticket</span> : <StatusTag status={p.status} />}
+              <span className="font-bold tabular-nums">{p.price_usd ? usd(p.price_usd + p.tax_usd) : "—"}</span>
+              {tab === "historique" ? <span className="inline-flex items-center gap-1 text-[13px] font-bold text-[#1D2733] underline underline-offset-2"><ReceiptText size={14} />Ticket</span> : <StatusTag status={p.status} />}
             </div>
           </button>
         )) : <Empty>{tab === "colis" ? "Aucun colis en cours." : "Aucun colis remis."}</Empty>)}
         {tab === "colis" && archived.length > 0 && (
-          <div className="border-t border-[#EEF1F6]">
-            <button type="button" onClick={() => setShowArchived((v) => !v)} className="h-12 w-full px-4 text-left font-bold text-[#4F5B78] sm:px-5">{showArchived ? "Masquer" : "Voir"} les colis archivés · {archived.length}</button>
+          <div className="border-t border-[#D3D8DE]">
+            <button type="button" onClick={() => setShowArchived((v) => !v)} className="h-12 w-full px-4 text-left font-bold text-[#5B6675] sm:px-5">{showArchived ? "Masquer" : "Voir"} les colis archivés · {archived.length}</button>
             {showArchived && archived.map((p) => (
-              <button key={p.id} type="button" onClick={() => setParcel(p)} className="flex w-full items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 text-left opacity-75 hover:bg-[#F6F8FB] sm:px-5">
-                <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.tracking || "—"}</span><span className="block truncate text-[14px] text-[#4F5B78]">{p.content || "—"} · archivé</span></span>
+              <button key={p.id} type="button" onClick={() => setParcel(p)} className="flex w-full items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 text-left opacity-75 hover:bg-[#F2F4F6] sm:px-5">
+                <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.tracking || "—"}</span><span className="block truncate text-[14px] text-[#5B6675]">{p.content || "—"} · archivé</span></span>
               </button>
             ))}
           </div>
         )}
 
         {tab === "factures" && (detail.invoices.length ? detail.invoices.map((i) => (
-          <div key={i.id} className="flex items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
+          <div key={i.id} className="flex items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{i.invoice_number}</p>
-              <p className="text-[14px] text-[#4F5B78]">{day(i.created_at)} · {i.package_count} colis · total {usd(i.total_usd)}</p>
+              <p className="text-[14px] text-[#5B6675]">{day(i.created_at)} · {i.package_count} colis · total {usd(i.total_usd)}</p>
             </div>
-            {!i.has_pdf ? <span className="shrink-0 text-right font-bold text-[#4F5B78]">en attente</span>
-              : <span className={cn("shrink-0 text-right font-extrabold tabular-nums", i.remaining_usd > 0.009 ? "text-[#B42318]" : "text-[#1B7A45]")}>{i.remaining_usd > 0.009 ? `reste ${usd(i.remaining_usd)}` : "Payée"}</span>}
+            {!i.has_pdf ? <span className="shrink-0 text-right font-bold text-[#5B6675]">en attente</span>
+              : <span className={cn("shrink-0 text-right font-bold tabular-nums", i.remaining_usd > 0.009 ? "text-[#A3361F]" : "text-[#0B6E4F]")}>{i.remaining_usd > 0.009 ? `reste ${usd(i.remaining_usd)}` : "Payée"}</span>}
             {i.has_pdf && <button type="button" aria-label={`Ouvrir la facture ${i.invoice_number}`} onClick={() => openSecureDocument("invoice", i.id).catch((e) => notify.error((e as Error).message))}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D5DBE7] hover:bg-[#F6F8FB]"><FileText size={18} /></button>}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-[3px] border border-[#AEB6C0] hover:bg-[#F2F4F6]"><FileText size={18} /></button>}
             {!i.paid && !hasDelivered(i.id) && <button type="button" aria-label={`Annuler la facture ${i.invoice_number}`} onClick={() => setUndo({ kind: "invoice", row: i })}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D5DBE7] text-[#B42318] hover:bg-red-50"><X size={18} /></button>}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-[3px] border border-[#AEB6C0] text-[#A3361F] hover:bg-red-50"><X size={18} /></button>}
           </div>
         )) : <Empty>Aucune facture.</Empty>)}
 
         {tab === "paiements" && (detail.payments.length ? detail.payments.map((p) => (
-          <div key={p.id} className="flex items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
+          <div key={p.id} className="flex items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="font-bold">{p.method}{p.reference ? ` · ${p.reference}` : ""}</p>
-              <p className="truncate text-[14px] text-[#4F5B78]">{when(p.created_at)} · {p.invoice_number}{p.received_by ? ` · ${p.received_by}` : ""}</p>
+              <p className="truncate text-[14px] text-[#5B6675]">{when(p.created_at)} · {p.invoice_number}{p.received_by ? ` · ${p.received_by}` : ""}</p>
             </div>
-            <span className="shrink-0 font-extrabold tabular-nums text-[#1B7A45]">{amountIn(p.amount, p.currency)}</span>
+            <span className="shrink-0 font-bold tabular-nums text-[#0B6E4F]">{amountIn(p.amount, p.currency)}</span>
             <a href={`/espace-dokasav/recu/${p.id}`} aria-label={`Reçu du paiement ${p.invoice_number}`}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D5DBE7] hover:bg-[#F6F8FB]"><ReceiptText size={18} /></a>
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-[3px] border border-[#AEB6C0] hover:bg-[#F2F4F6]"><ReceiptText size={18} /></a>
             {p.cancellable && <button type="button" aria-label="Annuler ce paiement" onClick={() => setUndo({ kind: "payment", row: p })}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D5DBE7] text-[#B42318] hover:bg-red-50"><X size={18} /></button>}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-[3px] border border-[#AEB6C0] text-[#A3361F] hover:bg-red-50"><X size={18} /></button>}
           </div>
         )) : <Empty>Aucun paiement.</Empty>)}
       </div>
@@ -525,9 +573,9 @@ function ReportView({ onOpenClient }: { onOpenClient: (code: string) => void }) 
   useEffect(() => { void load(); }, [load]);
 
   if (!report) return (
-    <div className="grid place-items-center gap-4 rounded-2xl bg-white px-4 py-20 text-center">
+    <div className="grid place-items-center gap-4 rounded-[3px] border border-[#B8BEC6] bg-white px-4 py-20 text-center">
       {failed ? <><p className="font-semibold text-red-800">{failed}</p>
-        <button type="button" onClick={() => { setFailed(null); void load(); }} className="h-11 rounded-xl bg-[#0E1B3D] px-4 font-bold text-white">Réessayer</button></> : <Spinner />}
+        <button type="button" onClick={() => { setFailed(null); void load(); }} className="h-11 rounded-[3px] bg-[#0B6E4F] px-4 font-bold text-white">Réessayer</button></> : <Spinner />}
     </div>
   );
   const todayRow = report.days[report.days.length - 1];
@@ -538,12 +586,12 @@ function ReportView({ onOpenClient }: { onOpenClient: (code: string) => void }) 
 
   return (
     <section className="space-y-5">
-      {report.start_label && <p className="rounded-xl bg-white px-4 py-3 text-[14px] font-semibold text-[#4F5B78]">Chiffres à partir des colis entrés en conduce depuis le {report.start_label}.</p>}
+      {report.start_label && <p className="rounded-[3px] bg-white px-4 py-3 text-[14px] font-semibold text-[#5B6675]">Chiffres à partir des colis entrés en conduce depuis le {report.start_label}.</p>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Aujourd’hui" value={usd(todayRow?.total_usd ?? 0)} sub={todayRow?.count ? `${received(todayRow)} · ${todayRow.count} paiement${todayRow.count > 1 ? "s" : ""}` : "Aucun paiement"} />
         <Stat label={thisMonth ? `En ${monthName(thisMonth.key).split(" ")[0]}` : "Ce mois"} value={usd(thisMonth?.total_usd ?? 0)} sub={thisMonth ? `${thisMonth.delivered} colis remis` : ""} />
         <Stat label={lastMonth ? `En ${monthName(lastMonth.key).split(" ")[0]}` : "Mois dernier"} value={usd(lastMonth?.total_usd ?? 0)} sub={lastMonth ? `${lastMonth.delivered} colis remis` : ""} />
-        <Stat label="À recevoir" value={balance > 0.01 ? usd(balance) : "À jour"} tone={balance > 0.01 ? "text-[#B42318]" : "text-[#1B7A45]"} sub="Factures non payées" />
+        <Stat label="À recevoir" value={balance > 0.01 ? usd(balance) : "À jour"} tone={balance > 0.01 ? "text-[#A3361F]" : "text-[#0B6E4F]"} sub="Factures non payées" />
       </div>
 
       <Panel title="Argent reçu · 30 derniers jours">
@@ -553,15 +601,15 @@ function ReportView({ onOpenClient }: { onOpenClient: (code: string) => void }) 
       <Panel title="Par mois">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[520px] text-left text-[15px]">
-            <thead className="text-[13px] uppercase tracking-wide text-[#4F5B78]">
+            <thead className="text-[13px] uppercase tracking-wide text-[#5B6675]">
               <tr><th className="px-4 py-2 sm:px-5">Mois</th><th className="px-2 py-2">Reçu</th><th className="px-2 py-2 text-right">Total ≈ USD</th><th className="px-2 py-2 text-right">Paiements</th><th className="px-4 py-2 text-right sm:px-5">Colis remis</th></tr>
             </thead>
             <tbody>
               {report.months.map((m) => (
-                <tr key={m.key} className="border-t border-[#EEF1F6]">
+                <tr key={m.key} className="border-t border-[#D3D8DE]">
                   <td className="px-4 py-3 font-bold capitalize sm:px-5">{monthName(m.key)}</td>
-                  <td className="px-2 py-3 text-[#4F5B78]">{received(m)}</td>
-                  <td className="px-2 py-3 text-right font-extrabold tabular-nums">{m.total_usd ? usd(m.total_usd) : "—"}</td>
+                  <td className="px-2 py-3 text-[#5B6675]">{received(m)}</td>
+                  <td className="px-2 py-3 text-right font-bold tabular-nums">{m.total_usd ? usd(m.total_usd) : "—"}</td>
                   <td className="px-2 py-3 text-right tabular-nums">{m.count || "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums sm:px-5">{m.delivered || "—"}</td>
                 </tr>
@@ -572,18 +620,18 @@ function ReportView({ onOpenClient }: { onOpenClient: (code: string) => void }) 
       </Panel>
 
       <Panel title={`Historique Dokasav · ${report.history.length} dernières actions`}>
-        <div className="border-b border-[#EEF1F6] px-4 py-3 sm:px-5">
+        <div className="border-b border-[#D3D8DE] px-4 py-3 sm:px-5">
           <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filtrer : facture, client, action…" aria-label="Filtrer l’historique"
-            className="h-11 w-full rounded-xl border border-[#D5DBE7] px-3 text-[16px] outline-none focus:border-[#0E1B3D] sm:max-w-sm" />
+            className="h-11 w-full rounded-[3px] border border-[#AEB6C0] px-3 text-[16px] outline-none focus:border-[#0B6E4F] sm:max-w-sm" />
         </div>
         {history.length ? history.map((h) => (
-          <div key={h.id} className="flex items-start gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
+          <div key={h.id} className="flex items-start gap-3 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="font-bold">{h.action}</p>
-              <p className="break-words text-[14px] text-[#4F5B78]">{h.details || h.ref}</p>
-              <p className="text-[13px] text-[#4F5B78]">{stamp(h.created_at)}{h.by ? ` · ${h.by}` : ""}</p>
+              <p className="break-words text-[14px] text-[#5B6675]">{h.details || h.ref}</p>
+              <p className="text-[13px] text-[#5B6675]">{stamp(h.created_at)}{h.by ? ` · ${h.by}` : ""}</p>
             </div>
-            {h.customer_code && <button type="button" onClick={() => onOpenClient(h.customer_code)} className="h-11 shrink-0 rounded-xl border border-[#D5DBE7] px-3 font-bold hover:bg-[#F6F8FB]">{h.customer_code}</button>}
+            {h.customer_code && <button type="button" onClick={() => onOpenClient(h.customer_code)} className="h-11 shrink-0 rounded-[3px] border border-[#AEB6C0] px-3 font-bold hover:bg-[#F2F4F6]">{h.customer_code}</button>}
           </div>
         )) : <Empty>{q ? "Aucune action ne correspond." : "Aucune action enregistrée."}</Empty>}
       </Panel>
@@ -591,12 +639,12 @@ function ReportView({ onOpenClient }: { onOpenClient: (code: string) => void }) 
   );
 }
 
-function Stat({ label, value, sub, tone = "text-[#0E1B3D]" }: { label: string; value: string; sub?: string; tone?: string }) {
+function Stat({ label, value, sub, tone = "text-[#1D2733]" }: { label: string; value: string; sub?: string; tone?: string }) {
   return (
-    <div className="rounded-2xl bg-white p-4">
-      <p className="text-[14px] font-semibold text-[#4F5B78]">{label}</p>
-      <p className={cn("mt-1 text-[22px] font-extrabold tabular-nums sm:text-[26px]", tone)}>{value}</p>
-      {sub && <p className="mt-0.5 text-[13px] text-[#4F5B78]">{sub}</p>}
+    <div className="rounded-[3px] border border-[#B8BEC6] bg-white p-4">
+      <p className="text-[14px] font-semibold text-[#5B6675]">{label}</p>
+      <p className={cn("mt-1 text-[22px] font-bold tabular-nums sm:text-[24px]", tone)}>{value}</p>
+      {sub && <p className="mt-0.5 text-[13px] text-[#5B6675]">{sub}</p>}
     </div>
   );
 }
@@ -611,26 +659,26 @@ function DayChart({ days }: { days: Bucket[] }) {
   return (
     <div className="px-4 pb-4 pt-3 sm:px-5">
       <p className="min-h-[44px] text-[15px]">
-        {shown ? <><b className="capitalize">{dayName(shown.key, { weekday: "long", day: "numeric", month: "long" })}</b> · <b className="tabular-nums">{usd(shown.total_usd)}</b><span className="block text-[14px] text-[#4F5B78]">{shown.count ? `${received(shown)} · ${shown.count} paiement${shown.count > 1 ? "s" : ""}` : "Aucun paiement"}{shown.delivered ? ` · ${shown.delivered} colis remis` : ""}</span></>
-          : <><b className="tabular-nums">{usd(total)}</b> en 30 jours<span className="block text-[14px] text-[#4F5B78]">Touchez une barre pour le détail du jour.</span></>}
+        {shown ? <><b className="capitalize">{dayName(shown.key, { weekday: "long", day: "numeric", month: "long" })}</b> · <b className="tabular-nums">{usd(shown.total_usd)}</b><span className="block text-[14px] text-[#5B6675]">{shown.count ? `${received(shown)} · ${shown.count} paiement${shown.count > 1 ? "s" : ""}` : "Aucun paiement"}{shown.delivered ? ` · ${shown.delivered} colis remis` : ""}</span></>
+          : <><b className="tabular-nums">{usd(total)}</b> en 30 jours<span className="block text-[14px] text-[#5B6675]">Touchez une barre pour le détail du jour.</span></>}
       </p>
       <div className="relative mt-2 h-44 touch-pan-y sm:h-52" onMouseLeave={() => setActive(null)}
         onPointerDown={(e) => { const r = e.currentTarget.getBoundingClientRect(); setActive(Math.min(days.length - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * days.length)))); }}>
         <div className="pointer-events-none absolute inset-x-0 top-0 border-t border-dashed border-[#E3E7F0]" />
-        <span className="pointer-events-none absolute right-0 top-1 z-10 rounded bg-white/85 px-1 text-[12px] tabular-nums text-[#4F5B78]">{usd(top)}</span>
+        <span className="pointer-events-none absolute right-0 top-1 z-10 rounded bg-white/85 px-1 text-[12px] tabular-nums text-[#5B6675]">{usd(top)}</span>
         <div className="pointer-events-none absolute inset-x-0 bottom-0 border-t border-[#C9D0DE]" />
         <div className="absolute inset-0 flex items-end gap-[2px]">
           {days.map((d, i) => (
             <button key={d.key} type="button" onMouseEnter={() => setActive(i)} onFocus={() => setActive(i)} onClick={() => setActive(i)}
               aria-label={`${dayName(d.key, { day: "numeric", month: "long" })} : ${usd(d.total_usd)}`}
-              className="flex h-full flex-1 items-end outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]">
-              <span className={cn("block w-full rounded-t-[4px]", active === i ? "bg-[#D4AF37]" : "bg-[#0E1B3D]")}
+              className="flex h-full flex-1 items-end outline-none focus-visible:ring-2 focus-visible:ring-[#0B6E4F]">
+              <span className={cn("block w-full rounded-t-[2px]", active === i ? "bg-[#0B6E4F]" : "bg-[#AEB6C0]")}
                 style={{ height: d.total_usd > 0 ? `max(3px, ${(d.total_usd / top) * 100}%)` : "0" }} />
             </button>
           ))}
         </div>
       </div>
-      <div className="mt-1.5 flex gap-[2px] text-[12px] text-[#4F5B78]" aria-hidden="true">
+      <div className="mt-1.5 flex gap-[2px] text-[12px] text-[#5B6675]" aria-hidden="true">
         {days.map((d, i) => <span key={d.key} className={cn("relative h-4 flex-1", i === days.length - 1 && "text-right")}>
           {(i === 0 || i === 10 || i === 20 || i === days.length - 1) && <span className={cn("absolute top-0 whitespace-nowrap", i === days.length - 1 ? "right-0" : i === 0 ? "left-0" : "left-1/2 -translate-x-1/2")}>{i === days.length - 1 ? "Auj." : dayName(d.key)}</span>}
         </span>)}
@@ -640,9 +688,9 @@ function DayChart({ days }: { days: Bucket[] }) {
         <table className="mt-1 w-full text-[14px]">
           <tbody>
             {[...days].reverse().map((d) => (
-              <tr key={d.key} className="border-t border-[#EEF1F6]">
+              <tr key={d.key} className="border-t border-[#D3D8DE]">
                 <td className="py-2 capitalize">{dayName(d.key, { weekday: "short", day: "numeric", month: "short" })}</td>
-                <td className="py-2 text-[#4F5B78]">{received(d)}</td>
+                <td className="py-2 text-[#5B6675]">{received(d)}</td>
                 <td className="py-2 text-right font-bold tabular-nums">{d.total_usd ? usd(d.total_usd) : "—"}</td>
               </tr>
             ))}
@@ -655,8 +703,8 @@ function DayChart({ days }: { days: Bucket[] }) {
 
 /* ───────────────────────── Réglages ───────────────────────── */
 
-const fieldClass = "h-12 w-full rounded-xl border border-[#D5DBE7] bg-white px-3 text-[16px] outline-none focus:border-[#0E1B3D]";
-const areaClass = "w-full rounded-xl border border-[#D5DBE7] bg-white px-3 py-2.5 text-[15px] outline-none focus:border-[#0E1B3D]";
+const fieldClass = "h-12 w-full rounded-[3px] border border-[#AEB6C0] bg-white px-3 text-[16px] outline-none focus:border-[#0B6E4F]";
+const areaClass = "w-full rounded-[3px] border border-[#AEB6C0] bg-white px-3 py-2.5 text-[15px] outline-none focus:border-[#0B6E4F]";
 
 function SettingsView() {
   const [data, setData] = useState<SettingsData | null>(null);
@@ -678,9 +726,9 @@ function SettingsView() {
   };
 
   if (!data || !brand) return (
-    <div className="grid place-items-center gap-4 rounded-2xl bg-white px-4 py-20 text-center">
+    <div className="grid place-items-center gap-4 rounded-[3px] border border-[#B8BEC6] bg-white px-4 py-20 text-center">
       {failed ? <><p className="font-semibold text-red-800">{failed}</p>
-        <button type="button" onClick={() => { setFailed(null); void load(); }} className="h-11 rounded-xl bg-[#0E1B3D] px-4 font-bold text-white">Réessayer</button></> : <Spinner />}
+        <button type="button" onClick={() => { setFailed(null); void load(); }} className="h-11 rounded-[3px] bg-[#0B6E4F] px-4 font-bold text-white">Réessayer</button></> : <Spinner />}
     </div>
   );
   const set = (k: keyof DokasavBrand) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setBrand({ ...brand, [k]: e.target.value });
@@ -697,9 +745,9 @@ function SettingsView() {
           </div>
           <Field label="Bas de page des factures"><textarea className={cn(areaClass, "min-h-16")} value={brand.footer} onChange={set("footer")} maxLength={600} placeholder="Merci de votre confiance." /></Field>
           <Field label="Conseils aux clients · un par ligne"><textarea className={cn(areaClass, "min-h-32")} value={brand.advice} onChange={set("advice")} maxLength={4000} placeholder={DEFAULT_DOKASAV_ADVICE.join("\n")} /></Field>
-          <p className="text-[14px] text-[#4F5B78]">Une case vide n’est pas imprimée. Sans conseils, les conseils proposés ci-dessus sont imprimés.</p>
+          <p className="text-[14px] text-[#5B6675]">Une case vide n’est pas imprimée. Sans conseils, les conseils proposés ci-dessus sont imprimés.</p>
           <button type="button" disabled={!changed || busy !== null} onClick={() => void run("brand", { action: "save_brand", brand }, "Coordonnées enregistrées")}
-            className="inline-flex h-12 items-center gap-2 rounded-xl bg-[#0E1B3D] px-5 font-extrabold text-white disabled:opacity-40">{busy === "brand" ? <Spinner /> : <Check size={18} />}Enregistrer</button>
+            className="inline-flex h-12 items-center gap-2 rounded-[3px] bg-[#0B6E4F] px-5 font-bold text-white disabled:opacity-40">{busy === "brand" ? <Spinner /> : <Check size={18} />}Enregistrer</button>
         </div>
       </Panel>
 
@@ -707,35 +755,35 @@ function SettingsView() {
         <div className="flex items-center gap-4 p-4 sm:p-5">
           <div className="min-w-0 flex-1">
             <p className="font-bold">« Colis reçu à Miami » et « colis disponible »</p>
-            <p className="text-[14px] text-[#4F5B78]">Courriel au nom de Dokasav (avec vos coordonnées) et notification sur le téléphone du client. Désactivé : aucun des deux n’est envoyé.</p>
+            <p className="text-[14px] text-[#5B6675]">Courriel au nom de Dokasav (avec vos coordonnées) et notification sur le téléphone du client. Désactivé : aucun des deux n’est envoyé.</p>
           </div>
           <button type="button" role="switch" aria-checked={data.notify_enabled} aria-label="Messages automatiques aux clients" disabled={busy !== null}
             onClick={() => void run("notify", { action: "save_notify", enabled: !data.notify_enabled }, data.notify_enabled ? "Messages automatiques désactivés" : "Messages automatiques activés")}
-            className={cn("relative h-11 w-[76px] shrink-0 rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-[#D4AF37] focus-visible:ring-offset-2 disabled:opacity-50", data.notify_enabled ? "bg-[#1B7A45]" : "bg-[#C9D0DE]")}>
+            className={cn("relative h-11 w-[76px] shrink-0 rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-[#0B6E4F] focus-visible:ring-offset-2 disabled:opacity-50", data.notify_enabled ? "bg-[#0B6E4F]" : "bg-[#C9D0DE]")}>
             <span className={cn("absolute top-1 h-9 w-9 rounded-full bg-white shadow transition-all", data.notify_enabled ? "left-[36px]" : "left-1")} />
           </button>
         </div>
       </Panel>
 
-      <Panel title={`Comptes Dokasav · ${data.accounts.length}`} action={data.can_manage ? <button type="button" onClick={() => setDialog({ kind: "new" })} className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#D4AF37] px-3 font-bold text-[#0E1B3D]"><UserPlus size={16} />Nouveau</button> : undefined}>
+      <Panel title={`Comptes Dokasav · ${data.accounts.length}`} action={data.can_manage ? <button type="button" onClick={() => setDialog({ kind: "new" })} className="inline-flex h-11 items-center gap-1.5 rounded-[3px] bg-[#0B6E4F] px-3 font-semibold text-white"><UserPlus size={16} />Nouveau</button> : undefined}>
         {data.accounts.map((a) => (
-          <div key={a.id} className="flex flex-wrap items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
+          <div key={a.id} className="flex flex-wrap items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{a.name || a.username}
-                {a.owner && <span className="ml-2 rounded-full bg-[#FBF6E4] px-2 py-0.5 text-[12px] font-bold text-[#0E1B3D]">Principal</span>}
-                {a.me && <span className="ml-2 rounded-full bg-[#EEF1F6] px-2 py-0.5 text-[12px] font-bold">Vous</span>}
-                {a.blocked && <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-[12px] font-bold text-[#B42318]">Bloqué</span>}
-                {a.blocked === null && <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[12px] font-bold text-amber-900">État inconnu</span>}</p>
-              <p className="truncate text-[14px] text-[#4F5B78]">Identifiant : {a.username}{a.phone ? ` · ${a.phone}` : ""}</p>
+                {a.owner && <span className="ml-2 rounded-[3px] bg-[#E7F2EE] px-2 py-0.5 text-[12px] font-bold text-[#1D2733]">Principal</span>}
+                {a.me && <span className="ml-2 rounded-[3px] bg-[#D3D8DE] px-2 py-0.5 text-[12px] font-bold">Vous</span>}
+                {a.blocked && <span className="ml-2 rounded-[3px] bg-red-50 px-2 py-0.5 text-[12px] font-bold text-[#A3361F]">Bloqué</span>}
+                {a.blocked === null && <span className="ml-2 rounded-[3px] bg-amber-50 px-2 py-0.5 text-[12px] font-bold text-amber-900">État inconnu</span>}</p>
+              <p className="truncate text-[14px] text-[#5B6675]">Identifiant : {a.username}{a.phone ? ` · ${a.phone}` : ""}</p>
             </div>
             {data.can_manage && <div className="flex gap-2">
-              <button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "password", account: a })} className="inline-flex h-11 disabled:opacity-40 items-center gap-1.5 rounded-xl border border-[#D5DBE7] px-3 font-bold hover:bg-[#F6F8FB]"><KeyRound size={16} />Mot de passe</button>
+              <button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "password", account: a })} className="inline-flex h-11 disabled:opacity-40 items-center gap-1.5 rounded-[3px] border border-[#AEB6C0] px-3 font-bold hover:bg-[#F2F4F6]"><KeyRound size={16} />Mot de passe</button>
               {!a.me && a.blocked !== null && <button type="button" disabled={busy !== null} onClick={() => void run(a.id, { action: "block_account", account_id: a.id, blocked: !a.blocked }, a.blocked ? "Compte débloqué" : "Compte bloqué")}
-                className={cn("h-11 rounded-xl border px-3 font-bold disabled:opacity-40", a.blocked ? "border-[#1B7A45] text-[#1B7A45]" : "border-red-200 text-[#B42318] hover:bg-red-50")}>{busy === a.id ? <Spinner /> : a.blocked ? "Débloquer" : "Bloquer"}</button>}
+                className={cn("h-11 rounded-[3px] border px-3 font-bold disabled:opacity-40", a.blocked ? "border-[#0B6E4F] text-[#0B6E4F]" : "border-red-200 text-[#A3361F] hover:bg-red-50")}>{busy === a.id ? <Spinner /> : a.blocked ? "Débloquer" : "Bloquer"}</button>}
             </div>}
           </div>
         ))}
-        {!data.can_manage && <p className="border-t border-[#EEF1F6] px-4 py-3 text-[14px] text-[#4F5B78] sm:px-5">Seul le compte principal gère les comptes.</p>}
+        {!data.can_manage && <p className="border-t border-[#D3D8DE] px-4 py-3 text-[14px] text-[#5B6675] sm:px-5">Seul le compte principal gère les comptes.</p>}
       </Panel>
 
       {dialog?.kind === "new" && <AccountDialog onClose={() => setDialog(null)} onSave={async (body) => { if (await run("new", { action: "create_account", ...body }, "Compte créé")) setDialog(null); }} busy={busy === "new"} />}
@@ -752,7 +800,7 @@ function AccountDialog({ onClose, onSave, busy }: { onClose: () => void; onSave:
   const ok = f.prenom.trim() && /^[a-z0-9](?:[a-z0-9._-]{1,38})[a-z0-9]$/i.test(u) && !u.includes("..") && f.password.length >= 10;
   return (
     <Modal title="Nouveau compte Dokasav" busy={busy} onClose={onClose} footer={
-      <button type="button" disabled={!ok || busy} onClick={() => void onSave(f)} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Créer le compte</button>}>
+      <button type="button" disabled={!ok || busy} onClick={() => void onSave(f)} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[3px] bg-[#0B6E4F] text-[16px] font-bold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Créer le compte</button>}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Prénom *"><input className={fieldClass} value={f.prenom} onChange={set("prenom")} maxLength={60} autoFocus /></Field>
         <Field label="Nom"><input className={fieldClass} value={f.nom} onChange={set("nom")} maxLength={60} /></Field>
@@ -760,7 +808,7 @@ function AccountDialog({ onClose, onSave, busy }: { onClose: () => void; onSave:
         <Field label="Identifiant de connexion *"><input className={fieldClass} value={f.username} onChange={set("username")} autoCapitalize="none" autoComplete="off" placeholder="ex. marie.dokasav" maxLength={40} /></Field>
       </div>
       <div className="mt-3"><Field label="Mot de passe * (10 caractères minimum)"><input className={fieldClass} type="text" value={f.password} onChange={set("password")} autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} /></Field></div>
-      <p className="mt-2 text-[14px] text-[#4F5B78]">Donnez l’identifiant et le mot de passe à l’employé. Il se connecte sur la page Dokasav et voit le même espace que vous.</p>
+      <p className="mt-2 text-[14px] text-[#5B6675]">Donnez l’identifiant et le mot de passe à l’employé. Il se connecte sur la page Dokasav et voit le même espace que vous.</p>
     </Modal>
   );
 }
@@ -769,7 +817,7 @@ function PasswordDialog({ account, onClose, onSave, busy }: { account: Account; 
   const [password, setPassword] = useState("");
   return (
     <Modal title={`Mot de passe · ${account.name || account.username}`} busy={busy} onClose={onClose} footer={
-      <button type="button" disabled={password.length < 10 || busy} onClick={() => void onSave(password)} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Changer</button>}>
+      <button type="button" disabled={password.length < 10 || busy} onClick={() => void onSave(password)} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[3px] bg-[#0B6E4F] text-[16px] font-bold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Changer</button>}>
       <Field label="Nouveau mot de passe (10 caractères minimum)"><input className={fieldClass} type="text" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} autoFocus /></Field>
     </Modal>
   );
@@ -822,30 +870,30 @@ function DeliverDialog({ parcels, invoices, onClose, onDone }: { parcels: Parcel
 
   return (
     <Modal title="Remettre au client" busy={busy} onClose={onClose} footer={<>
-      {toInvoice.length > 0 && toInvoice.every((p) => p.invoiceable) && <button type="button" disabled={busy || amount > 0 || invalid || tooMany} title={amount > 0 ? "Videz le montant pour facturer sans encaisser" : undefined} onClick={() => run("invoice")} className="h-12 rounded-xl px-3 font-bold text-[#0E1B3D] underline underline-offset-2 disabled:opacity-40">Facturer sans remettre</button>}
-      <button type="button" disabled={busy || !rows.length || invalid || tooMany} onClick={() => run("deliver")} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">
+      {toInvoice.length > 0 && toInvoice.every((p) => p.invoiceable) && <button type="button" disabled={busy || amount > 0 || invalid || tooMany} title={amount > 0 ? "Videz le montant pour facturer sans encaisser" : undefined} onClick={() => run("invoice")} className="h-12 rounded-[3px] px-3 font-bold text-[#1D2733] underline underline-offset-2 disabled:opacity-40">Facturer sans remettre</button>}
+      <button type="button" disabled={busy || !rows.length || invalid || tooMany} onClick={() => run("deliver")} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[3px] bg-[#0B6E4F] text-[16px] font-bold text-white disabled:opacity-40">
         {busy ? <Spinner /> : <Check size={18} />}Remettre {rows.length} colis{amount > 0 ? ` · ${amountIn(amount, line.currency)}` : ""}</button>
     </>}>
       {deliverable.length > 1 && (
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-[14px] font-bold text-[#4F5B78]">{rows.length} / {deliverable.length} choisis</span>
-          <button type="button" className="h-11 rounded-xl px-3 font-bold underline underline-offset-2"
+          <span className="text-[14px] font-bold text-[#5B6675]">{rows.length} / {deliverable.length} choisis</span>
+          <button type="button" className="h-11 rounded-[3px] px-3 font-bold underline underline-offset-2"
             onClick={() => setPicked(allPicked ? new Set() : new Set(deliverable.slice(0, MAX_DELIVER_PARCELS).map((p) => p.id)))}>{allPicked ? "Aucun" : "Tout choisir"}</button>
         </div>
       )}
-      {tooMany && <p role="alert" className="mb-2 rounded-xl bg-amber-50 p-3 text-[14px] font-semibold text-amber-900">{MAX_DELIVER_PARCELS} colis au maximum par remise.</p>}
-      <div className="divide-y divide-[#EEF1F6] rounded-xl border border-[#E3E7F0]">
+      {tooMany && <p role="alert" className="mb-2 rounded-[3px] bg-amber-50 p-3 text-[14px] font-semibold text-amber-900">{MAX_DELIVER_PARCELS} colis au maximum par remise.</p>}
+      <div className="divide-y divide-[#D3D8DE] rounded-[3px] border border-[#E3E7F0]">
         {parcels.map((p) => (
           <label key={p.id} className={cn("flex min-h-[48px] items-center gap-3 px-3 py-2.5", blocked(p) ? "opacity-60" : "cursor-pointer")}>
-            <input type="checkbox" className="h-5 w-5 accent-[#0E1B3D]" checked={picked.has(p.id)} disabled={blocked(p)} onChange={() => toggle(p.id)} />
-            <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.tracking}</span><span className="block truncate text-[14px] text-[#4F5B78]">{blocked(p) ? "Colis spécial : prix à fixer" : p.content || "—"}{p.invoice_number ? ` · ${p.invoice_number}` : ""}</span></span>
+            <input type="checkbox" className="h-5 w-5 accent-[#0B6E4F]" checked={picked.has(p.id)} disabled={blocked(p)} onChange={() => toggle(p.id)} />
+            <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.tracking}</span><span className="block truncate text-[14px] text-[#5B6675]">{blocked(p) ? "Colis spécial : prix à fixer" : p.content || "—"}{p.invoice_number ? ` · ${p.invoice_number}` : ""}</span></span>
             <span className="shrink-0 font-bold tabular-nums">{p.price_usd ? usd(p.price_usd + p.tax_usd) : "—"}</span>
           </label>
         ))}
       </div>
-      <div className="mt-4 flex items-baseline justify-between rounded-xl bg-[#F6F8FB] px-4 py-3">
+      <div className="mt-4 flex items-baseline justify-between rounded-[3px] bg-[#F2F4F6] px-4 py-3">
         <span className="font-bold">À payer</span>
-        <span className="text-right"><b className="text-[20px] tabular-nums">{usd(due.usd)}</b>{due.htg > 0 && <span className="block text-[14px] text-[#4F5B78]">≈ {htg(due.htg)}</span>}</span>
+        <span className="text-right"><b className="text-[20px] tabular-nums">{usd(due.usd)}</b>{due.htg > 0 && <span className="block text-[14px] text-[#5B6675]">≈ {htg(due.htg)}</span>}</span>
       </div>
       {unknownPrice && <p className="mt-2 text-[14px] font-semibold text-amber-800">Un colis choisi n’a pas encore de prix : le total peut être incomplet.</p>}
       {showPayment && <PaymentFields line={line} setLine={setLine} dueUsd={due.usd} dueHtg={due.htg} invalid={invalid} optional />}
@@ -874,16 +922,16 @@ function UndoDialog({ undo, onClose, onDone }: { undo: Undo; onClose: () => void
   };
   return (
     <Modal title={isInvoice ? "Annuler la facture" : "Annuler le paiement"} busy={busy} onClose={onClose} footer={<>
-      <button type="button" disabled={busy} onClick={onClose} className="h-12 rounded-xl border border-[#D5DBE7] px-4 font-bold">Garder</button>
-      <button type="button" disabled={busy} onClick={run} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#B42318] text-[16px] font-extrabold text-white disabled:opacity-40">
+      <button type="button" disabled={busy} onClick={onClose} className="h-12 rounded-[3px] border border-[#AEB6C0] px-4 font-bold">Garder</button>
+      <button type="button" disabled={busy} onClick={run} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[3px] bg-[#A3361F] text-[16px] font-bold text-white disabled:opacity-40">
         {busy ? <Spinner /> : <X size={18} />}{isInvoice ? "Annuler la facture" : "Annuler le paiement"}</button>
     </>}>
       {undo.kind === "invoice" ? <>
-        <p className="text-[17px] font-bold">{undo.row.invoice_number} · {usd(undo.row.total_usd)} · {undo.row.package_count} colis</p>
-        <p className="mt-2 text-[15px] text-[#4F5B78]">Les colis reviennent au comptoir, sans facture. Vous pourrez les corriger puis les refacturer.</p>
+        <p className="text-[16px] font-bold">{undo.row.invoice_number} · {usd(undo.row.total_usd)} · {undo.row.package_count} colis</p>
+        <p className="mt-2 text-[15px] text-[#5B6675]">Les colis reviennent au comptoir, sans facture. Vous pourrez les corriger puis les refacturer.</p>
       </> : <>
-        <p className="text-[17px] font-bold">{amountIn(undo.row.amount, undo.row.currency)} · {undo.row.method} · {undo.row.invoice_number}</p>
-        <p className="mt-2 text-[15px] text-[#4F5B78]">Le montant est retiré de la facture, qui redevient à payer.</p>
+        <p className="text-[16px] font-bold">{amountIn(undo.row.amount, undo.row.currency)} · {undo.row.method} · {undo.row.invoice_number}</p>
+        <p className="mt-2 text-[15px] text-[#5B6675]">Le montant est retiré de la facture, qui redevient à payer.</p>
       </>}
     </Modal>
   );
@@ -912,11 +960,11 @@ function PayDialog({ invoices: all, onClose, onDone }: { invoices: InvoiceRow[];
   };
   return (
     <Modal title="Encaisser" busy={busy} onClose={onClose} footer={
-      <button type="button" disabled={busy || amount <= 0} onClick={confirm} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">
+      <button type="button" disabled={busy || amount <= 0} onClick={confirm} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[3px] bg-[#0B6E4F] text-[16px] font-bold text-white disabled:opacity-40">
         {busy ? <Spinner /> : <Check size={18} />}Enregistrer{amount > 0 ? ` · ${amountIn(amount, line.currency)}` : ""}</button>}>
-      <div className="flex items-baseline justify-between rounded-xl bg-[#F6F8FB] px-4 py-3">
+      <div className="flex items-baseline justify-between rounded-[3px] bg-[#F2F4F6] px-4 py-3">
         <span className="font-bold">Solde dû · {invoices.length} facture{invoices.length > 1 ? "s" : ""}</span>
-        <span className="text-right"><b className="text-[20px] tabular-nums text-[#B42318]">{usd(dueUsd)}</b><span className="block text-[14px] text-[#4F5B78]">≈ {htg(dueHtg)}</span></span>
+        <span className="text-right"><b className="text-[20px] tabular-nums text-[#A3361F]">{usd(dueUsd)}</b><span className="block text-[14px] text-[#5B6675]">≈ {htg(dueHtg)}</span></span>
       </div>
       {all.length > invoices.length && <p className="mt-2 text-[14px] font-semibold text-amber-800">{invoices.length} plus anciennes factures sur {all.length} : encaissez à nouveau pour le reste.</p>}
       <PaymentFields line={line} setLine={setLine} dueUsd={dueUsd} dueHtg={dueHtg} invalid={parsed === null} />
@@ -934,33 +982,33 @@ function PaymentFields({ line, setLine, dueUsd, dueHtg, optional = false, invali
   return (
     <div className="mt-4 space-y-3">
       <div>
-        <p className="mb-1.5 text-[14px] font-bold text-[#4F5B78]">Moyen de paiement</p>
+        <p className="mb-1.5 text-[14px] font-bold text-[#5B6675]">Moyen de paiement</p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {PAYMENT_METHODS.map((m) => (
             <button key={m} type="button" onClick={() => pick(m)} aria-pressed={line.payment_method === m}
-              className={cn("h-11 rounded-xl border text-[15px] font-bold", line.payment_method === m ? "border-[#0E1B3D] bg-[#0E1B3D] text-white" : "border-[#D5DBE7] bg-white")}>{m === "Virement bancaire" ? "Virement" : m}</button>
+              className={cn("h-11 rounded-[3px] border text-[15px] font-bold", line.payment_method === m ? "border-[#0B6E4F] bg-[#0B6E4F] text-white" : "border-[#AEB6C0] bg-white")}>{m === "Virement bancaire" ? "Virement" : m}</button>
           ))}
         </div>
       </div>
       <div>
         <div className="mb-1.5 flex items-center justify-between">
-          <p className="text-[14px] font-bold text-[#4F5B78]">Montant reçu{optional ? " (vide = rien reçu)" : ""}</p>
-          <div className="flex rounded-lg border border-[#D5DBE7] p-0.5">
+          <p className="text-[14px] font-bold text-[#5B6675]">Montant reçu{optional ? " (vide = rien reçu)" : ""}</p>
+          <div className="flex rounded-[3px] border border-[#AEB6C0] p-0.5">
             {(["HTG", "USD"] as const).map((cur) => (
               <button key={cur} type="button" disabled={!currencies.includes(cur)} onClick={() => setLine({ ...line, currency: cur, amount: "" })}
-                className={cn("h-11 min-w-[52px] rounded-md px-3 text-[14px] font-bold disabled:opacity-30", line.currency === cur ? "bg-[#0E1B3D] text-white" : "")}>{cur}</button>
+                className={cn("h-11 min-w-[52px] rounded-md px-3 text-[14px] font-bold disabled:opacity-30", line.currency === cur ? "bg-[#0B6E4F] text-white" : "")}>{cur}</button>
             ))}
           </div>
         </div>
         <div className="flex gap-2">
           <input inputMode="decimal" value={line.amount} onChange={(e) => setLine({ ...line, amount: e.target.value })} placeholder="0" aria-label="Montant reçu" aria-invalid={invalid}
-            className={cn("h-12 min-w-0 flex-1 rounded-xl border px-4 text-[20px] font-extrabold tabular-nums outline-none focus:border-[#0E1B3D] focus:ring-2 focus:ring-[#0E1B3D]/15", invalid ? "border-red-500" : "border-[#D5DBE7]")} />
-          <button type="button" onClick={() => setLine({ ...line, amount: all })} className="h-12 shrink-0 rounded-xl border border-[#0E1B3D] px-4 font-bold">Tout · {amountIn(Number(all), line.currency)}</button>
+            className={cn("h-12 min-w-0 flex-1 rounded-[3px] border px-4 text-[20px] font-bold tabular-nums outline-none focus:border-[#0B6E4F] focus:ring-2 focus:ring-[#0B6E4F]/15", invalid ? "border-red-500" : "border-[#AEB6C0]")} />
+          <button type="button" onClick={() => setLine({ ...line, amount: all })} className="h-12 shrink-0 rounded-[3px] border border-[#0B6E4F] px-4 font-bold">Tout · {amountIn(Number(all), line.currency)}</button>
         </div>
       </div>
       {line.payment_method !== "Espèces" && (
         <input value={line.payment_reference} onChange={(e) => setLine({ ...line, payment_reference: e.target.value })} placeholder={`Référence ${line.payment_method}`} aria-label="Référence du paiement"
-          className="h-12 w-full rounded-xl border border-[#D5DBE7] px-4 text-[16px] outline-none focus:border-[#0E1B3D]" />
+          className="h-12 w-full rounded-[3px] border border-[#AEB6C0] px-4 text-[16px] outline-none focus:border-[#0B6E4F]" />
       )}
     </div>
   );
@@ -990,11 +1038,11 @@ function ClientForm({ mode, client, villes, onClose, onSaved }: {
     } catch (e) { notify.error((e as Error).message); }
     finally { setBusy(false); }
   };
-  const input = "h-12 w-full rounded-xl border border-[#D5DBE7] bg-white px-3 text-[16px] outline-none focus:border-[#0E1B3D] disabled:bg-[#F6F8FB]";
+  const input = "h-12 w-full rounded-[3px] border border-[#AEB6C0] bg-white px-3 text-[16px] outline-none focus:border-[#0B6E4F] disabled:bg-[#F2F4F6]";
   return (
     <Modal title={creating ? "Nouveau client" : "Modifier la fiche"} busy={busy} onClose={onClose} footer={
       <button type="button" disabled={busy || !f.fullname.trim() || !f.customer_code.trim() || !f.vip_price_per_lb.trim()} onClick={save}
-        className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Enregistrer</button>}>
+        className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[3px] bg-[#0B6E4F] text-[16px] font-bold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Enregistrer</button>}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Code client MCPACK *"><input className={input} value={f.customer_code} onChange={set("customer_code")} placeholder="MC-12345" disabled={!creating || Boolean(client?.missing)} autoCapitalize="characters" /></Field>
         <Field label="Prix par livre (USD) *"><input className={input} value={f.vip_price_per_lb} onChange={set("vip_price_per_lb")} inputMode="decimal" placeholder="2,50" /></Field>
@@ -1023,20 +1071,20 @@ function Modal({ title, onClose, children, footer, busy = false }: { title: stri
   }, [busy, onClose]);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(8,15,35,0.55)] sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl bg-white sm:rounded-2xl">
-        <div className="flex items-center gap-2 border-b border-[#EEF1F6] px-4 py-3 sm:px-5">
-          <h2 className="flex-1 text-[19px] font-extrabold">{title}</h2>
-          <button type="button" className="grid h-11 w-11 place-items-center rounded-xl hover:bg-[#F6F8FB]" onClick={onClose} disabled={busy} aria-label="Fermer"><X size={20} /></button>
+      <div className="flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[3px] border border-[#B8BEC6] bg-white sm:rounded-[3px]">
+        <div className="flex items-center gap-2 border-b border-[#D3D8DE] px-4 py-3 sm:px-5">
+          <h2 className="flex-1 text-[19px] font-bold">{title}</h2>
+          <button type="button" className="grid h-11 w-11 place-items-center rounded-[3px] hover:bg-[#F2F4F6]" onClick={onClose} disabled={busy} aria-label="Fermer"><X size={20} /></button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
-        <div className="flex flex-wrap items-center gap-2 border-t border-[#EEF1F6] px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-5">{footer}</div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-[#D3D8DE] px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-5">{footer}</div>
       </div>
     </div>
   );
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="block"><span className="text-[14px] font-bold text-[#4F5B78]">{label}</span><div className="mt-1">{children}</div></label>;
+  return <label className="block"><span className="text-[14px] font-bold text-[#5B6675]">{label}</span><div className="mt-1">{children}</div></label>;
 }
 
 /* ───────────────────────── Prix VIP ───────────────────────── */
@@ -1056,13 +1104,13 @@ function VipDialog({ customerCode, current, onClose, onDone }: { customerCode: s
   };
   return (
     <Modal title="Prix par livre du client" busy={busy} onClose={onClose} footer={
-      <button type="button" disabled={busy || !price.trim()} onClick={save} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Enregistrer</button>}>
+      <button type="button" disabled={busy || !price.trim()} onClick={save} className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[3px] bg-[#0B6E4F] text-[16px] font-bold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Enregistrer</button>}>
       <Field label="Prix par livre (USD)">
         <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder="2,50" autoFocus
-          className="h-12 w-full rounded-xl border border-[#D5DBE7] px-4 text-[20px] font-extrabold tabular-nums outline-none focus:border-[#0E1B3D]" />
+          className="h-12 w-full rounded-[3px] border border-[#AEB6C0] px-4 text-[20px] font-bold tabular-nums outline-none focus:border-[#0B6E4F]" />
       </Field>
-      <label className="mt-4 flex min-h-[48px] cursor-pointer items-center gap-3 rounded-xl border border-[#E3E7F0] px-3 py-2">
-        <input type="checkbox" className="h-5 w-5 accent-[#0E1B3D]" checked={reprice} onChange={(e) => setReprice(e.target.checked)} />
+      <label className="mt-4 flex min-h-[48px] cursor-pointer items-center gap-3 rounded-[3px] border border-[#E3E7F0] px-3 py-2">
+        <input type="checkbox" className="h-5 w-5 accent-[#0B6E4F]" checked={reprice} onChange={(e) => setReprice(e.target.checked)} />
         <span className="text-[15px] font-semibold">Recalculer ses colis au comptoir pas encore facturés</span>
       </label>
     </Modal>
@@ -1090,22 +1138,22 @@ function TaxDialog({ parcels, onClose, onDone }: { parcels: Parcel[]; onClose: (
     } catch (e) { notify.error((e as Error).message); }
     finally { setBusy(false); }
   };
-  const input = "h-12 w-full rounded-xl border border-[#D5DBE7] bg-white px-3 text-[16px] outline-none focus:border-[#0E1B3D]";
+  const input = "h-12 w-full rounded-[3px] border border-[#AEB6C0] bg-white px-3 text-[16px] outline-none focus:border-[#0B6E4F]";
   return (
     <Modal title="Mettre une taxe" busy={busy} onClose={onClose} footer={
       <button type="button" disabled={busy || !valid || !picked.size} onClick={save}
-        className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}{`Mettre la taxe (${picked.size})`}</button>}>
+        className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[3px] bg-[#0B6E4F] text-[16px] font-bold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}{`Mettre la taxe (${picked.size})`}</button>}>
       <Field label="Taxe par colis (USD) · 0 pour retirer"><input className={input} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="ex. 5,00" /></Field>
       <div className="mt-4 flex items-center justify-between">
         <p className="text-[15px] font-bold">Colis</p>
         <button type="button" onClick={() => setPicked(all ? new Set() : new Set(parcels.map((p) => p.id)))} className="h-11 px-2 text-[15px] font-bold underline underline-offset-2">{all ? "Tout décocher" : "Tout cocher"}</button>
       </div>
-      <div className="mt-1 max-h-[45vh] overflow-y-auto rounded-xl border border-[#EEF1F6]">
+      <div className="mt-1 max-h-[45vh] overflow-y-auto rounded-[3px] border border-[#D3D8DE]">
         {parcels.map((p) => (
-          <label key={p.id} className="flex min-h-[52px] cursor-pointer items-center gap-3 border-t border-[#EEF1F6] px-3 py-2 first:border-t-0 hover:bg-[#F6F8FB]">
+          <label key={p.id} className="flex min-h-[52px] cursor-pointer items-center gap-3 border-t border-[#D3D8DE] px-3 py-2 first:border-t-0 hover:bg-[#F2F4F6]">
             <input type="checkbox" className="h-5 w-5 shrink-0" checked={picked.has(p.id)} onChange={() => toggle(p.id)} />
-            <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.tracking || "—"}</span><span className="block truncate text-[14px] text-[#4F5B78]">{p.content || "—"}{p.special ? " · spécial" : ""}</span></span>
-            <span className="shrink-0 text-right text-[14px] tabular-nums text-[#4F5B78]">{p.tax_usd > 0 ? `taxe ${usd(p.tax_usd)}` : "sans taxe"}</span>
+            <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.tracking || "—"}</span><span className="block truncate text-[14px] text-[#5B6675]">{p.content || "—"}{p.special ? " · spécial" : ""}</span></span>
+            <span className="shrink-0 text-right text-[14px] tabular-nums text-[#5B6675]">{p.tax_usd > 0 ? `taxe ${usd(p.tax_usd)}` : "sans taxe"}</span>
           </label>
         ))}
       </div>
@@ -1151,25 +1199,25 @@ function ParcelDialog({ parcel: p, onClose, onDone }: { parcel: Parcel; onClose:
     finally { setBusy(false); }
   };
   const set = (key: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [key]: e.target.value });
-  const input = "h-12 w-full rounded-xl border border-[#D5DBE7] bg-white px-3 text-[16px] outline-none focus:border-[#0E1B3D]";
+  const input = "h-12 w-full rounded-[3px] border border-[#AEB6C0] bg-white px-3 text-[16px] outline-none focus:border-[#0B6E4F]";
   return (
     <Modal title={p.tracking || "Colis"} busy={busy} onClose={onClose} footer={locked
-      ? <button type="button" onClick={onClose} className="h-12 flex-1 rounded-xl border border-[#D5DBE7] font-bold">Fermer</button>
+      ? <button type="button" onClick={onClose} className="h-12 flex-1 rounded-[3px] border border-[#AEB6C0] font-bold">Fermer</button>
       : <button type="button" disabled={busy || (!kind && !Object.keys(edits).length)} onClick={save}
-          className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Enregistrer</button>}>
+          className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[3px] bg-[#0B6E4F] text-[16px] font-bold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}Enregistrer</button>}>
       <div className="flex flex-wrap items-center gap-2">
         <StatusTag status={p.status} />
-        {p.special && <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[13px] font-bold text-amber-900">Spécial{p.special_kind ? ` · ${p.special_kind}` : ""}</span>}
-        {p.invoice_number && <span className="text-[14px] font-semibold text-[#4F5B78]">Facture {p.invoice_number}</span>}
+        {p.special && <span className="rounded-[3px] bg-amber-100 px-2.5 py-0.5 text-[13px] font-bold text-amber-900">Spécial{p.special_kind ? ` · ${p.special_kind}` : ""}</span>}
+        {p.invoice_number && <span className="text-[14px] font-semibold text-[#5B6675]">Facture {p.invoice_number}</span>}
       </div>
       {locked ? (
-        <p className="mt-4 rounded-xl bg-[#F6F8FB] p-3 text-[15px]">{p.archived ? "Colis archivé." : "Colis facturé ou remis : il ne se modifie plus."}</p>
+        <p className="mt-4 rounded-[3px] bg-[#F2F4F6] p-3 text-[15px]">{p.archived ? "Colis archivé." : "Colis facturé ou remis : il ne se modifie plus."}</p>
       ) : (
         <div className="mt-4 grid grid-cols-2 gap-3">
           <Field label="Poids (lb)"><input className={input} value={f.weight} onChange={set("weight")} inputMode="decimal" /></Field>
           <Field label={p.special ? "Prix spécial (USD)" : "Prix (USD)"}><input className={input} value={f.price_usd} onChange={set("price_usd")} inputMode="decimal" placeholder={p.special_pending ? "à fixer" : ""} /></Field>
           <Field label="Taxe (USD)"><input className={input} value={f.tax_usd} onChange={set("tax_usd")} inputMode="decimal" placeholder="0" /></Field>
-          <div className="flex items-end pb-1 text-[14px] text-[#4F5B78]">{p.tax_usd > 0 ? "Mettre 0 pour retirer la taxe." : "Sans taxe pour l’instant."}</div>
+          <div className="flex items-end pb-1 text-[14px] text-[#5B6675]">{p.tax_usd > 0 ? "Mettre 0 pour retirer la taxe." : "Sans taxe pour l’instant."}</div>
           <div className="col-span-2"><Field label="Contenu"><input className={input} value={f.content} onChange={set("content")} /></Field></div>
           {!p.special && (
             <div className="col-span-2"><Field label="Colis spécial ?">
@@ -1184,7 +1232,7 @@ function ParcelDialog({ parcel: p, onClose, onDone }: { parcel: Parcel; onClose:
       )}
       {!p.invoice_id && (
         <button type="button" disabled={busy} onClick={() => run({ action: "archive_parcel", package_id: p.id, archived: !p.archived }, p.archived ? "Colis désarchivé" : "Colis archivé")}
-          className="mt-4 h-11 w-full rounded-xl font-bold text-[#B42318] underline underline-offset-2 disabled:opacity-40">{p.archived ? "Désarchiver" : "Archiver ce colis"}</button>
+          className="mt-4 h-11 w-full rounded-[3px] font-bold text-[#A3361F] underline underline-offset-2 disabled:opacity-40">{p.archived ? "Désarchiver" : "Archiver ce colis"}</button>
       )}
     </Modal>
   );
