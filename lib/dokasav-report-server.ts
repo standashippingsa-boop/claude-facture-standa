@@ -6,6 +6,8 @@
  * Les jours et les mois suivent l'heure d'Haïti. L'appelant
  * (app/api/dokasav-portal) a déjà vérifié le rôle et fournit la liste des codes.
  */
+import { DOKASAV_START_ISO, scopedParcels } from "@/lib/dokasav-scope-server";
+
 type Row = Record<string, any>;
 type Bucket = { usd: number; htg: number; total_usd: number; count: number; delivered: number };
 
@@ -40,8 +42,8 @@ export async function dokasavReport(db: any, codes: string[]) {
   // Jours du calendrier (pas des pas de 24 h, faussés par le changement d'heure).
   const [, , dayOfMonth] = today.split("-").map(Number);
   const dayKeys = Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(year, month - 1, dayOfMonth - 29 + i)).toISOString().slice(0, 10));
-  // Marge d'un jour : le fuseau d'Haïti est derrière UTC.
-  const since = new Date(firstMonth.getTime() - 86_400_000).toISOString();
+  // Marge d'un jour : le fuseau d'Haïti est derrière UTC. Jamais avant le début du suivi Dokasav.
+  const since = new Date(Math.max(firstMonth.getTime() - 86_400_000, Date.parse(DOKASAV_START_ISO))).toISOString();
 
   // Journal : seulement les lignes écrites par les comptes Dokasav (nom exact, jamais un simple suffixe
   // qu'un visiteur pourrait copier dans son nom).
@@ -50,16 +52,21 @@ export async function dokasavReport(db: any, codes: string[]) {
   const authors = ((partners.data ?? []) as Row[]).map((p) => `${[p.prenom, p.nom].filter(Boolean).join(" ").trim() || p.username} · dokasav`);
   const journal = authors.length
     ? await db.from("journal").select("id, created_at, user_name, action, details, package_ref, customer_code")
-      .in("user_name", authors).order("created_at", { ascending: false }).limit(150)
+      .in("user_name", authors).gte("created_at", DOKASAV_START_ISO).order("created_at", { ascending: false }).limit(150)
     : { data: [], error: null };
   if (journal.error) throw journal.error;
 
-  const [payments, delivered] = codes.length ? await Promise.all([
-    readAll((a, b) => db.from("invoice_payments").select("id, amount, currency, amount_usd, created_at, invoices!inner(customer_code)")
-      .in("invoices.customer_code", codes).gte("created_at", since).order("created_at").order("id").range(a, b)),
-    readAll((a, b) => db.from("packages").select("id, delivered_at")
-      .in("customer_code", codes).eq("status", "Livré").gte("delivered_at", since).order("id").range(a, b)),
-  ]) : [[], []];
+  // Seulement les colis suivis (conduces depuis le début du suivi) et les paiements de leurs factures.
+  const scoped = await scopedParcels(db, codes, "id, status, delivered_at, invoice_id, conduce_id, conduce_linked_at, created_at");
+  const sinceMs = Date.parse(since);
+  const delivered = scoped.filter((p) => p.status === "Livré" && Date.parse(String(p.delivered_at ?? "")) >= sinceMs);
+  const invoiceIds = Array.from(new Set(scoped.map((p) => code(p.invoice_id)).filter(Boolean)));
+  const payments: Row[] = [];
+  for (let i = 0; i < invoiceIds.length; i += 200) {
+    const chunk = invoiceIds.slice(i, i + 200);
+    payments.push(...await readAll((a, b) => db.from("invoice_payments").select("id, amount, currency, amount_usd, created_at")
+      .in("invoice_id", chunk).gte("created_at", since).order("created_at").order("id").range(a, b)));
+  }
 
   const days = new Map(dayKeys.map((k) => [k, empty()]));
   const months = new Map(monthKeys.map((k) => [k, empty()]));

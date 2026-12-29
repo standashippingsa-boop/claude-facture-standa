@@ -35,14 +35,16 @@ type Parcel = {
   id: string; tracking: string; content: string; weight: number; quantity: number; status: string; archived: boolean;
   price_usd: number; tax_usd: number; price_htg?: number; tax_htg?: number; invoice_id: string | null; invoice_number: string; invoiceable: boolean;
   special?: boolean; special_kind?: string; special_pending: boolean; created_at: string; delivered_at: string | null;
+  /** false = colis d'avant le début du suivi Dokasav : affiché à part, hors chiffres. */
+  in_scope?: boolean;
 };
 type InvoiceRow = {
   id: string; invoice_number: string; package_count: number; total_usd: number; total_htg: number; has_pdf: boolean;
-  created_at: string; payment_status: string; remaining_usd: number; remaining_htg: number; paid?: boolean;
+  created_at: string; payment_status: string; remaining_usd: number; remaining_htg: number; paid?: boolean; in_scope?: boolean;
 };
-type PaymentRow = { id: string; invoice_number: string; amount: number; currency: string; method: string; reference: string; received_by: string; created_at: string; cancellable?: boolean };
+type PaymentRow = { id: string; invoice_number: string; amount: number; currency: string; method: string; reference: string; received_by: string; created_at: string; cancellable?: boolean; in_scope?: boolean };
 type Undo = { kind: "invoice"; row: InvoiceRow } | { kind: "payment"; row: PaymentRow };
-type Detail = { client: ClientRow & { id?: string }; packages: Parcel[]; invoices: InvoiceRow[]; payments: PaymentRow[] };
+type Detail = { client: ClientRow & { id?: string }; packages: Parcel[]; invoices: InvoiceRow[]; payments: PaymentRow[]; start_label?: string };
 type Line = { amount: string; currency: "USD" | "HTG"; payment_method: string; payment_reference: string };
 type View = "home" | "remettre" | "encaisser" | "clients" | "rapports" | "reglages";
 type Account = { id: string; username: string; name: string; phone: string; owner: boolean; me: boolean; blocked: boolean | null };
@@ -149,7 +151,7 @@ export default function DokasavPortal() {
   return (
     <div className="min-h-screen bg-[#EEF1F6] text-[15px] text-[#0E1B3D]">
       <header className={cn("bg-[#0E1B3D] text-white", !open && !query && view === "home" ? "pb-20 sm:pb-24" : "pb-4")}>
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 pt-3 sm:px-6">
+        <div className="mx-auto flex max-w-none flex-wrap items-center gap-3 px-4 pt-3 sm:px-6 lg:px-10">
           <button type="button" onClick={() => go("home")} className="rounded-xl bg-white px-2.5 py-1.5" aria-label="Accueil Dokasav">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={DOKASAV_LOGO} alt="Dokasav Sèvis ak Boutik" className="block h-8 w-auto sm:h-9" />
@@ -168,7 +170,7 @@ export default function DokasavPortal() {
             <button type="button" className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/20 px-3 font-semibold hover:bg-white/10" onClick={logout}><LogOut size={17} /><span className="hidden sm:inline">Quitter</span></button>
           </div>
         </div>
-        <div className="mx-auto max-w-6xl px-4 pt-4 sm:px-6">
+        <div className="mx-auto max-w-none px-4 pt-4 sm:px-6 lg:px-10">
           <label className="flex h-12 items-center gap-3 rounded-xl bg-[#1A2A55] px-4 text-[#C5CDE0] focus-within:ring-2 focus-within:ring-[#D4AF37] sm:max-w-xl">
             <Search size={18} />
             <input type="search" value={query} onChange={(e) => { setQuery(e.target.value); setOpen(null); }} placeholder="Chercher un client : nom, code ou téléphone"
@@ -179,7 +181,7 @@ export default function DokasavPortal() {
         </div>
       </header>
 
-      <main className={cn("mx-auto max-w-6xl space-y-5 px-4 pb-10 sm:px-6", !open && !query && view === "home" ? "-mt-14 sm:-mt-16" : "pt-5")}>
+      <main className={cn("mx-auto max-w-none space-y-5 px-4 pb-10 sm:px-6 lg:px-10", !open && !query && view === "home" ? "-mt-14 sm:-mt-16" : "pt-5")}>
         {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 font-semibold text-red-800">{error}</div>}
 
         {open ? (
@@ -321,6 +323,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
   const [dialog, setDialog] = useState<"pay" | "deliver" | "vip" | null>(null);
   const [parcel, setParcel] = useState<Parcel | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [showOld, setShowOld] = useState(false);
   const [autoDone, setAutoDone] = useState(false);
   const [undo, setUndo] = useState<Undo | null>(null);
   const [ticket, setTicket] = useState<string | null>(null);
@@ -333,10 +336,10 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
   useEffect(() => {
     if (!detail || !autoAction || autoDone) return;
     setAutoDone(true);
-    const live = detail.packages.filter((p) => !p.archived);
+    const live = detail.packages.filter((p) => !p.archived && p.in_scope !== false);
     const possible = autoAction === "deliver"
       ? live.some((p) => (p.status === "Disponible" || p.status === "Facturé") && !(p.special_pending && !p.invoice_id))
-      : detail.invoices.some((i) => i.has_pdf && i.remaining_usd > 0.009);
+      : detail.invoices.some((i) => i.in_scope !== false && i.has_pdf && i.remaining_usd > 0.009);
     if (possible) setDialog(autoAction);
     else notify.info(autoAction === "deliver" ? "Plus aucun colis au comptoir pour ce client." : "Ce client n’a plus de solde à payer.");
   }, [detail, autoAction, autoDone]);
@@ -354,14 +357,17 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
     </div>
   );
   const c = detail.client;
-  const live = detail.packages.filter((p) => !p.archived);
+  // Colis d'avant le début du suivi : listés à part, hors chiffres et hors actions.
+  const old = detail.packages.filter((p) => !p.archived && p.in_scope === false);
+  const live = detail.packages.filter((p) => !p.archived && p.in_scope !== false);
   const counter = live.filter((p) => p.status === "Disponible" || p.status === "Facturé");
   const handable = counter.filter((p) => !(p.special_pending && !p.invoice_id)).length;
   const current = live.filter((p) => p.status !== "Livré");
   const delivered = live.filter((p) => p.status === "Livré");
   const archived = detail.packages.filter((p) => p.archived);
   const vip = c.account_type === "VIP" && Number(c.vip_price_per_lb) > 0;
-  const openInvoices = detail.invoices.filter((i) => i.has_pdf && i.remaining_usd > 0.009);
+  const openInvoices = detail.invoices.filter((i) => i.in_scope !== false && i.has_pdf && i.remaining_usd > 0.009);
+  const startLabel = detail.start_label || "début du suivi";
   const balance = openInvoices.reduce((t, i) => t + i.remaining_usd, 0);
   const notInvoiced = counter.filter((p) => !p.invoice_id);
   const notInvoicedUsd = notInvoiced.reduce((t, p) => t + p.price_usd + p.tax_usd, 0);
@@ -435,6 +441,16 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
             </div>
           </button>
         )) : <Empty>{tab === "colis" ? "Aucun colis en cours." : "Aucun colis remis."}</Empty>)}
+        {tab === "colis" && old.length > 0 && (
+          <div className="border-t border-[#EEF1F6]">
+            <button type="button" onClick={() => setShowOld((v) => !v)} className="h-12 w-full px-4 text-left font-bold text-[#4F5B78] sm:px-5">{showOld ? "Masquer" : "Voir"} les colis d’avant le {startLabel} · {old.length}</button>
+            {showOld && old.map((p) => (
+              <div key={p.id} className="flex w-full items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 opacity-75 sm:px-5">
+                <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.tracking || "—"}</span><span className="block truncate text-[14px] text-[#4F5B78]">{p.content || "—"} · {p.status}{p.invoice_number ? ` · ${p.invoice_number}` : ""} · hors chiffres Dokasav</span></span>
+              </div>
+            ))}
+          </div>
+        )}
         {tab === "colis" && archived.length > 0 && (
           <div className="border-t border-[#EEF1F6]">
             <button type="button" onClick={() => setShowArchived((v) => !v)} className="h-12 w-full px-4 text-left font-bold text-[#4F5B78] sm:px-5">{showArchived ? "Masquer" : "Voir"} les colis archivés · {archived.length}</button>
@@ -450,13 +466,13 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
           <div key={i.id} className="flex items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{i.invoice_number}</p>
-              <p className="text-[14px] text-[#4F5B78]">{day(i.created_at)} · {i.package_count} colis · total {usd(i.total_usd)}</p>
+              <p className="text-[14px] text-[#4F5B78]">{day(i.created_at)} · {i.package_count} colis · total {usd(i.total_usd)}{i.in_scope === false ? " · avant le suivi Dokasav" : ""}</p>
             </div>
             {!i.has_pdf ? <span className="shrink-0 text-right font-bold text-[#4F5B78]">en attente</span>
               : <span className={cn("shrink-0 text-right font-extrabold tabular-nums", i.remaining_usd > 0.009 ? "text-[#B42318]" : "text-[#1B7A45]")}>{i.remaining_usd > 0.009 ? `reste ${usd(i.remaining_usd)}` : "Payée"}</span>}
             {i.has_pdf && <button type="button" aria-label={`Ouvrir la facture ${i.invoice_number}`} onClick={() => openSecureDocument("invoice", i.id).catch((e) => notify.error((e as Error).message))}
               className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D5DBE7] hover:bg-[#F6F8FB]"><FileText size={18} /></button>}
-            {!i.paid && !hasDelivered(i.id) && <button type="button" aria-label={`Annuler la facture ${i.invoice_number}`} onClick={() => setUndo({ kind: "invoice", row: i })}
+            {i.in_scope !== false && !i.paid && !hasDelivered(i.id) && <button type="button" aria-label={`Annuler la facture ${i.invoice_number}`} onClick={() => setUndo({ kind: "invoice", row: i })}
               className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D5DBE7] text-[#B42318] hover:bg-red-50"><X size={18} /></button>}
           </div>
         )) : <Empty>Aucune facture.</Empty>)}
@@ -465,12 +481,12 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
           <div key={p.id} className="flex items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="font-bold">{p.method}{p.reference ? ` · ${p.reference}` : ""}</p>
-              <p className="truncate text-[14px] text-[#4F5B78]">{when(p.created_at)} · {p.invoice_number}{p.received_by ? ` · ${p.received_by}` : ""}</p>
+              <p className="truncate text-[14px] text-[#4F5B78]">{when(p.created_at)} · {p.invoice_number}{p.received_by ? ` · ${p.received_by}` : ""}{p.in_scope === false ? " · avant le suivi Dokasav" : ""}</p>
             </div>
             <span className="shrink-0 font-extrabold tabular-nums text-[#1B7A45]">{amountIn(p.amount, p.currency)}</span>
             <a href={`/espace-dokasav/recu/${p.id}`} aria-label={`Reçu du paiement ${p.invoice_number}`}
               className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D5DBE7] hover:bg-[#F6F8FB]"><ReceiptText size={18} /></a>
-            {p.cancellable && <button type="button" aria-label="Annuler ce paiement" onClick={() => setUndo({ kind: "payment", row: p })}
+            {p.cancellable && p.in_scope !== false && <button type="button" aria-label="Annuler ce paiement" onClick={() => setUndo({ kind: "payment", row: p })}
               className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[#D5DBE7] text-[#B42318] hover:bg-red-50"><X size={18} /></button>}
           </div>
         )) : <Empty>Aucun paiement.</Empty>)}
