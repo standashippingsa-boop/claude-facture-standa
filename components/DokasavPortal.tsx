@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, Check, FileText, Home, LogOut, Package, Pencil, ReceiptText, RefreshCw, Search, UserPlus, Users, Wallet, X
+  ArrowLeft, BarChart3, Check, FileText, Home, LogOut, Package, Pencil, ReceiptText, RefreshCw, Search, UserPlus, Users, Wallet, X
 } from "@/components/icons";
 import { WhatsAppIcon } from "@/components/site/BrandIcons";
 import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
@@ -44,7 +44,9 @@ type PaymentRow = { id: string; invoice_number: string; amount: number; currency
 type Undo = { kind: "invoice"; row: InvoiceRow } | { kind: "payment"; row: PaymentRow };
 type Detail = { client: ClientRow & { id?: string }; packages: Parcel[]; invoices: InvoiceRow[]; payments: PaymentRow[] };
 type Line = { amount: string; currency: "USD" | "HTG"; payment_method: string; payment_reference: string };
-type View = "home" | "remettre" | "encaisser" | "clients";
+type View = "home" | "remettre" | "encaisser" | "clients" | "rapports";
+type Bucket = { key: string; usd: number; htg: number; total_usd: number; count: number; delivered: number };
+type Report = { today: string; days: Bucket[]; months: Bucket[]; history: Array<{ id: string; created_at: string; action: string; details: string; ref: string; customer_code: string; by: string }> };
 
 const usd = (n: number) => "$" + (Number(n) || 0).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const htg = (n: number) => (Number(n) || 0).toLocaleString("fr-FR", { maximumFractionDigits: 0 }) + " HTG";
@@ -151,7 +153,7 @@ export default function DokasavPortal() {
             <img src={DOKASAV_LOGO} alt="Dokasav Sèvis ak Boutik" className="block h-8 w-auto sm:h-9" />
           </button>
           <nav className="order-3 flex w-full gap-1 sm:order-none sm:ml-4 sm:w-auto">
-            {([["home", "Accueil", Home], ["clients", "Clients", Users]] as const).map(([key, label, Icon]) => (
+            {([["home", "Accueil", Home], ["clients", "Clients", Users], ["rapports", "Rapports", BarChart3]] as const).map(([key, label, Icon]) => (
               <button key={key} type="button" onClick={() => go(key)}
                 className={cn("inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl px-4 font-bold sm:flex-none",
                   !open && view === key ? "bg-white/15 text-white" : "text-white/75 hover:bg-white/10 hover:text-white")}>
@@ -229,6 +231,8 @@ export default function DokasavPortal() {
               </div>
             )) : <Empty>Aucun client ne doit d’argent.</Empty>}
           </Panel>
+        ) : view === "rapports" ? (
+          <ReportView balance={totals.balance} onOpenClient={(code) => openClient(code)} />
         ) : (
           <Panel title={`Tous les clients · ${clients.length}`} action={<button type="button" onClick={() => setForm({ mode: "create" })} className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#D4AF37] px-3 font-bold text-[#0E1B3D]"><UserPlus size={16} />Nouveau</button>}>
             {allSorted.length ? allSorted.map((c) => <ClientLine key={c.customer_code} c={c} onOpen={() => openClient(c.customer_code)} />) : <Empty>Aucun client Dokasav pour le moment.</Empty>}
@@ -475,6 +479,161 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
       {ticket && <RemiseTicketOverlay packageId={ticket} onClose={() => setTicket(null)} />}
       {parcel && <ParcelDialog parcel={parcel} onClose={() => setParcel(null)} onDone={async () => { setParcel(null); await finish(); }} />}
     </section>
+  );
+}
+
+/* ───────────────────────── Rapports ───────────────────────── */
+
+const monthName = (key: string) => {
+  const [y, m] = key.split("-").map(Number);
+  return new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 15)));
+};
+const dayName = (key: string, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }) => {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Intl.DateTimeFormat("fr-FR", { ...opts, timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d, 12)));
+};
+/** « 12 500 HTG + $40,00 » — ce qui a vraiment été reçu, dans chaque devise. */
+/** Date + heure (Haïti) pour le journal. */
+const stamp = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("fr-FR", { timeZone: "America/Port-au-Prince", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(d);
+};
+const received = (b: Bucket) => [b.htg > 0 && htg(b.htg), b.usd > 0 && usd(b.usd)].filter(Boolean).join(" + ") || "—";
+
+function ReportView({ balance, onOpenClient }: { balance: number; onOpenClient: (code: string) => void }) {
+  const [report, setReport] = useState<Report | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const load = useCallback(async () => {
+    try { setReport(await api<Report>("GET", "?report=1")); setFailed(null); }
+    catch (e) { setFailed((e as Error).message); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  if (!report) return (
+    <div className="grid place-items-center gap-4 rounded-2xl bg-white px-4 py-20 text-center">
+      {failed ? <><p className="font-semibold text-red-800">{failed}</p>
+        <button type="button" onClick={() => { setFailed(null); void load(); }} className="h-11 rounded-xl bg-[#0E1B3D] px-4 font-bold text-white">Réessayer</button></> : <Spinner />}
+    </div>
+  );
+  const todayRow = report.days[report.days.length - 1];
+  const [thisMonth, lastMonth] = report.months;
+  const q = filter.trim().toLowerCase();
+  const history = q ? report.history.filter((h) => [h.action, h.details, h.ref, h.customer_code, h.by].some((v) => v.toLowerCase().includes(q))) : report.history;
+
+  return (
+    <section className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Aujourd’hui" value={usd(todayRow?.total_usd ?? 0)} sub={todayRow?.count ? `${received(todayRow)} · ${todayRow.count} paiement${todayRow.count > 1 ? "s" : ""}` : "Aucun paiement"} />
+        <Stat label={thisMonth ? `En ${monthName(thisMonth.key).split(" ")[0]}` : "Ce mois"} value={usd(thisMonth?.total_usd ?? 0)} sub={thisMonth ? `${thisMonth.delivered} colis remis` : ""} />
+        <Stat label={lastMonth ? `En ${monthName(lastMonth.key).split(" ")[0]}` : "Mois dernier"} value={usd(lastMonth?.total_usd ?? 0)} sub={lastMonth ? `${lastMonth.delivered} colis remis` : ""} />
+        <Stat label="À recevoir" value={balance > 0.01 ? usd(balance) : "À jour"} tone={balance > 0.01 ? "text-[#B42318]" : "text-[#1B7A45]"} sub="Factures non payées" />
+      </div>
+
+      <Panel title="Argent reçu · 30 derniers jours">
+        <DayChart days={report.days} />
+      </Panel>
+
+      <Panel title="Par mois">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[520px] text-left text-[15px]">
+            <thead className="text-[13px] uppercase tracking-wide text-[#4F5B78]">
+              <tr><th className="px-4 py-2 sm:px-5">Mois</th><th className="px-2 py-2">Reçu</th><th className="px-2 py-2 text-right">Total ≈ USD</th><th className="px-2 py-2 text-right">Paiements</th><th className="px-4 py-2 text-right sm:px-5">Colis remis</th></tr>
+            </thead>
+            <tbody>
+              {report.months.map((m) => (
+                <tr key={m.key} className="border-t border-[#EEF1F6]">
+                  <td className="px-4 py-3 font-bold capitalize sm:px-5">{monthName(m.key)}</td>
+                  <td className="px-2 py-3 text-[#4F5B78]">{received(m)}</td>
+                  <td className="px-2 py-3 text-right font-extrabold tabular-nums">{m.total_usd ? usd(m.total_usd) : "—"}</td>
+                  <td className="px-2 py-3 text-right tabular-nums">{m.count || "—"}</td>
+                  <td className="px-4 py-3 text-right tabular-nums sm:px-5">{m.delivered || "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+
+      <Panel title={`Historique Dokasav · ${report.history.length} dernières actions`}>
+        <div className="border-b border-[#EEF1F6] px-4 py-3 sm:px-5">
+          <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filtrer : facture, client, action…" aria-label="Filtrer l’historique"
+            className="h-11 w-full rounded-xl border border-[#D5DBE7] px-3 text-[16px] outline-none focus:border-[#0E1B3D] sm:max-w-sm" />
+        </div>
+        {history.length ? history.map((h) => (
+          <div key={h.id} className="flex items-start gap-3 border-t border-[#EEF1F6] px-4 py-3 first:border-t-0 sm:px-5">
+            <div className="min-w-0 flex-1">
+              <p className="font-bold">{h.action}</p>
+              <p className="break-words text-[14px] text-[#4F5B78]">{h.details || h.ref}</p>
+              <p className="text-[13px] text-[#4F5B78]">{stamp(h.created_at)}{h.by ? ` · ${h.by}` : ""}</p>
+            </div>
+            {h.customer_code && <button type="button" onClick={() => onOpenClient(h.customer_code)} className="h-11 shrink-0 rounded-xl border border-[#D5DBE7] px-3 font-bold hover:bg-[#F6F8FB]">{h.customer_code}</button>}
+          </div>
+        )) : <Empty>{q ? "Aucune action ne correspond." : "Aucune action enregistrée."}</Empty>}
+      </Panel>
+    </section>
+  );
+}
+
+function Stat({ label, value, sub, tone = "text-[#0E1B3D]" }: { label: string; value: string; sub?: string; tone?: string }) {
+  return (
+    <div className="rounded-2xl bg-white p-4">
+      <p className="text-[14px] font-semibold text-[#4F5B78]">{label}</p>
+      <p className={cn("mt-1 text-[22px] font-extrabold tabular-nums sm:text-[26px]", tone)}>{value}</p>
+      {sub && <p className="mt-0.5 text-[13px] text-[#4F5B78]">{sub}</p>}
+    </div>
+  );
+}
+
+/** Barres simples (une seule série) : survol ou toucher = détail du jour ; tableau disponible dessous. */
+function DayChart({ days }: { days: Bucket[] }) {
+  const [active, setActive] = useState<number | null>(null);
+  const max = Math.max(...days.map((d) => d.total_usd), 0);
+  const top = max > 0 ? Math.ceil(max / 10) * 10 : 10;
+  const shown = active !== null ? days[active] : null;
+  const total = days.reduce((t, d) => t + d.total_usd, 0);
+  return (
+    <div className="px-4 pb-4 pt-3 sm:px-5">
+      <p className="min-h-[44px] text-[15px]">
+        {shown ? <><b className="capitalize">{dayName(shown.key, { weekday: "long", day: "numeric", month: "long" })}</b> · <b className="tabular-nums">{usd(shown.total_usd)}</b><span className="block text-[14px] text-[#4F5B78]">{shown.count ? `${received(shown)} · ${shown.count} paiement${shown.count > 1 ? "s" : ""}` : "Aucun paiement"}{shown.delivered ? ` · ${shown.delivered} colis remis` : ""}</span></>
+          : <><b className="tabular-nums">{usd(total)}</b> en 30 jours<span className="block text-[14px] text-[#4F5B78]">Touchez une barre pour le détail du jour.</span></>}
+      </p>
+      <div className="relative mt-2 h-44 touch-pan-y sm:h-52" onMouseLeave={() => setActive(null)}
+        onPointerDown={(e) => { const r = e.currentTarget.getBoundingClientRect(); setActive(Math.min(days.length - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * days.length)))); }}>
+        <div className="pointer-events-none absolute inset-x-0 top-0 border-t border-dashed border-[#E3E7F0]" />
+        <span className="pointer-events-none absolute right-0 top-1 z-10 rounded bg-white/85 px-1 text-[12px] tabular-nums text-[#4F5B78]">{usd(top)}</span>
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 border-t border-[#C9D0DE]" />
+        <div className="absolute inset-0 flex items-end gap-[2px]">
+          {days.map((d, i) => (
+            <button key={d.key} type="button" onMouseEnter={() => setActive(i)} onFocus={() => setActive(i)} onClick={() => setActive(i)}
+              aria-label={`${dayName(d.key, { day: "numeric", month: "long" })} : ${usd(d.total_usd)}`}
+              className="flex h-full flex-1 items-end outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]">
+              <span className={cn("block w-full rounded-t-[4px]", active === i ? "bg-[#D4AF37]" : "bg-[#0E1B3D]")}
+                style={{ height: d.total_usd > 0 ? `max(3px, ${(d.total_usd / top) * 100}%)` : "0" }} />
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="mt-1.5 flex gap-[2px] text-[12px] text-[#4F5B78]" aria-hidden="true">
+        {days.map((d, i) => <span key={d.key} className={cn("relative h-4 flex-1", i === days.length - 1 && "text-right")}>
+          {(i === 0 || i === 10 || i === 20 || i === days.length - 1) && <span className={cn("absolute top-0 whitespace-nowrap", i === days.length - 1 ? "right-0" : i === 0 ? "left-0" : "left-1/2 -translate-x-1/2")}>{i === days.length - 1 ? "Auj." : dayName(d.key)}</span>}
+        </span>)}
+      </div>
+      <details className="mt-3">
+        <summary className="inline-flex h-11 cursor-pointer items-center font-bold underline underline-offset-2">Voir en tableau</summary>
+        <table className="mt-1 w-full text-[14px]">
+          <tbody>
+            {[...days].reverse().map((d) => (
+              <tr key={d.key} className="border-t border-[#EEF1F6]">
+                <td className="py-2 capitalize">{dayName(d.key, { weekday: "short", day: "numeric", month: "short" })}</td>
+                <td className="py-2 text-[#4F5B78]">{received(d)}</td>
+                <td className="py-2 text-right font-bold tabular-nums">{d.total_usd ? usd(d.total_usd) : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </div>
   );
 }
 

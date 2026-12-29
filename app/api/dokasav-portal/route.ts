@@ -11,6 +11,7 @@ import { specialPackageInfo, specialPriceOf } from "@/lib/special-package";
 import {
   archiveParcel, markParcelSpecial, readMoney, setParcelSpecialPrice, setVipPrice, updateParcel
 } from "@/lib/dokasav-parcels-server";
+import { dokasavReport } from "@/lib/dokasav-report-server";
 import { cancelDokasavInvoice, cancelDokasavPayment, paymentUndoable } from "@/lib/dokasav-invoices-server";
 import { assetOrigin, counterDeliver, invoiceCounterParcels, readPackageIds } from "@/lib/counter-deliver-server";
 import {
@@ -168,8 +169,10 @@ export async function GET(req: Request) {
     const { db, partner } = context;
     const { codes } = await readErgensSetting(db);
     const list = Array.from(codes);
-    const villes = await villesMap(db);
     const url = new URL(req.url);
+    // ── Rapports : argent reçu, colis remis, journal de l'espace Dokasav ──
+    if (url.searchParams.get("report") === "1") return NextResponse.json({ ok: true, ...(await dokasavReport(db, list)) });
+    const villes = await villesMap(db);
     const wanted = normalizeMcCode(url.searchParams.get("client"));
 
     // ── Dossier d'un client ──
