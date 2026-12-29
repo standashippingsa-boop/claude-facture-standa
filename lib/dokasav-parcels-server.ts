@@ -235,3 +235,31 @@ export async function archiveParcel(db: any, input: {
   await input.audit(input.archived ? "Colis archivé" : "Colis désarchivé", "espace Dokasav", trackingOf(p), code(p.customer_code));
   return { ok: true };
 }
+
+/**
+ * Taxe sur un ou plusieurs colis non facturés d'UN client (comme « Mettre la
+ * taxe » de la fiche client STANDA). 0 = retirer la taxe.
+ */
+export async function setParcelsTax(db: any, input: {
+  ids: string[]; tax: unknown; codes: Set<string>; normalize: (c: string) => string; audit: Audit;
+}): Promise<Ok<{ updated: number }> | Fail> {
+  const ids = Array.from(new Set(input.ids));
+  if (!ids.length || ids.length > 200) return fail("Choisissez entre 1 et 200 colis.");
+  const tax = readMoney(input.tax);
+  if (tax === null) return fail("Montant de taxe invalide.");
+  const found = await readParcels(db, ids, input.codes, input.normalize);
+  if (!found.ok) return found;
+  if (found.rows.some(locked)) return fail(lockedReason, 409);
+  const customers = new Set(found.rows.map((p) => input.normalize(code(p.customer_code))));
+  if (customers.size !== 1) return fail("Choisissez les colis d'un seul client.");
+  const rate = await readUsdRate(db);
+  const res = await db.from("packages").update({ tax_usd: tax, tax_htg: round2(tax * rate) })
+    .in("id", ids).is("invoice_id", null).eq("archived", false).not("status", "in", "(\"Livré\",\"Facturé\")").select("id");
+  if (res.error) throw res.error;
+  const updated = (res.data ?? []).length;
+  if (!updated) return fail(lockedReason, 409);
+  const done = new Set((res.data ?? []).map((r: Row) => code(r.id)));
+  const rows = found.rows.filter((p) => done.has(code(p.id)));
+  await input.audit("Taxe colis", `${tax > 0 ? `Taxe ${tax.toFixed(2)} USD` : "Taxe retirée"} · ${rows.map(trackingOf).join(", ")} · espace Dokasav`, trackingOf(rows[0]), code(rows[0].customer_code));
+  return { ok: true, updated };
+}

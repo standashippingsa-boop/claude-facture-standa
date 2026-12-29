@@ -9,7 +9,7 @@ import { decryptPII, encryptPII } from "@/lib/pii-crypto";
 import { hasSignificantInvoiceBalance, invoiceRemainingAmounts } from "@/lib/invoice-payable";
 import { specialPackageInfo, specialPriceOf } from "@/lib/special-package";
 import {
-  archiveParcel, markParcelSpecial, readMoney, setParcelSpecialPrice, setVipPrice, updateParcel
+  archiveParcel, markParcelSpecial, readMoney, setParcelSpecialPrice, setParcelsTax, setVipPrice, updateParcel
 } from "@/lib/dokasav-parcels-server";
 import { isBannedUser } from "@/lib/auth-ban";
 import { dokasavReport } from "@/lib/dokasav-report-server";
@@ -415,6 +415,12 @@ export async function POST(req: Request) {
       const customerCode = normalizeMcCode(body?.customer_code);
       if (!codes.has(customerCode)) return fail("Ce client ne fait pas partie des clients Dokasav.", 403);
       const r = await setVipPrice(db, { customerCode, price: body?.price_per_lb, reprice: body?.reprice === true, audit });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
+    if (action === "set_tax") {
+      const ids = Array.isArray(body?.package_ids) ? body.package_ids.map(code) : [];
+      if (!ids.length || ids.some((id: string) => !UUID.test(id))) return fail("Colis invalide.");
+      const r = await setParcelsTax(db, { ids, tax: body?.tax_usd, ...scope });
       return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
     }
     if (["update_parcel", "set_special_price", "mark_special", "archive_parcel"].includes(action) && !UUID.test(one)) return fail("Colis invalide.");

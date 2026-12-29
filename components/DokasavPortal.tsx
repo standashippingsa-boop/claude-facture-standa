@@ -318,7 +318,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
   const [detail, setDetail] = useState<Detail | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [tab, setTab] = useState<"colis" | "factures" | "paiements" | "historique">("colis");
-  const [dialog, setDialog] = useState<"pay" | "deliver" | "vip" | null>(null);
+  const [dialog, setDialog] = useState<"pay" | "deliver" | "vip" | "tax" | null>(null);
   const [parcel, setParcel] = useState<Parcel | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [autoDone, setAutoDone] = useState(false);
@@ -378,6 +378,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
   const wa = c.whatsapp ? whatsappLink(c.whatsapp, message) : "";
   const hasDelivered = (invoiceId: string) => detail.packages.some((p) => p.invoice_id === invoiceId && p.status === "Livré");
 
+  const taxable = live.filter((p) => !lockedParcel(p));
   const tabs = [["colis", `Colis · ${current.length}`], ["factures", `Factures · ${detail.invoices.length}`], ["paiements", `Paiements · ${detail.payments.length}`], ["historique", `Remis · ${delivered.length}`]] as const;
 
   return (
@@ -422,12 +423,20 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
           ))}
         </div>
 
+        {tab === "colis" && taxable.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-[#EEF1F6] px-4 py-2.5 sm:px-5">
+            <span className="min-w-0 flex-1 text-[14px] text-[#4F5B78]">Touchez un colis pour corriger son poids, son prix, sa taxe ou le marquer spécial.</span>
+            <button type="button" onClick={() => setDialog("tax")} className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#D5DBE7] px-4 font-bold hover:bg-[#F6F8FB]">Mettre une taxe</button>
+          </div>
+        )}
         {(tab === "colis" || tab === "historique") && ((tab === "colis" ? current : delivered).length ? (tab === "colis" ? current : delivered).map((p) => (
           <button key={p.id} type="button" onClick={() => (tab === "historique" ? setTicket(p.id) : setParcel(p))} className="flex w-full items-center gap-3 border-t border-[#EEF1F6] px-4 py-3 text-left first:border-t-0 hover:bg-[#F6F8FB] sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{p.tracking || "—"}</p>
               <p className="truncate text-[14px] text-[#4F5B78]">{p.content || "—"} · {p.weight ? `${p.weight} lb` : "—"} · {day(tab === "historique" ? p.delivered_at : p.created_at)}{p.invoice_number ? ` · ${p.invoice_number}` : ""}</p>
               {p.special_pending && !p.invoice_id && <p className="text-[13px] font-bold text-amber-800">Colis spécial : prix à fixer</p>}
+              {p.special && !p.special_pending && !p.invoice_id && <p className="text-[13px] font-bold text-amber-800">Colis spécial · prix fixe</p>}
+              {p.tax_usd > 0 && <p className="text-[13px] font-semibold text-[#4F5B78]">dont taxe {usd(p.tax_usd)}</p>}
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
               <span className="font-extrabold tabular-nums">{p.price_usd ? usd(p.price_usd + p.tax_usd) : "—"}</span>
@@ -478,6 +487,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
 
       {dialog === "deliver" && <DeliverDialog parcels={counter} invoices={detail.invoices} onClose={() => setDialog(null)} onDone={finish} />}
       {dialog === "pay" && <PayDialog invoices={openInvoices} onClose={() => setDialog(null)} onDone={finish} />}
+      {dialog === "tax" && <TaxDialog parcels={taxable} onClose={() => setDialog(null)} onDone={finish} />}
       {dialog === "vip" && <VipDialog customerCode={c.customer_code} current={Number(c.vip_price_per_lb) || 0} onClose={() => setDialog(null)} onDone={finish} />}
       {undo && <UndoDialog undo={undo} onClose={() => setUndo(null)} onDone={async () => { setUndo(null); await finish(); }} />}
       {ticket && <RemiseTicketOverlay packageId={ticket} onClose={() => setTicket(null)} />}
@@ -1061,19 +1071,66 @@ function VipDialog({ customerCode, current, onClose, onDone }: { customerCode: s
 
 /* ───────────────────────── Fiche d'un colis ───────────────────────── */
 
+function TaxDialog({ parcels, onClose, onDone }: { parcels: Parcel[]; onClose: () => void; onDone: () => Promise<void> }) {
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const raw = amount.replace(/[\s\u00a0\u202f]/g, "").replace(",", ".");
+  const valid = /^\d+(\.\d+)?$/.test(raw);
+  const value = valid ? Number(raw) : 0;
+  const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const all = picked.size === parcels.length;
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ updated?: number }>("POST", "", { action: "set_tax", package_ids: Array.from(picked), tax_usd: raw });
+      const n = r.updated ?? picked.size;
+      notify.success(value > 0 ? `Taxe de ${usd(value)} mise sur ${n} colis` : `Taxe retirée de ${n} colis`);
+      await onDone();
+    } catch (e) { notify.error((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  const input = "h-12 w-full rounded-xl border border-[#D5DBE7] bg-white px-3 text-[16px] outline-none focus:border-[#0E1B3D]";
+  return (
+    <Modal title="Mettre une taxe" busy={busy} onClose={onClose} footer={
+      <button type="button" disabled={busy || !valid || !picked.size} onClick={save}
+        className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#0E1B3D] text-[16px] font-extrabold text-white disabled:opacity-40">{busy ? <Spinner /> : <Check size={18} />}{`Mettre la taxe (${picked.size})`}</button>}>
+      <Field label="Taxe par colis (USD) · 0 pour retirer"><input className={input} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="ex. 5,00" /></Field>
+      <div className="mt-4 flex items-center justify-between">
+        <p className="text-[15px] font-bold">Colis</p>
+        <button type="button" onClick={() => setPicked(all ? new Set() : new Set(parcels.map((p) => p.id)))} className="h-11 px-2 text-[15px] font-bold underline underline-offset-2">{all ? "Tout décocher" : "Tout cocher"}</button>
+      </div>
+      <div className="mt-1 max-h-[45vh] overflow-y-auto rounded-xl border border-[#EEF1F6]">
+        {parcels.map((p) => (
+          <label key={p.id} className="flex min-h-[52px] cursor-pointer items-center gap-3 border-t border-[#EEF1F6] px-3 py-2 first:border-t-0 hover:bg-[#F6F8FB]">
+            <input type="checkbox" className="h-5 w-5 shrink-0" checked={picked.has(p.id)} onChange={() => toggle(p.id)} />
+            <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.tracking || "—"}</span><span className="block truncate text-[14px] text-[#4F5B78]">{p.content || "—"}{p.special ? " · spécial" : ""}</span></span>
+            <span className="shrink-0 text-right text-[14px] tabular-nums text-[#4F5B78]">{p.tax_usd > 0 ? `taxe ${usd(p.tax_usd)}` : "sans taxe"}</span>
+          </label>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
 function ParcelDialog({ parcel: p, onClose, onDone }: { parcel: Parcel; onClose: () => void; onDone: () => Promise<void> }) {
   const locked = lockedParcel(p) || p.archived;
   const [initial] = useState(() => ({
     weight: p.weight ? String(p.weight).replace(".", ",") : "",
     price_usd: p.price_usd ? String(p.price_usd).replace(".", ",") : "",
+    tax_usd: p.tax_usd ? String(p.tax_usd).replace(".", ",") : "",
     content: p.content,
   }));
   const [f, setF] = useState(initial);
   const [kind, setKind] = useState("");
   const [busy, setBusy] = useState(false);
   // Seuls les champs touchés partent au serveur ; un prix ou un poids vidé ne change rien.
+  const num = (v: string) => Number(v.trim().replace(",", ".") || "0");
   const edits = Object.fromEntries((Object.keys(f) as Array<keyof typeof f>)
-    .filter((k) => f[k] !== initial[k] && (k === "content" || f[k].trim() !== "")).map((k) => [k, f[k]]));
+    .filter((k) => f[k] !== initial[k] && (k === "content" || f[k].trim() !== ""))
+    // « 0 » sur un colis sans taxe : rien ne change, on n'envoie rien.
+    .filter((k) => k !== "tax_usd" || num(f.tax_usd) !== num(initial.tax_usd))
+    .map((k) => [k, f[k]]));
   const run = async (body: Record<string, unknown>, done: string) => {
     setBusy(true);
     try { await api("POST", "", body); notify.success(done); await onDone(); }
@@ -1085,7 +1142,9 @@ function ParcelDialog({ parcel: p, onClose, onDone }: { parcel: Parcel; onClose:
     try {
       // Colis spécial d'abord (il perd son prix au poids), puis le prix / poids saisis.
       if (kind && !p.special) { await api("POST", "", { action: "mark_special", package_id: p.id, kind, note: kind === "Autre" ? f.content || "Autre" : "" }); setKind(""); }
-      if (Object.keys(edits).length) await api("POST", "", { action: "update_parcel", package_id: p.id, ...edits });
+      // Colis devenu spécial : le prix affiché devient son prix fixe, même s'il n'a pas été retouché.
+      const body = { ...edits, ...(kind && !p.special && f.price_usd.trim() ? { price_usd: f.price_usd } : {}) };
+      if (Object.keys(body).length) await api("POST", "", { action: "update_parcel", package_id: p.id, ...body });
       notify.success("Colis enregistré");
       await onDone();
     } catch (e) { notify.error((e as Error).message); }
@@ -1109,6 +1168,8 @@ function ParcelDialog({ parcel: p, onClose, onDone }: { parcel: Parcel; onClose:
         <div className="mt-4 grid grid-cols-2 gap-3">
           <Field label="Poids (lb)"><input className={input} value={f.weight} onChange={set("weight")} inputMode="decimal" /></Field>
           <Field label={p.special ? "Prix spécial (USD)" : "Prix (USD)"}><input className={input} value={f.price_usd} onChange={set("price_usd")} inputMode="decimal" placeholder={p.special_pending ? "à fixer" : ""} /></Field>
+          <Field label="Taxe (USD)"><input className={input} value={f.tax_usd} onChange={set("tax_usd")} inputMode="decimal" placeholder="0" /></Field>
+          <div className="flex items-end pb-1 text-[14px] text-[#4F5B78]">{p.tax_usd > 0 ? "Mettre 0 pour retirer la taxe." : "Sans taxe pour l’instant."}</div>
           <div className="col-span-2"><Field label="Contenu"><input className={input} value={f.content} onChange={set("content")} /></Field></div>
           {!p.special && (
             <div className="col-span-2"><Field label="Colis spécial ?">
@@ -1116,6 +1177,7 @@ function ParcelDialog({ parcel: p, onClose, onDone }: { parcel: Parcel; onClose:
                 <option value="">Non</option>
                 {MANUAL_SPECIAL_PACKAGE_KINDS.map((k) => <option key={k} value={k}>Oui · {k}</option>)}
               </select>
+              {kind && <span className="mt-1 block text-[14px] text-amber-900">Il ne sera plus tarifé au poids : écrivez son prix fixe dans « Prix (USD) ».</span>}
             </Field></div>
           )}
         </div>
