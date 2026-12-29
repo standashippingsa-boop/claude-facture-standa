@@ -224,6 +224,7 @@ export async function archiveParcel(db: any, input: {
   if (!found.ok) return found;
   const p = found.rows[0];
   if (input.archived && code(p.invoice_id)) return fail("Ce colis est sur une facture : annulez d'abord la facture.", 409);
+  if (input.archived && code(p.status) === "Livré") return fail("Ce colis est déjà remis : il ne s'archive pas.", 409);
   const patch = input.archived
     ? { archived: true, archived_at: new Date().toISOString(), archived_by: input.by }
     : { archived: false, archived_at: null, archived_by: null };

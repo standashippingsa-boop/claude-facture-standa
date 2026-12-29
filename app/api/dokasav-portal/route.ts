@@ -12,6 +12,7 @@ import {
   archiveParcel, markParcelSpecial, readMoney, setParcelSpecialPrice, setParcelsTax, setVipPrice, updateParcel
 } from "@/lib/dokasav-parcels-server";
 import { isBannedUser } from "@/lib/auth-ban";
+import { dokasavConduceDetail, dokasavConduceList, dokasavParcelInfo } from "@/lib/dokasav-info-server";
 import { dokasavReport } from "@/lib/dokasav-report-server";
 import { manageDokasavAccount, readDokasavSettings, saveDokasavBrand, saveDokasavNotify } from "@/lib/dokasav-settings-server";
 import { cancelDokasavInvoice, cancelDokasavPayment, paymentUndoable } from "@/lib/dokasav-invoices-server";
@@ -178,6 +179,21 @@ export async function GET(req: Request) {
     if (url.searchParams.get("report") === "1") return NextResponse.json({ ok: true, ...(await dokasavReport(db, list)) });
     // ── Réglages : coordonnées des factures, courriels aux clients, comptes ──
     if (url.searchParams.get("settings") === "1") return NextResponse.json({ ok: true, ...(await readDokasavSettings(db, partner.id)) });
+    // ── Fiche complète d'un colis ──
+    const parcelId = code(url.searchParams.get("parcel"));
+    if (parcelId) {
+      if (!UUID.test(parcelId)) return fail("Colis invalide.");
+      const r = await dokasavParcelInfo(db, { id: parcelId, codes, normalize: normalizeMcCode });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
+    // ── Manifestes (conduces) : seuls les colis Dokasav y figurent ──
+    if (url.searchParams.get("conduces") === "1") return NextResponse.json({ ok: true, ...(await dokasavConduceList(db, list)) });
+    const conduceId = code(url.searchParams.get("conduce"));
+    if (conduceId) {
+      if (!UUID.test(conduceId)) return fail("Manifeste invalide.");
+      const r = await dokasavConduceDetail(db, { id: conduceId, list });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
     const villes = await villesMap(db);
     const wanted = normalizeMcCode(url.searchParams.get("client"));
 

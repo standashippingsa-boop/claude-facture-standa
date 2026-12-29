@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, BarChart3, Check, FileText, Home, KeyRound, LogOut, Package, Pencil, ReceiptText, RefreshCw, Search, Settings, UserPlus, Users, Wallet, X
+  ArrowLeft, BarChart3, Check, Truck, FileText, Home, KeyRound, LogOut, Package, Pencil, ReceiptText, RefreshCw, Search, Settings, UserPlus, Users, Wallet, X
 } from "@/components/icons";
 import { WhatsAppIcon } from "@/components/site/BrandIcons";
 import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
@@ -44,7 +44,7 @@ type PaymentRow = { id: string; invoice_number: string; amount: number; currency
 type Undo = { kind: "invoice"; row: InvoiceRow } | { kind: "payment"; row: PaymentRow };
 type Detail = { client: ClientRow & { id?: string }; packages: Parcel[]; invoices: InvoiceRow[]; payments: PaymentRow[] };
 type Line = { amount: string; currency: "USD" | "HTG"; payment_method: string; payment_reference: string };
-type View = "home" | "remettre" | "encaisser" | "clients" | "rapports" | "reglages";
+type View = "home" | "remettre" | "encaisser" | "clients" | "manifestes" | "rapports" | "reglages";
 type Account = { id: string; username: string; name: string; phone: string; owner: boolean; me: boolean; blocked: boolean | null };
 type SettingsData = { brand: DokasavBrand; notify_enabled: boolean; can_manage: boolean; accounts: Account[] };
 type Bucket = { key: string; usd: number; htg: number; total_usd: number; count: number; delivered: number };
@@ -177,6 +177,7 @@ export default function DokasavPortal() {
           {navItem("remettre", "Remettre", Package, totals.parcels)}
           {navItem("encaisser", "Encaisser", Wallet, owing.length)}
           {navItem("clients", "Clients", Users, clients.length)}
+          {navItem("manifestes", "Manifestes", Truck)}
           <span className="hidden px-4 pb-1 pt-4 text-[12px] font-semibold tracking-wide text-[#5B6675] lg:block">GESTION</span>
           {navItem("rapports", "Rapports", BarChart3)}
           {navItem("reglages", "Réglages", Settings)}
@@ -255,6 +256,8 @@ export default function DokasavPortal() {
                 </div>
               ) : <Empty>Aucun client ne doit d’argent.</Empty>}
             </Panel>
+          ) : view === "manifestes" ? (
+            <ManifestsView onOpenClient={(code) => openClient(code)} />
           ) : view === "rapports" ? (
             <ReportView onOpenClient={(code) => openClient(code)} />
           ) : view === "reglages" ? (
@@ -287,7 +290,7 @@ export default function DokasavPortal() {
 
 /* ───────────────────────── Blocs de l'accueil ───────────────────────── */
 
-const VIEW_LABEL: Record<View, string> = { home: "Accueil", remettre: "Remettre", encaisser: "Encaisser", clients: "Clients", rapports: "Rapports", reglages: "Réglages" };
+const VIEW_LABEL: Record<View, string> = { home: "Accueil", remettre: "Remettre", encaisser: "Encaisser", clients: "Clients", manifestes: "Manifestes", rapports: "Rapports", reglages: "Réglages" };
 const TH = "border-b border-[#AEB6C0] bg-[#EEF0F3] px-3 py-2 font-semibold";
 const TD = "border-b border-[#D3D8DE] px-3 py-2.5 align-middle";
 
@@ -478,7 +481,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
           </div>
         )}
         {(tab === "colis" || tab === "historique") && ((tab === "colis" ? current : delivered).length ? (tab === "colis" ? current : delivered).map((p) => (
-          <button key={p.id} type="button" onClick={() => (tab === "historique" ? setTicket(p.id) : setParcel(p))} className="flex w-full items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 text-left first:border-t-0 hover:bg-[#F2F4F6] sm:px-5">
+          <button key={p.id} type="button" onClick={() => setParcel(p)} className="flex w-full items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 text-left first:border-t-0 hover:bg-[#F2F4F6] sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{p.tracking || "—"}</p>
               <p className="truncate text-[14px] text-[#5B6675]">{p.content || "—"} · {p.weight ? `${p.weight} lb` : "—"} · {day(tab === "historique" ? p.delivered_at : p.created_at)}{p.invoice_number ? ` · ${p.invoice_number}` : ""}</p>
@@ -488,7 +491,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
               <span className="font-bold tabular-nums">{p.price_usd ? usd(p.price_usd + p.tax_usd) : "—"}</span>
-              {tab === "historique" ? <span className="inline-flex items-center gap-1 text-[13px] font-bold text-[#1D2733] underline underline-offset-2"><ReceiptText size={14} />Ticket</span> : <StatusTag status={p.status} />}
+              <StatusTag status={p.status} />
             </div>
           </button>
         )) : <Empty>{tab === "colis" ? "Aucun colis en cours." : "Aucun colis remis."}</Empty>)}
@@ -539,7 +542,252 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
       {dialog === "vip" && <VipDialog customerCode={c.customer_code} current={Number(c.vip_price_per_lb) || 0} onClose={() => setDialog(null)} onDone={finish} />}
       {undo && <UndoDialog undo={undo} onClose={() => setUndo(null)} onDone={async () => { setUndo(null); await finish(); }} />}
       {ticket && <RemiseTicketOverlay packageId={ticket} onClose={() => setTicket(null)} />}
-      {parcel && <ParcelDialog parcel={parcel} onClose={() => setParcel(null)} onDone={async () => { setParcel(null); await finish(); }} />}
+      {parcel && <ParcelDialog parcel={parcel} onClose={() => setParcel(null)} onTicket={() => setTicket(parcel.id)} onDone={async () => { setParcel(null); await finish(); }} />}
+    </section>
+  );
+}
+
+/* ───────────────────────── Fiche complète d'un colis ───────────────────────── */
+
+type ParcelFull = {
+  id: string; tracking: string; tracking_mcpack: string; tracking_manual: string; guia: string; customer_code: string; customer_name: string;
+  content: string; quantity: number; weight: number | null; mcpack_billed_lbs: number | null; fob: number | null;
+  status: string; status_mcpack: string; status_changed_at: string | null; timeline: Array<{ status: string; at: string }>;
+  created_date: string; created_at: string | null; received_at: string | null; received_method: string;
+  verified: boolean; verified_at: string | null; verified_by: string; photo_url: string; photo_at: string | null; photo_by: string;
+  conduce: { id: string; number: string; date: string | null; office: string; status: string; linked_at: string | null } | null;
+  invoice: { id: string; number: string; created_at: string | null; invoiced_at: string | null; payment_status: string; has_pdf: boolean } | null;
+  price_usd: number; tax_usd: number; total_usd: number; price_htg: number; tax_htg: number; total_htg: number;
+  special: { kind: string; reason: string; imported_reason: string; price: number | null; source: string } | null;
+  bon_remise: { number: string; destination: string; created_at: string | null; received_at: string | null } | null;
+  delivered_at: string | null; delivered_by: string; archived: boolean; archived_at: string | null; archived_by: string;
+};
+
+/** Date + heure (Haïti). */
+const dt = (iso?: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("fr-FR", { timeZone: "America/Port-au-Prince", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(d);
+};
+const lb = (n: number | null) => n === null ? "" : `${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} lb`;
+
+function InfoBlock({ title, rows }: { title: string; rows: Array<[string, ReactNode]> }) {
+  return (
+    <section className="rounded-[3px] border border-[#D3D8DE]">
+      <h3 className="border-b border-[#D3D8DE] bg-[#EEF0F3] px-3 py-1.5 text-[13px] font-semibold text-[#3B4654]">{title}</h3>
+      <dl className="divide-y divide-[#E6E9ED]">
+        {rows.map(([label, value]) => (
+          <div key={label} className="grid grid-cols-[minmax(0,40%)_minmax(0,60%)] gap-3 px-3 py-1.5 text-[14px]">
+            <dt className="text-[#5B6675]">{label}</dt>
+            <dd className="min-w-0 break-words font-medium">{value === "" || value === null || value === undefined ? <span className="text-[#5B6675]">—</span> : value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function ParcelInfo({ id, onTicket }: { id: string; onTicket?: () => void }) {
+  const [p, setP] = useState<ParcelFull | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api<{ parcel: ParcelFull }>("GET", `?parcel=${encodeURIComponent(id)}`)
+      .then((r) => { if (live) setP(r.parcel); })
+      .catch((e) => { if (live) setFailed((e as Error).message); });
+    return () => { live = false; };
+  }, [id]);
+  if (failed) return <p role="alert" className="rounded-[3px] bg-red-50 p-3 font-semibold text-red-800">{failed}</p>;
+  if (!p) return <div className="grid place-items-center py-8"><Spinner /></div>;
+  const invoiced = Boolean(p.invoice);
+  const total = invoiced ? p.total_usd : p.price_usd + p.tax_usd;
+  const totalHtg = invoiced ? p.total_htg : p.price_htg + p.tax_htg;
+  const link = "font-semibold text-[#0B6E4F] underline underline-offset-2";
+  return (
+    <div className="space-y-3">
+      <InfoBlock title="Colis" rows={[
+        ["Numéro de suivi", <span key="t" className="font-mono">{p.tracking}</span>],
+        ...(p.tracking_manual && p.tracking_mcpack && p.tracking_manual !== p.tracking_mcpack ? [["Suivi MCPACK", <span key="m" className="font-mono">{p.tracking_mcpack}</span>] as [string, ReactNode]] : []),
+        ["Guia (MCPACK)", p.guia ? <span key="g" className="font-mono">{p.guia}</span> : ""],
+        ["Client", [p.customer_code, p.customer_name].filter(Boolean).join(" · ")],
+        ["Contenu", p.content],
+        ["Quantité", String(p.quantity)],
+        ["Poids", lb(p.weight)],
+        ["Poids facturé MCPACK", lb(p.mcpack_billed_lbs)],
+        ["Valeur déclarée (FOB)", p.fob ? usd(p.fob) : ""],
+      ]} />
+      <InfoBlock title="Statut" rows={[
+        ["Statut actuel", <StatusTag key="s" status={p.status} />],
+        ["Statut MCPACK", p.status_mcpack],
+        ["Dernier changement", dt(p.status_changed_at)],
+        ...p.timeline.map((t) => [t.status, dt(t.at)] as [string, ReactNode]),
+      ]} />
+      <InfoBlock title="Réception" rows={[
+        ["Date MCPACK", p.created_date || day(p.created_at)],
+        ["Enregistré le", dt(p.created_at)],
+        ["Reçu au dépôt", dt(p.received_at)],
+        ["Mode de réception", p.received_method],
+        ["Vérifié", p.verified ? [dt(p.verified_at), p.verified_by].filter(Boolean).join(" · ") || "Oui" : "Non"],
+        ["Photo de preuve", p.photo_url ? <a key="ph" href={p.photo_url} target="_blank" rel="noreferrer" className={link}>Voir la photo{p.photo_at ? ` · ${dt(p.photo_at)}` : ""}</a> : ""],
+      ]} />
+      <InfoBlock title="Manifeste (conduce)" rows={p.conduce ? [
+        ["Numéro", <span key="c" className="font-mono">{p.conduce.number}</span>],
+        ["Date", day(p.conduce.date)],
+        ["Bureau", p.conduce.office],
+        ["Statut", p.conduce.status],
+        ["Ajouté au manifeste", dt(p.conduce.linked_at)],
+      ] : [["Manifeste", "Pas encore dans un manifeste"]]} />
+      <InfoBlock title="Prix" rows={[
+        [p.special ? "Prix fixe (colis spécial)" : "Transport", p.special && p.special.price === null && !invoiced ? "À fixer" : usd(p.price_usd)],
+        ["Taxe", usd(p.tax_usd)],
+        ["Total", p.special && p.special.price === null && !invoiced ? "À fixer" : <b key="tt">{usd(total)}{totalHtg > 0 ? ` · ${htg(totalHtg)}` : ""}</b>],
+      ]} />
+      {p.special && <InfoBlock title="Colis spécial" rows={[
+        ["Type", p.special.kind],
+        ["Raison", p.special.reason],
+        ["Note MCPACK", p.special.imported_reason],
+        ["Prix fixé", p.special.price === null ? "À fixer" : usd(p.special.price)],
+      ]} />}
+      <InfoBlock title="Facture" rows={p.invoice ? [
+        ["Numéro", p.invoice.has_pdf ? <button key="i" type="button" className={link} onClick={() => openSecureDocument("invoice", p.invoice!.id).catch((e) => notify.error((e as Error).message))}>{p.invoice.number}</button> : `${p.invoice.number} (en attente)`],
+        ["Facturé le", dt(p.invoice.invoiced_at || p.invoice.created_at)],
+        ["Paiement", p.invoice.payment_status],
+      ] : [["Facture", "Pas encore facturé"]]} />
+      <InfoBlock title="Remise" rows={[
+        ["Bordereau de livraison", p.bon_remise ? [p.bon_remise.number, p.bon_remise.destination].filter(Boolean).join(" · ") : ""],
+        ["Bordereau reçu", dt(p.bon_remise?.received_at)],
+        ["Remis au client le", dt(p.delivered_at)],
+        ["Remis par", p.delivered_by],
+        ...((p.delivered_at || p.status === "Livré") && onTicket ? [["Ticket de remise", <button key="tk" type="button" onClick={onTicket} className={link}>Voir le ticket</button>] as [string, ReactNode]] : []),
+      ]} />
+      {p.archived && <InfoBlock title="Archive" rows={[["Archivé le", dt(p.archived_at)], ["Par", p.archived_by]]} />}
+    </div>
+  );
+}
+
+/* ───────────────────────── Manifestes (conduces) ───────────────────────── */
+
+type ConduceRow = { id: string; number: string; date: string | null; office: string; status: string; created_at: string | null; clients: number; count: number; weight: number; weight_all: number; special: number; transit: number; counter: number; invoiced: number; delivered: number };
+type ConduceParcel = { id: string; tracking: string; customer_code: string; customer_name: string; content: string; quantity: number; weight: number; status: string; archived: boolean; price_usd: number; tax_usd: number; invoice_number: string; special: boolean; special_kind: string; special_pending: boolean };
+
+function ManifestsView({ onOpenClient }: { onOpenClient: (code: string) => void }) {
+  const [rows, setRows] = useState<ConduceRow[] | null>(null);
+  const [truncated, setTruncated] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    api<{ conduces: ConduceRow[]; truncated?: boolean }>("GET", "?conduces=1").then((r) => { setRows(r.conduces); setTruncated(Boolean(r.truncated)); }).catch((e) => setFailed((e as Error).message));
+  }, []);
+  if (openId) return <ConduceView id={openId} onBack={() => setOpenId(null)} onOpenClient={onOpenClient} />;
+  if (failed) return <p role="alert" className="rounded-[3px] border border-red-300 bg-red-50 p-3 font-semibold text-red-800">{failed}</p>;
+  if (!rows) return <div className="grid place-items-center rounded-[3px] border border-[#B8BEC6] bg-white py-24"><Spinner /></div>;
+  const shown = rows.filter((r) => !q.trim() || [r.number, r.office, r.status].some((v) => v.toLowerCase().includes(q.trim().toLowerCase())));
+  return (
+    <Panel title="Manifestes" count={`${rows.length} avec des colis Dokasav`} action={
+      <label className="flex h-10 items-center gap-2 rounded-[3px] border border-[#AEB6C0] px-2.5">
+        <Search size={15} className="text-[#5B6675]" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Numéro de manifeste" aria-label="Chercher un manifeste" className="w-44 bg-transparent text-[14px] outline-none" />
+      </label>}>
+      {truncated && <p role="status" className="border-b border-[#D3D8DE] bg-amber-50 px-3 py-2 text-[14px] font-medium text-amber-900">Liste très longue : les plus anciens manifestes peuvent manquer.</p>}
+      {shown.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[820px] border-separate border-spacing-0 tabular-nums">
+            <thead><tr className="text-left text-[13px] text-[#3B4654]">
+              <th scope="col" className={TH}>Manifeste</th><th scope="col" className={TH}>Date</th><th scope="col" className={TH}>Bureau</th>
+              <th scope="col" className={cn(TH, "text-right")}>Clients</th><th scope="col" className={cn(TH, "text-right")}>Colis</th><th scope="col" className={cn(TH, "text-right")}>Poids</th>
+              <th scope="col" className={cn(TH, "text-right")}>En route</th><th scope="col" className={cn(TH, "text-right")}>Au comptoir</th><th scope="col" className={cn(TH, "text-right")}>Facturés</th><th scope="col" className={cn(TH, "text-right")}>Remis</th>
+            </tr></thead>
+            <tbody>{shown.map((r) => (
+              <tr key={r.id} className="even:bg-[#F7F8FA]">
+                <th scope="row" className={cn(TD, "text-left font-medium")}><button type="button" onClick={() => setOpenId(r.id)} className="inline-flex min-h-[40px] items-center font-mono hover:underline">{r.number}</button></th>
+                <td className={TD}>{day(r.date || r.created_at)}</td>
+                <td className={cn(TD, "text-[14px]")}>{r.office || "—"}</td>
+                <td className={cn(TD, "text-right")}>{r.clients}</td>
+                <td className={cn(TD, "text-right font-semibold")}>{r.count}{r.special ? <span className="ml-1 text-[12px] font-medium text-amber-800">({r.special} spéc.)</span> : null}</td>
+                <td className={cn(TD, "text-right")}>{lb(r.weight_all)}</td>
+                <td className={cn(TD, "text-right")}>{r.transit || "·"}</td>
+                <td className={cn(TD, "text-right")}>{r.counter || "·"}</td>
+                <td className={cn(TD, "text-right")}>{r.invoiced || "·"}</td>
+                <td className={cn(TD, "text-right")}>{r.delivered || "·"}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <Empty>{rows.length ? "Aucun manifeste ne correspond." : "Aucun manifeste ne contient encore de colis Dokasav."}</Empty>}
+    </Panel>
+  );
+}
+
+function ConduceView({ id, onBack, onOpenClient }: { id: string; onBack: () => void; onOpenClient: (code: string) => void }) {
+  const [data, setData] = useState<{ conduce: ConduceRow & { updated_at: string | null }; parcels: ConduceParcel[] } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [parcel, setParcel] = useState<ConduceParcel | null>(null);
+  const [ticket, setTicket] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    api<{ conduce: ConduceRow & { updated_at: string | null }; parcels: ConduceParcel[] }>("GET", `?conduce=${encodeURIComponent(id)}`)
+      .then(setData).catch((e) => setFailed((e as Error).message));
+  }, [id]);
+  const back = <button type="button" className="inline-flex h-10 items-center gap-2 rounded-[3px] px-1 font-semibold" onClick={onBack}><ArrowLeft size={17} /> Tous les manifestes</button>;
+  if (failed) return <div className="space-y-3">{back}<p role="alert" className="rounded-[3px] border border-red-300 bg-red-50 p-3 font-semibold text-red-800">{failed}</p></div>;
+  if (!data) return <div className="grid place-items-center rounded-[3px] border border-[#B8BEC6] bg-white py-24"><Spinner /></div>;
+  const c = data.conduce;
+  const needle = q.trim().toLowerCase();
+  const shown = data.parcels.filter((p) => !needle || [p.tracking, p.customer_code, p.customer_name, p.content].some((v) => v.toLowerCase().includes(needle)));
+  return (
+    <section className="space-y-4">
+      {back}
+      <div className="rounded-[3px] border border-[#B8BEC6] bg-white p-4">
+        <h2 className="text-[22px] font-semibold">Manifeste <span className="font-mono">{c.number}</span></h2>
+        <p className="text-[14px] text-[#5B6675]">{[day(c.date || c.created_at), c.office, c.status].filter(Boolean).join(" · ")}{c.updated_at ? ` · mis à jour ${dt(c.updated_at)}` : ""}</p>
+        <p className="mt-1 text-[13px] text-[#5B6675]">Seuls les colis des clients Dokasav sont affichés.</p>
+        <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-8">
+          {([["Colis Dokasav", String(c.count)], ["Clients", String(c.clients)], ["Poids total", lb(c.weight_all) || "0 lb"], ["Poids facturable", lb(c.weight) || "0 lb"], ["Colis spéciaux", String(c.special)], ["En route", String(c.transit)], ["Au comptoir", String(c.counter + c.invoiced)], ["Remis", String(c.delivered)]] as const).map(([label, value]) => (
+            <div key={label} className="rounded-[3px] border border-[#D3D8DE] px-3 py-2">
+              <span className="block text-[13px] text-[#5B6675]">{label}</span>
+              <span className="block text-[20px] font-bold tabular-nums">{value}</span>
+            </div>
+          ))}
+        </div>
+        {c.special > 0 && <p className="mt-2 text-[13px] text-[#5B6675]">Poids facturable : sans les colis spéciaux (ils ont un prix fixe).</p>}
+      </div>
+      <Panel title="Colis" count={`${shown.length} sur ${data.parcels.length}`} action={
+        <label className="flex h-10 items-center gap-2 rounded-[3px] border border-[#AEB6C0] px-2.5">
+          <Search size={15} className="text-[#5B6675]" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Suivi, client, contenu" aria-label="Chercher un colis du manifeste" className="w-48 bg-transparent text-[14px] outline-none" />
+        </label>}>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[860px] border-separate border-spacing-0 tabular-nums">
+            <thead><tr className="text-left text-[13px] text-[#3B4654]">
+              <th scope="col" className={TH}>Suivi</th><th scope="col" className={TH}>Client</th><th scope="col" className={TH}>Contenu</th>
+              <th scope="col" className={cn(TH, "text-right")}>Qté</th><th scope="col" className={cn(TH, "text-right")}>Poids</th><th scope="col" className={TH}>Statut</th>
+              <th scope="col" className={cn(TH, "text-right")}>Prix + taxe</th><th scope="col" className={TH}>Facture</th>
+            </tr></thead>
+            <tbody>{shown.map((p) => (
+              <tr key={p.id} className={cn("even:bg-[#F7F8FA]", p.archived && "opacity-60")}>
+                <th scope="row" className={cn(TD, "text-left font-medium")}><button type="button" onClick={() => setParcel(p)} className="inline-flex min-h-[40px] items-center font-mono text-[14px] hover:underline">{p.tracking || "—"}</button></th>
+                <td className={TD}><button type="button" onClick={() => onOpenClient(p.customer_code)} className="min-h-[40px] text-left hover:underline"><span className="block font-mono text-[13px]">{p.customer_code}</span><span className="block text-[13px] text-[#5B6675]">{p.customer_name}</span></button></td>
+                <td className={cn(TD, "max-w-[240px] text-[14px]")}>{p.content || "—"}{p.special && <span className="ml-1 rounded-[3px] bg-amber-100 px-1.5 text-[12px] font-semibold text-amber-900">Spécial{p.special_kind ? ` · ${p.special_kind}` : ""}</span>}{p.archived && <span className="ml-1 text-[12px] text-[#5B6675]">archivé</span>}</td>
+                <td className={cn(TD, "text-right")}>{p.quantity}</td>
+                <td className={cn(TD, "text-right")}>{p.weight ? lb(p.weight) : "—"}</td>
+                <td className={TD}><StatusTag status={p.status} /></td>
+                <td className={cn(TD, "text-right font-semibold")}>{p.special_pending ? <span className="text-amber-800">à fixer</span> : p.price_usd + p.tax_usd > 0 ? usd(p.price_usd + p.tax_usd) : "—"}</td>
+                <td className={cn(TD, "font-mono text-[13px]")}>{p.invoice_number || "—"}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </Panel>
+      {parcel && (
+        <Modal title={parcel.tracking || "Colis"} onClose={() => setParcel(null)} footer={<>
+          <button type="button" onClick={() => { const code = parcel.customer_code; setParcel(null); onOpenClient(code); }} className="h-12 flex-1 rounded-[3px] bg-[#0B6E4F] font-semibold text-white hover:bg-[#09593F]">Ouvrir le client</button>
+          <button type="button" onClick={() => setParcel(null)} className="h-12 flex-1 rounded-[3px] border border-[#AEB6C0] font-semibold">Fermer</button>
+        </>}>
+          <ParcelInfo id={parcel.id} onTicket={() => setTicket(parcel.id)} />
+        </Modal>
+      )}
+      {ticket && <RemiseTicketOverlay packageId={ticket} onClose={() => setTicket(null)} />}
     </section>
   );
 }
@@ -1161,7 +1409,8 @@ function TaxDialog({ parcels, onClose, onDone }: { parcels: Parcel[]; onClose: (
   );
 }
 
-function ParcelDialog({ parcel: p, onClose, onDone }: { parcel: Parcel; onClose: () => void; onDone: () => Promise<void> }) {
+function ParcelDialog({ parcel: p, onClose, onDone, onTicket }: { parcel: Parcel; onClose: () => void; onDone: () => Promise<void>; onTicket?: () => void }) {
+  const [showInfo, setShowInfo] = useState(true);
   const locked = lockedParcel(p) || p.archived;
   const [initial] = useState(() => ({
     weight: p.weight ? String(p.weight).replace(".", ",") : "",
@@ -1230,7 +1479,12 @@ function ParcelDialog({ parcel: p, onClose, onDone }: { parcel: Parcel; onClose:
           )}
         </div>
       )}
-      {!p.invoice_id && (
+      <div className="mt-5">
+        <button type="button" onClick={() => setShowInfo((v) => !v)} aria-expanded={showInfo}
+          className="mb-2 inline-flex h-10 items-center text-[15px] font-semibold underline underline-offset-2">{showInfo ? "Masquer" : "Voir"} toutes les informations du colis</button>
+        {showInfo && <ParcelInfo id={p.id} onTicket={onTicket} />}
+      </div>
+      {!p.invoice_id && p.status !== "Livré" && (
         <button type="button" disabled={busy} onClick={() => run({ action: "archive_parcel", package_id: p.id, archived: !p.archived }, p.archived ? "Colis désarchivé" : "Colis archivé")}
           className="mt-4 h-11 w-full rounded-[3px] font-bold text-[#A3361F] underline underline-offset-2 disabled:opacity-40">{p.archived ? "Désarchiver" : "Archiver ce colis"}</button>
       )}
