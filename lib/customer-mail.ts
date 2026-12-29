@@ -14,10 +14,29 @@ export interface NotifyPkg {
   weight?: number;
   fournisseur?: string;
 }
+/** Marque du courriel : STANDA par défaut, ou Dokasav pour ses clients. */
+export interface MailBrand { name: string; logo: string; lines: string[] }
 export interface NotifyBody {
   type: "recu_miami" | "disponible" | "facture";
   client: { name: string; code: string; ville?: string; email?: string };
   packages: NotifyPkg[];
+  brand?: MailBrand;
+}
+
+/** Coordonnées Dokasav (app_settings.dokasav_brand) → marque du courriel. Ligne vide = non imprimée. */
+export function dokasavMailBrand(name: string, logoPath: string, brand: { phone: string; email: string; address: string }): MailBrand {
+  return {
+    name, logo: `${SITE_URL}${logoPath}`,
+    lines: [brand.phone && `Téléphone : ${brand.phone}`, brand.email, brand.address].filter(Boolean) as string[],
+  };
+}
+
+/** Même adresse d'envoi (domaine vérifié), nom affiché changé : « Dokasav <notifications@…> ». */
+export function fromWithName(name: string): string {
+  const from = fromValue();
+  const m = from.match(/<([^>]+)>/);
+  const address = (m ? m[1] : from).trim();
+  return `${name.replace(/[<>"]/g, "").trim()} <${address}>`;
 }
 
 export const esc = (s: unknown) =>
@@ -41,6 +60,10 @@ const MONO = "'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace";
 
 export function buildHtml(b: NotifyBody): { subject: string; html: string } {
   const isMiami = b.type === "recu_miami";
+  const brand: MailBrand = b.brand ?? {
+    name: "Standa Commercial", logo: `${SITE_URL}/logo.png`,
+    lines: [`Téléphone : ${SUPPORT_PHONE}`, SITE_URL.replace("https://", "")],
+  };
   const pkgs = Array.isArray(b.packages) ? b.packages : [];
   const many = pkgs.length > 1;
 
@@ -145,10 +168,10 @@ export function buildHtml(b: NotifyBody): { subject: string; html: string } {
         <tr><td class="px" style="padding:22px 40px 0">
           <!--[if !mso]><!-->
           <span style="display:inline-block;background:#FFFFFF;border-radius:4px;padding:3px 6px" class="dm-logobg">
-            <img src="${SITE_URL}/logo.png" alt="Standa Commercial" height="32" style="display:block;height:32px;border:0;outline:none">
+            <img src="${esc(brand.logo)}" alt="${esc(brand.name)}" height="32" style="display:block;height:32px;border:0;outline:none">
           </span>
           <!--<![endif]-->
-          <!--[if mso]><img src="${SITE_URL}/logo.png" alt="Standa Commercial" height="32" style="height:32px"><![endif]-->
+          <!--[if mso]><img src="${esc(brand.logo)}" alt="${esc(brand.name)}" height="32" style="height:32px"><![endif]-->
         </td></tr>
         <tr><td style="padding:14px 0 0"><div class="dm-line" style="height:3px;background:#1E3A8A;line-height:3px;font-size:0">&nbsp;</div></td></tr>
 
@@ -175,9 +198,8 @@ export function buildHtml(b: NotifyBody): { subject: string; html: string } {
         <!-- FOOTER -->
         <tr><td style="padding:20px 0 0"><div class="dm-line" style="height:2px;background:#1E3A8A;line-height:2px;font-size:0">&nbsp;</div></td></tr>
         <tr><td class="px dm-foot" style="padding:14px 40px 22px;color:#9CA3AF;font-size:11px;line-height:1.65;font-family:${FONT}">
-          <strong style="color:#6B7280" class="dm-muted">Standa Commercial</strong><br>
-          Téléphone : ${SUPPORT_PHONE}<br>
-          ${SITE_URL.replace("https://", "")}
+          <strong style="color:#6B7280" class="dm-muted">${esc(brand.name)}</strong>${brand.lines.map((line) => `<br>
+          ${esc(line)}`).join("")}
         </td></tr>
 
       </table>
@@ -251,7 +273,7 @@ function classifyResend(status: number, bodyText: string): { code: string; messa
 
 /** Voye yon imèl atravè Resend. Retounen yon rezilta estriktire. */
 export async function sendViaResend(
-  key: string, to: string, subject: string, html: string
+  key: string, to: string, subject: string, html: string, from = fromValue(), replyTo?: string
 ): Promise<{ ok: true; id: string } | { ok: false; status: number; code: string; message: string }> {
   let res: Response;
   // Resend refize plis pase kèk imèl pa segonn (429): nou tann epi re-eseye,
@@ -261,7 +283,7 @@ export async function sendViaResend(
       res = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-        body: JSON.stringify({ from: fromValue(), to: [to], subject, html }),
+        body: JSON.stringify({ from, to: [to], subject, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
       });
     } catch (e) {
       if (attempt < 3) { await new Promise((r) => setTimeout(r, 800 * (attempt + 1))); continue; }

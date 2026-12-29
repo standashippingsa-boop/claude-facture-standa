@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdminConfig } from "@/lib/supabase-server";
-import { buildHtml, sendViaResend, type NotifyPkg } from "@/lib/customer-mail";
+import { buildHtml, dokasavMailBrand, fromWithName, sendViaResend, type MailBrand, type NotifyPkg } from "@/lib/customer-mail";
+import { DOKASAV_BRAND_KEY, DOKASAV_LOGO, DOKASAV_NAME, dokasavCodesFrom, parseDokasavBrand } from "@/lib/invoice-brand";
+import { DOKASAV_NOTIFY_KEY, dokasavNotifyEnabled } from "@/lib/dokasav-settings-server";
+import { normalizeMcCode } from "@/lib/utils";
 import { customerParcelCopy, type CustomerParcelEvent } from "@/lib/customer-push";
 import { sendPushToCustomer } from "@/lib/push-server";
 import { sendFcmToCustomer } from "@/lib/push-fcm-server";
@@ -74,6 +77,18 @@ export async function POST(req: Request) {
     if (error) return NextResponse.json({ ok: false, reason: error.message }, { status: 500 });
   }
 
+  // Clients Dokasav : courriel à son nom (ou rien du tout si Dokasav a coupé les envois).
+  const brandSettings = await svc.from("app_settings").select("key, value").in("key", ["mcpack_ergens_codes", DOKASAV_BRAND_KEY, DOKASAV_NOTIFY_KEY]);
+  // Lecture impossible : on n'envoie rien (sinon un client Dokasav recevrait un courriel STANDA, ou malgré l'arrêt).
+  if (brandSettings.error) return NextResponse.json({ ok: false, reason: "Réglages illisibles : " + brandSettings.error.message }, { status: 500 });
+  const brandByKey = Object.fromEntries(((brandSettings.data ?? []) as Array<{ key: string; value: string }>).map((row) => [row.key, row.value]));
+  const dokasavCodes = dokasavCodesFrom(brandByKey.mcpack_ergens_codes);
+  const dokasavOn = dokasavNotifyEnabled(brandByKey[DOKASAV_NOTIFY_KEY]);
+  const dokasavBrand: MailBrand = dokasavMailBrand(DOKASAV_NAME, DOKASAV_LOGO, parseDokasavBrand(brandByKey[DOKASAV_BRAND_KEY]));
+  const dokasavEmail = parseDokasavBrand(brandByKey[DOKASAV_BRAND_KEY]).email;
+  const dokasavReplyTo = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]{2,}$/.test(dokasavEmail) ? dokasavEmail : undefined;
+  const isDokasavClient = (customerCode: string) => dokasavCodes.has(normalizeMcCode(customerCode));
+
   const started = Date.now();
   const mailKey = process.env.RESEND_API_KEY ?? "";
   const summary = { groups: 0, emails: 0, pushes: 0, retried: 0, failed: 0, skipped: 0 };
@@ -114,6 +129,13 @@ export async function POST(req: Request) {
           .in("id", dropped.map((r) => r.id));
       }
       if (!live.length) continue;
+      const dokasav = isDokasavClient(code);
+      if (dokasav && !dokasavOn) {
+        summary.skipped += live.length;
+        await svc.from("notification_outbox").update({ state: "skipped", last_error: "Notifications désactivées par Dokasav", locked_at: null, sent_at: now })
+          .in("id", live.map((r) => r.id));
+        continue;
+      }
 
       const client = clientByCode.get(code);
       const packages: NotifyPkg[] = live.map((r) => {
@@ -147,8 +169,9 @@ export async function POST(req: Request) {
           type: event,
           client: { name: [client.fullname, client.surname].filter(Boolean).join(" ") || code, code, ville: ville || client.city || "", email: to },
           packages,
+          ...(dokasav ? { brand: dokasavBrand } : {}),
         });
-        const r = await sendViaResend(mailKey, to, subject, html);
+        const r = await sendViaResend(mailKey, to, subject, html, dokasav ? fromWithName("Dokasav") : undefined, dokasav ? dokasavReplyTo : undefined);
         if (r.ok) { emailState = "sent"; emailId = r.id; summary.emails++; }
         else {
           emailState = "failed"; error = r.message;

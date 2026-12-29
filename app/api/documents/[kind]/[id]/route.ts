@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isBannedUser } from "@/lib/auth-ban";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdminConfig } from "@/lib/supabase-server";
 import { clientIp, rateLimit, tooMany } from "@/lib/ratelimit";
@@ -76,6 +77,7 @@ export async function GET(req: Request, context: RouteContext) {
     const db: any = createClient(config.url, config.key, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: auth } = await db.auth.getUser(token);
     if (!auth.user) return NextResponse.json({ ok: false, reason: "Session invalide." }, { status: 401 });
+    if (isBannedUser(auth.user)) return NextResponse.json({ ok: false, reason: "Ce compte est bloqué." }, { status: 403 });
 
     const { data: staffRow } = await db.from("staff").select("role, pickup_ville_id")
       .eq("auth_user_id", auth.user.id).maybeSingle();

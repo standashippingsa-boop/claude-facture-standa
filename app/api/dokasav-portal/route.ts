@@ -11,7 +11,9 @@ import { specialPackageInfo, specialPriceOf } from "@/lib/special-package";
 import {
   archiveParcel, markParcelSpecial, readMoney, setParcelSpecialPrice, setVipPrice, updateParcel
 } from "@/lib/dokasav-parcels-server";
+import { isBannedUser } from "@/lib/auth-ban";
 import { dokasavReport } from "@/lib/dokasav-report-server";
+import { manageDokasavAccount, readDokasavSettings, saveDokasavBrand, saveDokasavNotify } from "@/lib/dokasav-settings-server";
 import { cancelDokasavInvoice, cancelDokasavPayment, paymentUndoable } from "@/lib/dokasav-invoices-server";
 import { assetOrigin, counterDeliver, invoiceCounterParcels, readPackageIds } from "@/lib/counter-deliver-server";
 import {
@@ -62,6 +64,8 @@ async function contextFor(req: Request): Promise<{ ok: true; db: any; partner: P
   const db: any = createClient(config.url, config.key, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: auth } = await db.auth.getUser(token);
   if (!auth.user) return { ok: false, response: fail("Session invalide.", 401) };
+  // Compte bloqué par le compte principal Dokasav : plus aucun accès, même avec une session ouverte.
+  if (isBannedUser(auth.user)) return { ok: false, response: fail("Ce compte est bloqué.", 403) };
   const { data } = await db.from("staff").select("id, username, prenom, nom, role").eq("auth_user_id", auth.user.id).maybeSingle();
   const partner = data as Partner | null;
   if (!partner || partner.role !== "dokasav") return { ok: false, response: fail("Accès réservé au compte Dokasav.", 403) };
@@ -172,6 +176,8 @@ export async function GET(req: Request) {
     const url = new URL(req.url);
     // ── Rapports : argent reçu, colis remis, journal de l'espace Dokasav ──
     if (url.searchParams.get("report") === "1") return NextResponse.json({ ok: true, ...(await dokasavReport(db, list)) });
+    // ── Réglages : coordonnées des factures, courriels aux clients, comptes ──
+    if (url.searchParams.get("settings") === "1") return NextResponse.json({ ok: true, ...(await readDokasavSettings(db, partner.id)) });
     const villes = await villesMap(db);
     const wanted = normalizeMcCode(url.searchParams.get("client"));
 
@@ -297,6 +303,20 @@ export async function POST(req: Request) {
     const action = code(body?.action);
     const audit = (a: string, details: string, ref: string, customer: string) => writeAudit(db, req, partner, a, details, ref, customer);
     const { codes } = await readErgensSetting(db);
+
+    // ── Réglages Dokasav ──
+    if (action === "save_brand") {
+      const r = await saveDokasavBrand(db, { brand: body?.brand, audit });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
+    if (action === "save_notify") {
+      const r = await saveDokasavNotify(db, { enabled: body?.enabled !== false, audit });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
+    if (["create_account", "reset_account_password", "block_account"].includes(action)) {
+      const r = await manageDokasavAccount(db, { meId: partner.id, body: body ?? {}, audit });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
 
     // ── Création / modification d'une fiche client ──
     if (action === "create_client" || action === "update_client") {
