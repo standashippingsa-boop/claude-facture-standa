@@ -23,7 +23,8 @@ export default function StaffLogin({
   subtitle,
   destination = "/dashboard",
   requiredRole,
-  backgroundImage
+  backgroundImage,
+  logo
 }: {
   title: string;
   subtitle: string;
@@ -33,6 +34,8 @@ export default function StaffLogin({
   requiredRole: StaffRole;
   /** Ilistrasyon opsyonèl an background (ex: /parcel-boxes-background.png). */
   backgroundImage?: string;
+  /** Logo à la place de celui de STANDA (ex. partenaire Dokasav), posé sur le fond foncé. */
+  logo?: { src: string; alt: string };
 }) {
   const router = useRouter();
   const [username, setUsername] = useState("");
@@ -106,10 +109,14 @@ export default function StaffLogin({
       )}
       <form onSubmit={(e) => { e.preventDefault(); submit(); }}
         className="relative z-10 w-full max-w-md rounded-3xl bg-[#0D1F3F]/90 border border-white/10 shadow-2xl p-6 sm:p-8 space-y-5 backdrop-blur-sm">
-        <div className="w-20 h-20 mx-auto rounded-2xl bg-white grid place-items-center shadow-lg">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="Standa Commercial" className="h-16 object-contain" />
-        </div>
+        {/* Logo posé directement sur le fond (fichiers à fond transparent), sans pastille blanche. */}
+        {logo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={logo.src} alt={logo.alt} className="mx-auto block h-14 w-auto max-w-full object-contain sm:h-16" />
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src="/logo-trans.png" alt="Standa Commercial" className="mx-auto block h-28 w-28 object-contain" />
+        )}
         <div className="text-center">
           <h1 className="text-xl font-extrabold text-white">{title}</h1>
           <p className="text-xs text-slate-400 mt-1">{subtitle}</p>
