@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+/* TÉMOIN DE CHARGEMENT — ne pas retirer. Le script de lib/asset-recovery.ts lit cette
+   variable : si elle manque, la feuille de style n'a pas été appliquée (connexion coupée,
+   copie abîmée en cache) et la page la recharge toute seule au lieu de rester sans mise en page. */
+:root { --standa-css: 1; }
+
 /* Anpeche NENPÒT depasman orizontal — se sa ki t ap bay yon "trè blan"
    sou bò dwat ekran an sou telefòn. Aplike sou TOUT sistèm nan. */
 html, body { @apply w-full; max-width: 100%; overflow-x: hidden; overscroll-behavior-x: none; }

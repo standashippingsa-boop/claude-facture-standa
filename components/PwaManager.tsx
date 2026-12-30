@@ -79,6 +79,19 @@ export default function PwaManager() {
     return true;
   };
 
+  /**
+   * Ansyen SW sou tout sit la (scope « / ») : li te retire sèlman sou paj PWA yo
+   * (espace client, remise, réception, affilié). Yon tablèt admin ki pa janm louvri
+   * paj sa yo te ka kenbe l, epi li t ap entèsepte CSS/JS paj admin yo. Kounye a
+   * nou retire l sou TOUT paj yo. Pa gen okenn SW aktyèl ki itilize scope « / ».
+   */
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "production" || typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.getRegistrations()
+      .then((regs) => Promise.all(regs.filter((r) => new URL(r.scope).pathname === "/").map((r) => r.unregister())))
+      .catch(() => { /* SW pa disponib — anyen pou netwaye */ });
+  }, []);
+
   /** Eseye aplike yon vèsyon k ap tann — an silans, depi li san danje. */
   useEffect(() => {
     if (!waitingSW) return;
