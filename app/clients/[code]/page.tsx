@@ -145,12 +145,13 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
   const lastInvoiceAt = invs.reduce((latest, i) => String(i.created_at ?? "") > latest ? String(i.created_at) : latest, "");
   const nonFacture = round2(visible.filter((p) => p.status === "Disponible")
     .reduce((s, p) => s + p.price_usd + p.tax_usd, 0));
-  // Total koli AKTIF yo sèlman (koli livré yo pa ladan l), swiv filtè yo: kantite, pwa, lajan.
-  const actifs = {
-    count: visible.length,
-    lbs: round2(visible.reduce((s, p) => s + (Number(p.weight) || 0), 0)),
-    total: round2(visible.reduce((s, p) => s + (Number(p.total_usd) || 0), 0)),
-    unpriced: visible.filter((p) => !(Number(p.total_usd) > 0)).length,
+  // Total koli « Disponible » yo SÈLMAN (pa Reçu à Miami, pa En transit, pa Facturé, pa Livré), swiv filtè yo.
+  const disponibles = visible.filter((p) => p.status === "Disponible");
+  const dispo = {
+    count: disponibles.length,
+    lbs: round2(disponibles.reduce((s, p) => s + (Number(p.weight) || 0), 0)),
+    total: round2(disponibles.reduce((s, p) => s + (Number(p.total_usd) || 0), 0)),
+    unpriced: disponibles.filter((p) => !(Number(p.total_usd) > 0)).length,
   };
   const filtered = Boolean(search.trim() || statusF || dateF || specialF || minWeight || maxWeight);
 
@@ -592,13 +593,19 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
               <FileText size={14} /> Voir les factures{invs.length ? ` (${invs.length})` : ""}
             </Link>
           )}
-          {/* Total koli aktif yo sèlman (pa koli livré yo) — toujou parèt anba adwat. */}
-          <p className="text-right text-[11px] text-mute tabular-nums">
-            {filtered ? "Colis actifs filtrés" : "Colis actifs"} : <b className="text-ink">{actifs.count}</b>
-            {" · "}<b className="text-ink">{actifs.lbs.toFixed(2)} lb</b>
-            {" · "}<b className="text-ink">{usd(actifs.total)}</b>
-            {actifs.unpriced > 0 && <span> · {actifs.unpriced} sans prix (hors montant)</span>}
-          </p>
+          {/* Total koli Disponible yo — 3 ti kaz kole, toujou parèt anba adwat. */}
+          <div className="flex flex-col items-end gap-1">
+            <p className="text-[11px] font-semibold text-mute">Colis disponibles{filtered ? " · filtrés" : ""}</p>
+            <dl className="inline-grid grid-cols-[repeat(3,auto)] overflow-hidden rounded-lg border border-[#dedbd3] bg-white text-left">
+              {([["Colis", String(dispo.count)], ["Poids", `${dispo.lbs.toFixed(2)} lb`], ["Montant", usd(dispo.total)]] as const).map(([label, value], i) => (
+                <div key={label} className={`px-3 py-1.5 ${i ? "border-l border-[#dedbd3]" : ""}`}>
+                  <dt className="text-[10px] font-semibold text-mute">{label}</dt>
+                  <dd className="whitespace-nowrap text-sm font-bold tabular-nums text-ink">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            {dispo.unpriced > 0 && <p className="text-[11px] text-mute">{dispo.unpriced} sans prix (hors montant)</p>}
+          </div>
         </div>
       </section>
 

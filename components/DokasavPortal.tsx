@@ -495,9 +495,9 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
   const statusOptions = Array.from(new Set([...listed.map((p) => statusLabel(p.status)), flt.status].filter(Boolean))).sort((a, b) => a.localeCompare(b, "fr"));
   const monthOptions = Array.from(new Set([...listed.map((p) => monthKey(dateOf(p))), flt.month].filter(Boolean))).sort().reverse();
   const setF = (key: keyof ParcelFilter) => (e: { target: { value: string } }) => setFlt((f) => ({ ...f, [key]: e.target.value }));
-  // Total des colis EN COURS seulement (les colis remis n'y sont pas) ; suit le filtre de l'onglet Colis.
+  // Total des colis « Disponible » SEULEMENT (ni en route, ni facturés, ni remis) ; suit le filtre de l'onglet Colis.
   const activeFiltered = tab === "colis" && activeFilters.length > 0;
-  const activeTotals = parcelTotals(activeFiltered ? shownParcels : current);
+  const dispoTotals = parcelTotals((activeFiltered ? shownParcels : current).filter((p) => p.status === "Disponible"));
 
   return (
     <section className="space-y-4">
@@ -673,13 +673,19 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
         )) : <Empty>Aucun paiement.</Empty>)}
       </div>
 
-      {/* Total des colis en cours (pas les colis remis) : une ligne discrète, en bas à droite, toujours affichée. */}
-      <p className="!mt-1.5 text-right text-[14px] tabular-nums text-[#5B6675]">
-        {activeFiltered ? "Colis en cours filtrés" : "Colis en cours"} : <b className="text-[#1D2733]">{activeTotals.count}</b>
-        {" · "}<b className="text-[#1D2733]">{lb(activeTotals.lbs)}</b>
-        {" · "}<b className="text-[#1D2733]">{usd(activeTotals.usd)}</b>
-        {activeTotals.unpriced > 0 && <span> · {activeTotals.unpriced} sans prix (hors montant)</span>}
-      </p>
+      {/* Total des colis disponibles : 3 cases jointes, en bas à droite, toujours affiché. */}
+      <div className="!mt-2 flex flex-col items-end gap-1">
+        <p className="text-[13px] font-semibold text-[#5B6675]">Colis disponibles{activeFiltered ? " · filtrés" : ""}</p>
+        <dl className="inline-grid grid-cols-[repeat(3,auto)] rounded-[3px] border border-[#B8BEC6] bg-white">
+          {([["Colis", String(dispoTotals.count)], ["Poids", lb(dispoTotals.lbs)], ["Montant", usd(dispoTotals.usd)]] as const).map(([label, value], i) => (
+            <div key={label} className={cn("px-3.5 py-2", i > 0 && "border-l border-[#D3D8DE]")}>
+              <dt className="text-[13px] text-[#5B6675]">{label}</dt>
+              <dd className="whitespace-nowrap text-[17px] font-bold tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {dispoTotals.unpriced > 0 && <p className="text-[13px] text-[#5B6675]">{dispoTotals.unpriced} sans prix (hors montant)</p>}
+      </div>
 
       {dialog === "deliver" && <DeliverDialog parcels={counter} invoices={detail.invoices} onClose={() => setDialog(null)} onDone={finish} />}
       {dialog === "pay" && <PayDialog invoices={openInvoices} onClose={() => setDialog(null)} onDone={finish} />}
