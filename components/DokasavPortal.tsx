@@ -495,9 +495,9 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
   const statusOptions = Array.from(new Set([...listed.map((p) => statusLabel(p.status)), flt.status].filter(Boolean))).sort((a, b) => a.localeCompare(b, "fr"));
   const monthOptions = Array.from(new Set([...listed.map((p) => monthKey(dateOf(p))), flt.month].filter(Boolean))).sort().reverse();
   const setF = (key: keyof ParcelFilter) => (e: { target: { value: string } }) => setFlt((f) => ({ ...f, [key]: e.target.value }));
-  const shownTotals = parcelTotals(shownParcels);
-  const summary = [["En cours", parcelTotals(current)], ["Remis", parcelTotals(delivered)], ["Total", parcelTotals(live)]] as const;
-  const unpricedAll = summary[2][1].unpriced;
+  // Total des colis EN COURS seulement (les colis remis n'y sont pas) ; suit le filtre de l'onglet Colis.
+  const activeFiltered = tab === "colis" && activeFilters.length > 0;
+  const activeTotals = parcelTotals(activeFiltered ? shownParcels : current);
 
   return (
     <section className="space-y-4">
@@ -628,12 +628,6 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
           )}
           </div>
         )) : <Empty>{listed.length ? "Aucun colis ne correspond aux filtres." : tab === "colis" ? "Aucun colis en cours." : "Aucun colis remis."}</Empty>)}
-        {(tab === "colis" || tab === "historique") && shownParcels.length > 0 && (
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t-2 border-[#1D2733] bg-[#EEF0F3] px-4 py-2.5 font-bold sm:px-5">
-            <span>Total · {shownTotals.count} colis{activeFilters.length ? " filtrés" : ""}</span>
-            <span className="tabular-nums">{lb(shownTotals.lbs)} · {usd(shownTotals.usd)}{shownTotals.unpriced ? <span className="font-semibold text-[#5B6675]"> · {shownTotals.unpriced} sans prix</span> : null}</span>
-          </div>
-        )}
         {tab === "colis" && archived.length > 0 && (
           <div className="border-t border-[#D3D8DE]">
             <button type="button" onClick={() => setShowArchived((v) => !v)} className="h-12 w-full px-4 text-left font-bold text-[#5B6675] sm:px-5">{showArchived ? "Masquer" : "Voir"} les colis archivés · {archived.length}</button>
@@ -679,30 +673,13 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
         )) : <Empty>Aucun paiement.</Empty>)}
       </div>
 
-      {/* Totaux des colis du client : toujours affichés en bas, quel que soit l'onglet ou le filtre. */}
-      <Panel title="Colis du client" count={archived.length ? `sans les ${archived.length} colis archivés` : undefined}>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[340px] border-separate border-spacing-0 tabular-nums">
-            <thead><tr className="text-left text-[13px] text-[#3B4654]">
-              <th scope="col" className={TH}><span className="sr-only">Groupe</span></th>
-              <th scope="col" className={cn(TH, "text-right")}>Colis</th>
-              <th scope="col" className={cn(TH, "text-right")}>Poids</th>
-              <th scope="col" className={cn(TH, "text-right")}>Montant</th>
-            </tr></thead>
-            <tbody>{summary.map(([label, s]) => (
-              <tr key={label} className={label === "Total" ? "bg-[#EEF0F3] font-bold" : "even:bg-[#F7F8FA]"}>
-                <th scope="row" className={cn(TD, "text-left", label === "Total" ? "font-bold" : "font-medium")}>{label}</th>
-                <td className={cn(TD, "text-right")}>{s.count}</td>
-                <td className={cn(TD, "text-right")}>{lb(s.lbs)}</td>
-                <td className={cn(TD, "text-right")}>{usd(s.usd)}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
-        {unpricedAll > 0 && (
-          <p className="px-3 py-2 text-[13px] text-[#5B6675]">{unpricedAll} colis sans prix : comptés dans le nombre et le poids, pas dans le montant.</p>
-        )}
-      </Panel>
+      {/* Total des colis en cours (pas les colis remis) : une ligne discrète, en bas à droite, toujours affichée. */}
+      <p className="!mt-1.5 text-right text-[14px] tabular-nums text-[#5B6675]">
+        {activeFiltered ? "Colis en cours filtrés" : "Colis en cours"} : <b className="text-[#1D2733]">{activeTotals.count}</b>
+        {" · "}<b className="text-[#1D2733]">{lb(activeTotals.lbs)}</b>
+        {" · "}<b className="text-[#1D2733]">{usd(activeTotals.usd)}</b>
+        {activeTotals.unpriced > 0 && <span> · {activeTotals.unpriced} sans prix (hors montant)</span>}
+      </p>
 
       {dialog === "deliver" && <DeliverDialog parcels={counter} invoices={detail.invoices} onClose={() => setDialog(null)} onDone={finish} />}
       {dialog === "pay" && <PayDialog invoices={openInvoices} onClose={() => setDialog(null)} onDone={finish} />}
