@@ -13,6 +13,10 @@ export default function GlobalError({ error, reset }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  // React ap mache (paj sa a parèt) : lib/asset-recovery.ts pa dwe rechaje paj la
+  // paske l kwè app la pa janm demare. Bouton « Réessayer » la se li ki pou sèvi.
+  useEffect(() => { (window as Window & { __standaBooted?: boolean }).__standaBooted = true; }, []);
+
   useEffect(() => {
     // Fòm `if (DSN) { import() }` (pa `if (!DSN) return`) : sèl fòm webpack retire nèt.
     if (process.env.NEXT_PUBLIC_SENTRY_DSN) {

@@ -80,6 +80,13 @@ export default function PwaManager() {
   };
 
   /**
+   * App la demare (React monte layout rasin lan). lib/asset-recovery.ts li siyal sa a:
+   * apre l, yon fichye JS ki echwe (prechajman yon lyen, modil a la demann) pa janm
+   * fè paj la rechaje; anvan l (20 s apre chajman), paj la konsidere kase.
+   */
+  useEffect(() => { (window as Window & { __standaBooted?: boolean }).__standaBooted = true; }, []);
+
+  /**
    * Ansyen SW sou tout sit la (scope « / ») : li te retire sèlman sou paj PWA yo
    * (espace client, remise, réception, affilié). Yon tablèt admin ki pa janm louvri
    * paj sa yo te ka kenbe l, epi li t ap entèsepte CSS/JS paj admin yo. Kounye a

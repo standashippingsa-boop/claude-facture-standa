@@ -106,13 +106,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="ht" translate="no" className="notranslate" suppressHydrationWarning>
       <head>
+        {/* PAGE SANS MISE EN PAGE — si la feuille de style ou un fichier JS n'arrive pas (connexion
+            instable, cache abîmé, onglet ouvert avant un déploiement), la page se répare toute seule.
+            Voir lib/asset-recovery.ts et le témoin --standa-css dans app/globals.css. Production
+            seulement : en développement, les fichiers changent sans cesse de contenu. */}
+        {process.env.NODE_ENV === "production" && <script dangerouslySetInnerHTML={{ __html: ASSET_RECOVERY_SCRIPT }} />}
         {/* MODE SOMBRE — appliqué avant l'affichage (pas de flash blanc). Réglage : localStorage « standa:theme »
             = auto (suit le téléphone, par défaut) | dark | light. Les couleurs sombres sont générées par
             scripts/postcss-dark-mode.cjs. */}
-        {/* PAGE SANS MISE EN PAGE — si la feuille de style ou un fichier JS n'arrive pas (connexion
-            instable, cache abîmé, onglet ouvert avant un déploiement), la page se répare toute seule.
-            Voir lib/asset-recovery.ts et le témoin --standa-css dans app/globals.css. */}
-        <script dangerouslySetInnerHTML={{ __html: ASSET_RECOVERY_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: "(function(){try{var m=window.matchMedia('(prefers-color-scheme: dark)');var apply=function(){var t='auto';try{t=localStorage.getItem('standa:theme')||'auto'}catch(e){}var d=t==='dark'||(t==='auto'&&m.matches);document.documentElement.classList.toggle('dark',d);};apply();window.__standaApplyTheme=apply;if(m.addEventListener)m.addEventListener('change',apply);}catch(e){}})();" }} />
         {/*
           FRONTIÈRE SITE / APPLICATION — kouri trè bonè, anvan React monte,
