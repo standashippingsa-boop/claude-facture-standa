@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, BarChart3, Check, Truck, FileText, Home, KeyRound, LogOut, Package, Pencil, Plus, Printer, ReceiptText, RefreshCw, Search, Settings, UserPlus, Users, Wallet, X
+  ArrowLeft, BarChart3, Check, ChevronDown, Filter, Truck, FileText, Home, KeyRound, LogOut, Package, Pencil, Plus, Printer, ReceiptText, RefreshCw, Search, Settings, UserPlus, Users, Wallet, X
 } from "@/components/icons";
 import { WhatsAppIcon } from "@/components/site/BrandIcons";
 import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
@@ -101,8 +101,9 @@ async function api<T>(method: "GET" | "POST", query = "", body?: unknown): Promi
 const STATUS_TONE: Record<string, string> = {
   "Disponible": "bg-emerald-100 text-emerald-800", "Facturé": "bg-amber-100 text-amber-900", "Livré": "bg-slate-200 text-slate-700",
 };
+const statusLabel = (status: string) => status === "Disponible" || status === "Facturé" ? "Au comptoir" : status;
 const StatusTag = ({ status }: { status: string }) =>
-  <span className={cn("inline-block rounded-[3px] px-2.5 py-0.5 text-[13px] font-bold", STATUS_TONE[status] ?? "bg-sky-100 text-sky-900")}>{status === "Disponible" || status === "Facturé" ? "Au comptoir" : status}</span>;
+  <span className={cn("inline-block rounded-[3px] px-2.5 py-0.5 text-[13px] font-bold", STATUS_TONE[status] ?? "bg-sky-100 text-sky-900")}>{statusLabel(status)}</span>;
 
 export default function DokasavPortal() {
   const router = useRouter();
@@ -366,8 +367,44 @@ function ClientLine({ c, onOpen }: { c: ClientRow; onOpen: () => void }) {
 
 /* ───────────────────────── Dossier d'un client ───────────────────────── */
 
+/* Filtre des colis d'un client : un seul bouton « Filtrer » ouvre les critères. */
+type ParcelFilter = { q: string; status: string; month: string; kind: string; min: string; max: string };
+const NO_FILTER: ParcelFilter = { q: "", status: "", month: "", kind: "", min: "", max: "" };
+const FILTER_KEYS = Object.keys(NO_FILTER) as (keyof ParcelFilter)[];
+const FILTER_NAME: Record<keyof ParcelFilter, string> = { q: "Recherche", status: "Statut", month: "Mois", kind: "Type", min: "Poids min.", max: "Poids max." };
+const MONTH_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Port-au-Prince", year: "numeric", month: "2-digit" });
+const monthKey = (iso?: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : MONTH_FMT.format(d).slice(0, 7);
+};
+const monthLabel = (key: string) => {
+  const [y, m] = key.split("-").map(Number);
+  return y && m ? new Intl.DateTimeFormat("fr-FR", { timeZone: "UTC", month: "long", year: "numeric" }).format(new Date(Date.UTC(y, m - 1, 15))) : key;
+};
+const FILTER_TEXT: Record<keyof ParcelFilter, (v: string) => string> = {
+  q: (v) => `« ${v} »`, status: (v) => v, month: monthLabel, kind: (v) => v === "special" ? "Colis spéciaux" : "Colis normaux",
+  min: (v) => `${v} lb et plus`, max: (v) => `${v} lb au plus`,
+};
+/** Poids saisi (« 2,5 » ou « 2.5 ») ; vide ou illisible → pas de limite. */
+const lbLimit = (raw: string) => { const n = Number(raw.trim().replace(",", ".")); return raw.trim() && Number.isFinite(n) ? n : null; };
+/** Nombre, poids et montant d'une liste de colis. Un colis sans prix affiche « — » : il ne compte pas dans le montant. */
+function parcelTotals(list: Parcel[]) {
+  const priced = list.filter((p) => Number(p.price_usd) > 0);
+  return {
+    count: list.length,
+    lbs: list.reduce((t, p) => t + (Number(p.weight) || 0), 0),
+    usd: priced.reduce((t, p) => t + Number(p.price_usd) + (Number(p.tax_usd) || 0), 0),
+    unpriced: list.length - priced.length,
+  };
+}
+const FILTER_INPUT = "h-11 w-full rounded-[3px] border border-[#AEB6C0] bg-white px-3 text-[15px] outline-none focus:border-[#0B6E4F]";
+
 function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: string; autoAction?: "pay" | "deliver"; onBack: () => void; onEdit: (client: ClientRow) => void; onChanged: () => void }) {
   const [detail, setDetail] = useState<Detail | null>(null);
+  const [flt, setFlt] = useState<ParcelFilter>(NO_FILTER);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterBtn = useRef<HTMLButtonElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [tab, setTab] = useState<"colis" | "factures" | "paiements" | "historique">("colis");
   const [dialog, setDialog] = useState<"pay" | "deliver" | "vip" | "tax" | null>(null);
@@ -433,6 +470,34 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
 
   const taxable = live.filter((p) => !lockedParcel(p));
   const tabs = [["colis", `Colis · ${current.length}`], ["factures", `Factures · ${detail.invoices.length}`], ["paiements", `Paiements · ${detail.payments.length}`], ["historique", `Remis · ${delivered.length}`]] as const;
+  const switchTab = (key: typeof tab) => { if (key === tab) return; setTab(key); setFlt(NO_FILTER); setFilterOpen(false); };
+  const closeFilter = () => { setFilterOpen(false); filterBtn.current?.focus(); };
+
+  // Liste de l'onglet Colis / Remis, puis le filtre choisi (date affichée : arrivée, ou remise dans « Remis »).
+  const listed = tab === "historique" ? delivered : current;
+  const dateOf = (p: Parcel) => tab === "historique" ? p.delivered_at : p.created_at;
+  const query = flt.q.trim().toLowerCase();
+  const minLb = lbLimit(flt.min), maxLb = lbLimit(flt.max);
+  // Un poids illisible ne filtre rien : il ne compte pas comme filtre actif.
+  const activeFilters = FILTER_KEYS.filter((k) => k === "min" ? minLb !== null : k === "max" ? maxLb !== null : flt[k].trim() !== "");
+  const shownParcels = listed.filter((p) => {
+    if (query && ![p.tracking, p.content, p.invoice_number].some((v) => String(v ?? "").toLowerCase().includes(query))) return false;
+    if (flt.status && statusLabel(p.status) !== flt.status) return false;
+    if (flt.month && monthKey(dateOf(p)) !== flt.month) return false;
+    const special = Boolean(p.special || p.special_pending);
+    if (flt.kind === "special" && !special) return false;
+    if (flt.kind === "normal" && special) return false;
+    if (minLb !== null && (Number(p.weight) || 0) < minLb) return false;
+    if (maxLb !== null && (Number(p.weight) || 0) > maxLb) return false;
+    return true;
+  });
+  // La valeur choisie reste dans la liste même si plus aucun colis ne la porte (sinon le filtre serait actif mais invisible).
+  const statusOptions = Array.from(new Set([...listed.map((p) => statusLabel(p.status)), flt.status].filter(Boolean))).sort((a, b) => a.localeCompare(b, "fr"));
+  const monthOptions = Array.from(new Set([...listed.map((p) => monthKey(dateOf(p))), flt.month].filter(Boolean))).sort().reverse();
+  const setF = (key: keyof ParcelFilter) => (e: { target: { value: string } }) => setFlt((f) => ({ ...f, [key]: e.target.value }));
+  const shownTotals = parcelTotals(shownParcels);
+  const summary = [["En cours", parcelTotals(current)], ["Remis", parcelTotals(delivered)], ["Total", parcelTotals(live)]] as const;
+  const unpricedAll = summary[2][1].unpriced;
 
   return (
     <section className="space-y-4">
@@ -471,18 +536,75 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
       <div className="overflow-hidden rounded-[3px] border border-[#B8BEC6] bg-white">
         <div className="flex overflow-x-auto border-b border-[#D3D8DE] px-2" role="tablist">
           {tabs.map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => switchTab(key)}
               className={cn("h-12 shrink-0 border-b-[3px] px-4 text-[15px] font-bold", tab === key ? "border-[#0B6E4F] text-[#1D2733]" : "border-transparent text-[#5B6675]")}>{label}</button>
           ))}
         </div>
 
-        {tab === "colis" && taxable.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-[#D3D8DE] px-4 py-2.5 sm:px-5">
-            <span className="min-w-0 flex-1 text-[14px] text-[#5B6675]">Touchez un colis pour corriger son poids, son prix, sa taxe ou le marquer spécial.</span>
-            <button type="button" onClick={() => setDialog("tax")} className="inline-flex h-11 items-center gap-2 rounded-[3px] border border-[#AEB6C0] px-4 font-bold hover:bg-[#F2F4F6]">Mettre une taxe</button>
+        {(tab === "colis" || tab === "historique") && listed.length > 0 && (
+          <div className="space-y-2.5 border-b border-[#D3D8DE] px-4 py-2.5 sm:px-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button ref={filterBtn} type="button" onClick={() => setFilterOpen((v) => !v)} aria-expanded={filterOpen} aria-controls="dk-parcel-filter"
+                className={cn("inline-flex h-11 items-center gap-2 rounded-[3px] border px-4 font-bold hover:bg-[#F2F4F6]", activeFilters.length ? "border-[#0B6E4F] text-[#0B6E4F]" : "border-[#AEB6C0]")}>
+                <Filter size={16} />Filtrer{activeFilters.length ? ` · ${activeFilters.length}` : ""}
+                <ChevronDown size={16} className={cn("transition-transform", filterOpen && "rotate-180")} />
+              </button>
+              {activeFilters.length > 0 && (
+                <button type="button" onClick={() => setFlt(NO_FILTER)} className="h-11 px-2 font-bold text-[#5B6675] hover:text-[#1D2733] hover:underline">Effacer</button>
+              )}
+              <span className="min-w-0 flex-1 text-[14px] text-[#5B6675]">{tab === "colis" && taxable.length > 0 ? "Touchez un colis pour corriger son poids, son prix, sa taxe ou le marquer spécial." : ""}</span>
+              {tab === "colis" && taxable.length > 0 && (
+                <button type="button" onClick={() => setDialog("tax")} className="inline-flex h-11 items-center gap-2 rounded-[3px] border border-[#AEB6C0] px-4 font-bold hover:bg-[#F2F4F6]">Mettre une taxe</button>
+              )}
+            </div>
+            {!filterOpen && activeFilters.length > 0 && (
+              <ul className="flex flex-wrap gap-1.5" aria-label="Filtres actifs">
+                {activeFilters.map((k) => (
+                  <li key={k} className="inline-flex items-center gap-1 rounded-[3px] border border-[#AEB6C0] bg-[#F7F8FA] py-0.5 pl-2.5 pr-0.5 text-[14px]">
+                    <span className="text-[#5B6675]">{FILTER_NAME[k]} :</span>
+                    <b className="max-w-[14rem] truncate">{FILTER_TEXT[k](flt[k].trim())}</b>
+                    <button type="button" onClick={() => { setFlt((f) => ({ ...f, [k]: "" })); filterBtn.current?.focus(); }} aria-label={`Retirer le filtre ${FILTER_NAME[k]}`}
+                      className="grid h-9 w-9 place-items-center rounded-[3px] text-[#5B6675] hover:bg-[#E3E7EB] hover:text-[#1D2733]"><X size={14} /></button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {/* Toujours dans la page (aria-controls) ; « hidden » le cache quand il est fermé. */}
+            <div id="dk-parcel-filter" hidden={!filterOpen} onKeyDown={(e) => { if (e.key === "Escape") closeFilter(); }}
+              className={cn("gap-3 rounded-[3px] border border-[#D3D8DE] bg-[#F7F8FA] p-3 sm:grid-cols-2 lg:grid-cols-3", filterOpen ? "grid" : "hidden")}>
+              <Field label="Recherche"><input className={FILTER_INPUT} value={flt.q} onChange={setF("q")} placeholder="Suivi, contenu ou facture" /></Field>
+              {(statusOptions.length > 1 || flt.status !== "") && (
+                <Field label="Statut">
+                  <select className={FILTER_INPUT} value={flt.status} onChange={setF("status")}>
+                    <option value="">Tous</option>
+                    {statusOptions.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </Field>
+              )}
+              <Field label={tab === "historique" ? "Mois de remise" : "Mois d’arrivée"}>
+                <select className={FILTER_INPUT} value={flt.month} onChange={setF("month")}>
+                  <option value="">Tous</option>
+                  {monthOptions.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+                </select>
+              </Field>
+              <Field label="Type">
+                <select className={FILTER_INPUT} value={flt.kind} onChange={setF("kind")}>
+                  <option value="">Tous</option>
+                  <option value="special">Colis spéciaux</option>
+                  <option value="normal">Colis normaux</option>
+                </select>
+              </Field>
+              <Field label="Poids min. (lb)"><input className={FILTER_INPUT} value={flt.min} onChange={setF("min")} inputMode="decimal" placeholder="0" /></Field>
+              <Field label="Poids max. (lb)"><input className={FILTER_INPUT} value={flt.max} onChange={setF("max")} inputMode="decimal" placeholder="—" /></Field>
+              <div className="flex justify-end sm:col-span-2 lg:col-span-3">
+                <button type="button" onClick={closeFilter} className="h-11 rounded-[3px] bg-[#0B6E4F] px-5 font-bold text-white hover:bg-[#09593F]">
+                  Voir {shownParcels.length} colis
+                </button>
+              </div>
+            </div>
           </div>
         )}
-        {(tab === "colis" || tab === "historique") && ((tab === "colis" ? current : delivered).length ? (tab === "colis" ? current : delivered).map((p) => (
+        {(tab === "colis" || tab === "historique") && (shownParcels.length ? shownParcels.map((p) => (
           <div key={p.id} className="flex items-stretch border-t border-[#D3D8DE] first:border-t-0">
           <button type="button" onClick={() => setParcel(p)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left hover:bg-[#F2F4F6] sm:px-5">
             <div className="min-w-0 flex-1">
@@ -505,7 +627,13 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
             </button>
           )}
           </div>
-        )) : <Empty>{tab === "colis" ? "Aucun colis en cours." : "Aucun colis remis."}</Empty>)}
+        )) : <Empty>{listed.length ? "Aucun colis ne correspond aux filtres." : tab === "colis" ? "Aucun colis en cours." : "Aucun colis remis."}</Empty>)}
+        {(tab === "colis" || tab === "historique") && shownParcels.length > 0 && (
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t-2 border-[#1D2733] bg-[#EEF0F3] px-4 py-2.5 font-bold sm:px-5">
+            <span>Total · {shownTotals.count} colis{activeFilters.length ? " filtrés" : ""}</span>
+            <span className="tabular-nums">{lb(shownTotals.lbs)} · {usd(shownTotals.usd)}{shownTotals.unpriced ? <span className="font-semibold text-[#5B6675]"> · {shownTotals.unpriced} sans prix</span> : null}</span>
+          </div>
+        )}
         {tab === "colis" && archived.length > 0 && (
           <div className="border-t border-[#D3D8DE]">
             <button type="button" onClick={() => setShowArchived((v) => !v)} className="h-12 w-full px-4 text-left font-bold text-[#5B6675] sm:px-5">{showArchived ? "Masquer" : "Voir"} les colis archivés · {archived.length}</button>
@@ -550,6 +678,31 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
           </div>
         )) : <Empty>Aucun paiement.</Empty>)}
       </div>
+
+      {/* Totaux des colis du client : toujours affichés en bas, quel que soit l'onglet ou le filtre. */}
+      <Panel title="Colis du client" count={archived.length ? `sans les ${archived.length} colis archivés` : undefined}>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[340px] border-separate border-spacing-0 tabular-nums">
+            <thead><tr className="text-left text-[13px] text-[#3B4654]">
+              <th scope="col" className={TH}><span className="sr-only">Groupe</span></th>
+              <th scope="col" className={cn(TH, "text-right")}>Colis</th>
+              <th scope="col" className={cn(TH, "text-right")}>Poids</th>
+              <th scope="col" className={cn(TH, "text-right")}>Montant</th>
+            </tr></thead>
+            <tbody>{summary.map(([label, s]) => (
+              <tr key={label} className={label === "Total" ? "bg-[#EEF0F3] font-bold" : "even:bg-[#F7F8FA]"}>
+                <th scope="row" className={cn(TD, "text-left", label === "Total" ? "font-bold" : "font-medium")}>{label}</th>
+                <td className={cn(TD, "text-right")}>{s.count}</td>
+                <td className={cn(TD, "text-right")}>{lb(s.lbs)}</td>
+                <td className={cn(TD, "text-right")}>{usd(s.usd)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        {unpricedAll > 0 && (
+          <p className="px-3 py-2 text-[13px] text-[#5B6675]">{unpricedAll} colis sans prix : comptés dans le nombre et le poids, pas dans le montant.</p>
+        )}
+      </Panel>
 
       {dialog === "deliver" && <DeliverDialog parcels={counter} invoices={detail.invoices} onClose={() => setDialog(null)} onDone={finish} />}
       {dialog === "pay" && <PayDialog invoices={openInvoices} onClose={() => setDialog(null)} onDone={finish} />}

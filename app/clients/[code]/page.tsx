@@ -145,6 +145,23 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
   const lastInvoiceAt = invs.reduce((latest, i) => String(i.created_at ?? "") > latest ? String(i.created_at) : latest, "");
   const nonFacture = round2(visible.filter((p) => p.status === "Disponible")
     .reduce((s, p) => s + p.price_usd + p.tax_usd, 0));
+  // Total yon lis koli: kantite, pwa ak lajan (pri + taks). Koli san pri yo konte apa.
+  const sumOf = (list: Pkg[]) => ({
+    count: list.length,
+    lbs: round2(list.reduce((s, p) => s + (Number(p.weight) || 0), 0)),
+    price: round2(list.reduce((s, p) => s + (Number(p.price_usd) || 0), 0)),
+    tax: round2(list.reduce((s, p) => s + (Number(p.tax_usd) || 0), 0)),
+    total: round2(list.reduce((s, p) => s + (Number(p.total_usd) || 0), 0)),
+    unpriced: list.filter((p) => !(Number(p.total_usd) > 0)).length,
+  });
+  const shown = sumOf(visible);
+  const filtered = Boolean(search.trim() || statusF || dateF || specialF || minWeight || maxWeight);
+  const summaryRows = [
+    ["Actifs", sumOf(pkgs.filter((p) => p.status !== "Livré"))],
+    ["Livrés", sumOf(livres)],
+    ["Total", sumOf(pkgs)],
+  ] as const;
+  const unpricedAll = summaryRows[2][1].unpriced;
 
   // ===== Aktivite pa mwa — menm dat ak grafik dashboard la (resepsyon Miami, sinon antre nan sistèm nan) =====
   const activitySeries = bucketByMonth(pkgs.map((p) => p.received_at ?? (p as { created_at?: string }).created_at ?? p.created_date), 12, pkgs.map((p) => p.weight));
@@ -564,25 +581,66 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
             );
             })}
           </tbody>
+          {visible.length > 0 && (
+            <tfoot>
+              <tr className="bg-mist font-semibold [&>td]:border-t-2 [&>td]:!border-t-[#141414]">
+                <td className="tdc" />
+                <td className="tdc whitespace-nowrap" colSpan={3}>Total · {shown.count} colis{filtered ? " filtrés" : ""}</td>
+                <td className="tdc text-right tabular-nums">{shown.lbs.toFixed(2)}</td>
+                <td className="tdc" />
+                <td className="tdc text-right tabular-nums">{usd(shown.price)}</td>
+                <td className="tdc text-right tabular-nums">{shown.tax > 0 ? usd(shown.tax) : <span className="text-slate-300">·</span>}</td>
+                <td className="tdc text-right tabular-nums font-bold">{usd(shown.total)}</td>
+                <td className="tdc" colSpan={2} />
+              </tr>
+            </tfoot>
+          )}
         </table>
       </section>
 
       {/* ===== Fakti: yon bouton ki mennen sou paj Factures la, filtre sou kliyan sa a
           (voir, PDF, paiement, clôture — tout aksyon fakti yo rete yon sèl kote). ===== */}
-      <section className="card p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xs font-bold text-navy uppercase tracking-wide">Factures du client</h2>
-          <p className="mt-1 text-sm text-slate-600">
-            {invs.length
-              ? <>{invs.length} facture{invs.length > 1 ? "s" : ""} · {usd(totalFacture)} au total{lastInvoiceAt ? ` · dernière le ${dateFr(lastInvoiceAt)}` : ""}</>
-              : "Aucune facture pour ce client."}
-          </p>
+      <section className="card p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xs font-bold text-navy uppercase tracking-wide">Factures du client</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              {invs.length
+                ? <>{invs.length} facture{invs.length > 1 ? "s" : ""} · {usd(totalFacture)} au total{lastInvoiceAt ? ` · dernière le ${dateFr(lastInvoiceAt)}` : ""}</>
+                : "Aucune facture pour ce client."}
+            </p>
+          </div>
+          {client?.customer_code && (
+            <Link href={`/invoices?client=${encodeURIComponent(client.customer_code)}`} className="btn">
+              <FileText size={14} /> Voir les factures{invs.length ? ` (${invs.length})` : ""}
+            </Link>
+          )}
         </div>
-        {client?.customer_code && (
-          <Link href={`/invoices?client=${encodeURIComponent(client.customer_code)}`} className="btn">
-            <FileText size={14} /> Voir les factures{invs.length ? ` (${invs.length})` : ""}
-          </Link>
-        )}
+        {/* Total koli kliyan an — toujou parèt, menm lè gen filtè (li pa swiv filtè yo). */}
+        <div className="overflow-x-auto border-t border-line pt-3">
+          <h3 className="text-xs font-bold text-navy uppercase tracking-wide mb-2">Colis du client</h3>
+          <table className="w-full max-w-xl text-xs">
+            <thead><tr>
+              <th className="thc" scope="col"><span className="sr-only">Groupe</span></th>
+              <th className="thc text-right" scope="col">Colis</th>
+              <th className="thc text-right" scope="col">Poids (lb)</th>
+              <th className="thc text-right" scope="col">Montant</th>
+            </tr></thead>
+            <tbody>
+              {summaryRows.map(([label, s]) => (
+                <tr key={label} className={label === "Total" ? "bg-mist font-bold" : ""}>
+                  <th className={`tdc text-left ${label === "Total" ? "font-bold" : "font-semibold"}`} scope="row">{label}</th>
+                  <td className="tdc text-right tabular-nums">{s.count}</td>
+                  <td className="tdc text-right tabular-nums">{s.lbs.toFixed(2)}</td>
+                  <td className="tdc text-right tabular-nums">{usd(s.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {unpricedAll > 0 && (
+            <p className="mt-1.5 text-[11px] text-mute">{unpricedAll} colis sans prix (pas encore tarifé{unpricedAll > 1 ? "s" : ""}) : comptés dans le nombre et le poids, pas dans le montant.</p>
+          )}
+        </div>
       </section>
 
       {/* ===== Modal: apèsi Import PDF pou kliyan sa a ===== */}

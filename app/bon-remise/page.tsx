@@ -300,7 +300,8 @@ export default function BonRemisePage() {
             resultCount={filtered.length} onClear={clearFilters}
             selection={{ selectedCount: filteredSelectedCount, allSelected: allFilteredSelected, onToggleAll: toggleAll, label: "Sélectionner les colis filtrés" }}
             fields={[
-              { key: "ville", label: "Ville", type: "select", value: ville, onChange: setVille, options: villes.map((value) => ({ value, label: value })) },
+              // Vil destinasyon bordereau a (obligatwa pou kreye l) : toujou vizib.
+              { key: "ville", label: "Ville", type: "select", value: ville, onChange: setVille, options: villes.map((value) => ({ value, label: value })), pinned: true },
               { key: "client", label: "Code client", type: "select", value: customerF, onChange: setCustomerF, options: customerOptions },
               { key: "status", label: "Statut", type: "select", value: statusF, onChange: setStatusF, options: statusOptions },
               { key: "date", label: "Date", type: "text", value: dateF, onChange: setDateF, placeholder: "2026-09" },
