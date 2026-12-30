@@ -66,7 +66,7 @@ import { getChallengeMe, type ChallengeMe } from "@/lib/challenge";
 import AddressGuide from "@/components/site/AddressGuide";
 import { ClientLogisticsDashboard, ClientTrackingDetails } from "@/components/ClientLogisticsDashboard";
 
-import { useNoticeToast } from "@/lib/notify";
+import { notify, useNoticeToast } from "@/lib/notify";
 import PwaInstallButton from "@/components/PwaInstallButton";
 type View = "home" | "disponibles" | "colisFactures" | "receptions" | "factures" | "historique" | "retraits" | "notifications" | "adresse" | "calc" | "infos" | "guideAdresse" | "challenge";
 type NoticeKind = "available" | "invoice" | "pickup" | "shipment" | "announce";
@@ -203,7 +203,6 @@ export default function EspaceClientPage() {
   // on ne les réactive plus automatiquement à l'ouverture de l'app.
   const [pushOptOut, setPushOptOut] = useState(false);
   const { theme, setTheme } = useTheme();
-  const [retraitConfirmedCount, setRetraitConfirmedCount] = useState<number | null>(null);
 
   // Un seul chargement à la fois : sur un réseau lent, les rechargements
   // automatiques ne s'empilent plus (c'était la cause des écrans figés).
@@ -400,15 +399,15 @@ export default function EspaceClientPage() {
     if (!client || !sel.size) return;
     // GAD: sèlman koli "Disponible" ka antre nan yon demann retrait.
     const chosen = pkgs.filter((p) => sel.has(p.id) && p.status === "Disponible");
-    if (!chosen.length) { setMsg("Seuls les colis disponibles peuvent être ajoutés à une demande de retrait."); return; }
+    if (!chosen.length) { notify.error("Seuls les colis disponibles peuvent être ajoutés à une demande de retrait."); return; }
     setBusy(true);
     try {
       await createRetrait(client, chosen);
       setRetraits(await getClientRetraits(client.customer_code));
       setSel(new Set());
       setMsg(null);
-      setRetraitConfirmedCount(chosen.length);
-    } catch (e: unknown) { setMsg(safeMessage(e)); }
+      notify.success(`${chosen.length} colis · notre équipe a été prévenue et prépare votre retrait à l'agence.`, { title: "Demande envoyée" });
+    } catch (e: unknown) { notify.error(safeMessage(e), { title: "Demande non envoyée" }); }
     finally { setBusy(false); }
   };
 
@@ -434,7 +433,6 @@ export default function EspaceClientPage() {
     if (showPwd) { setShowPwd(false); return true; }
     if (showDelete) { setShowDelete(false); return true; }
     if (detail) { setDetail(null); return true; }
-    if (retraitConfirmedCount !== null) { setRetraitConfirmedCount(null); return true; }
     if (showPushBanner) { dismissPushBanner(); return true; }
     if (view === "guideAdresse") { setView("infos"); return true; }
     if (view !== "home") { setView("home"); return true; }
@@ -1559,23 +1557,6 @@ export default function EspaceClientPage() {
 
       {/* ══ ✅ CONFIRMATION (pwen 3) — apre chak anrejistreman reyisi ══ */}
       {toast && <SavedToast message={toast} onClose={() => setToast(null)} />}
-
-      {/* ══ Demande de retrait confirmée — gwo tchèk vèt ══ */}
-      {retraitConfirmedCount !== null && (
-        <div className="fixed inset-0 z-[80] grid place-items-center bg-navy/40 p-5"
-          onClick={() => setRetraitConfirmedCount(null)}>
-          <div className="card w-full max-w-xs p-7 text-center space-y-3" onClick={(e) => e.stopPropagation()}>
-            <div className="flex justify-center"><SuccessCheck size={88} /></div>
-            <h2 className="text-lg font-extrabold text-ink">Demande envoyée</h2>
-            <p className="text-sm text-mute leading-relaxed">
-              {retraitConfirmedCount} colis · notre équipe a été prévenue et prépare votre retrait à l&apos;agence.
-            </p>
-            <button className="btn btn-brand w-full justify-center mt-1" onClick={() => setRetraitConfirmedCount(null)}>
-              OK
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* ══ BARE NAVIGASYON ANBA ══ */}
       <nav className="client-bottom-nav fixed bottom-0 inset-x-0 z-40 border-t">

@@ -64,7 +64,7 @@ export default function SpecialPriceDialog({ pkg, onClose, onSaved }: {
     try {
       const n = await setSpecialPackagePrice([pkg.id], price);
       if (!n) throw new Error("Ce colis ne peut plus changer de prix (déjà facturé ou remis).");
-      notify.success(clear ? "Prix retiré." : `Prix enregistré : ${usd(price as number)}`, { title: pkg.tracking_number, small: true });
+      notify.success(clear ? "Prix retiré." : `Prix enregistré : ${usd(price as number)}`, { title: pkg.tracking_number });
       await onSaved(pkg, price);
       onClose();
     } catch (e) {

@@ -1,12 +1,13 @@
 "use client";
 /**
- * STANDA — notifications de l'application (une seule source pour TOUT le système).
+ * STANDA — notifications de l'application (une seule source pour TOUT le système :
+ * STANDA, Dokasav, espace client, remise, réception, affiliés).
  *
- * Tout message (succès, erreur, information, avertissement) passe par ici et
- * s'affiche dans <Toaster /> (monté une fois dans app/layout.tsx) : une page
- * blanche plein écran avec un grand ✓ vert (succès) ou un grand ✕ rouge
- * (échec) et le texte de ce qui s'est passé. Aucune page ne dessine plus sa
- * propre bannière de texte.
+ * Tout message (succès, modification, échec, information, avertissement) passe
+ * par ici et s'affiche dans <Toaster /> (monté une fois dans app/layout.tsx) sous
+ * une seule forme : la petite confirmation en bas de l'écran (✓ vert, ✕ rouge,
+ * ! orange), celle de « Prix enregistré ». Elle ne couvre jamais la page et se
+ * ferme seule, après le temps de lire le texte (plus longtemps pour un échec).
  *
  *   notify.success("3 colis rendus disponibles.")
  *   notify.error("Paiement impossible.", { title: "Erreur de paiement" })
@@ -15,18 +16,15 @@
 import { useEffect } from "react";
 
 export type ToastTone = "success" | "error" | "info" | "warning";
-export type ToastItem = { id: number; tone: ToastTone; title: string; text: string; duration: number; small?: boolean };
-/** `small` : petite confirmation en bas de l'écran (petites opérations), sans bloquer l'écran. */
-type ToastOptions = { title?: string; duration?: number; small?: boolean };
+/** `title` : petite ligne de contexte au-dessus du texte (n° de colis, client…), seulement si on la donne. */
+export type ToastItem = { id: number; tone: ToastTone; title?: string; text: string; duration: number };
+/** `duration` en ms ; 0 = reste affiché jusqu'au clic. Par défaut : le temps de lire. */
+type ToastOptions = { title?: string; duration?: number };
 
-const DEFAULT_TITLES: Record<ToastTone, string> = {
-  success: "Opération confirmée",
-  error: "Opération échouée",
-  info: "À savoir",
-  warning: "Attention"
-};
-// 0 = reste à l'écran jusqu'à ce que la personne touche le bouton.
-const DEFAULT_DURATION: Record<ToastTone, number> = { success: 2800, info: 0, warning: 0, error: 0 };
+/** Temps d'affichage : au moins la base du ton, plus le temps de lire un long texte. */
+const BASE_MS: Record<ToastTone, number> = { success: 2200, info: 3500, warning: 4500, error: 5000 };
+const MAX_MS: Record<ToastTone, number> = { success: 6000, info: 8000, warning: 9000, error: 10000 };
+const readingTime = (tone: ToastTone, text: string) => Math.min(MAX_MS[tone], Math.max(BASE_MS[tone], 900 + text.length * 55));
 
 let items: ToastItem[] = [];
 let nextId = 1;
@@ -50,13 +48,18 @@ function push(tone: ToastTone, text: string, options: ToastOptions = {}) {
   // Le même message répété (ex. rafraîchissement automatique) ne s'empile pas.
   const duplicate = items.find((item) => item.text === clean && item.tone === tone);
   if (duplicate) dismissToast(duplicate.id);
+  const title = options.title?.trim() || undefined;
   const item: ToastItem = {
-    id: nextId++, tone, text: clean,
-    title: options.title ?? DEFAULT_TITLES[tone],
-    duration: options.duration ?? (options.small ? (tone === "error" ? 4000 : 2200) : DEFAULT_DURATION[tone]),
-    small: Boolean(options.small)
+    id: nextId++, tone, text: clean, title,
+    duration: options.duration ?? readingTime(tone, (title ?? "") + clean)
   };
-  items = [...items, item].slice(-6);
+  items = [...items, item];
+  // Quatre au plus : au-delà, le plus ancien laisse sa place (un échec en dernier, le nouveau jamais).
+  while (items.length > 4) {
+    const older = items.slice(0, -1);
+    const drop = older.find((entry) => entry.tone !== "error") ?? older[0];
+    items = items.filter((entry) => entry !== drop);
+  }
   emit();
   return item.id;
 }

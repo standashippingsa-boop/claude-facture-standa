@@ -119,7 +119,7 @@ function RemiseTicketView({ packageId, autoPrint, closeLabel, onClose, inOverlay
 
   const print = () => {
     if (!printDocument(`Ticket ${ticket?.ticket_number ?? "STANDA"}`)) {
-      notify.warning("Cette version de l’application Standa Agence ne sait pas encore imprimer. Installez la nouvelle version de l’application, ou ouvrez le point de retrait dans Chrome pour imprimer.", { title: "Impression indisponible" });
+      notify.warning("Cette version de l’application Standa Agence ne sait pas encore imprimer. Installez la nouvelle version de l’application, ou ouvrez le point de retrait dans Chrome pour imprimer.", { title: "Impression indisponible", duration: 0 });
       return;
     }
     closeAfterPrint();

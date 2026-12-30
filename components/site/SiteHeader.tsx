@@ -102,7 +102,7 @@ export default function SiteHeader() {
       {/* Menu téléphone */}
       <div onClick={() => setOpen(false)} aria-hidden="true"
         className={`fixed inset-0 z-50 bg-black/40 transition-opacity duration-200 md:hidden ${open ? "opacity-100" : "pointer-events-none opacity-0"}`} />
-      <aside role="dialog" aria-modal="true" aria-label="Menu"
+      <aside role="dialog" aria-modal={open || undefined} aria-label="Menu"
         className={`fixed right-0 top-0 z-50 flex h-full w-[84%] max-w-[330px] flex-col bg-white text-navy shadow-2xl transition-transform duration-200 ease-out md:hidden ${open ? "translate-x-0" : "translate-x-full"}`}>
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-line px-5">
           <div className="flex items-center gap-2.5"><Logo size={30} /><span className="text-[14px] font-extrabold tracking-tight">Standa</span></div>

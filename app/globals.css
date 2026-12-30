@@ -111,11 +111,17 @@ body { @apply bg-mist text-slate-700 antialiased; }
 }
 .sd-pop   { animation: sd-pop .45s cubic-bezier(.22,1,.36,1) both; }
 .sd-check { stroke-dasharray: 34; stroke-dashoffset: 34; animation: sd-check .4s .3s ease-out forwards; }
+.sd-check-late { animation-delay: .5s; }   /* 2e trait du ✕ (MessageScreen) */
 
 @media (prefers-reduced-motion: reduce) {
   .sd-float, .sd-drift, .sd-rise, .sd-sheen, .sd-pop { animation: none !important; }
   .sd-check { animation: none !important; stroke-dashoffset: 0; }
 }
+
+/* Notifications (components/Toaster.tsx) : une fenêtre (aria-modal) est ouverte → elles passent
+   en haut et laissent passer les touchers, pour ne jamais couvrir ni bloquer ses boutons du bas. */
+body:has([aria-modal="true"]) .standa-toasts { top: calc(env(safe-area-inset-top) + .75rem); bottom: auto; }
+body:has([aria-modal="true"]) .standa-toasts > * { pointer-events: none; }
 
 /* Chan fòm sou fon fonse — vè depoli */
 .sd-field {

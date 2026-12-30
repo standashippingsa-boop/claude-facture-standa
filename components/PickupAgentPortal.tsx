@@ -133,11 +133,10 @@ export default function PickupAgentPortal() {
   const [parcelFilter, setParcelFilter] = useState<ParcelFilter>("comptoir");
   const [selectedPackageIds, setSelectedPackageIds] = useState<string[]>([]);
   const [releasing, setReleasing] = useState(false);
-  const [releasedInfo, setReleasedInfo] = useState<{ customerCode: string; count: number; balanceUsd?: number; balanceHtg?: number } | null>(null);
   const [selectedBonId, setSelectedBonId] = useState<string | null>(null);
   const [bonBusy, setBonBusy] = useState(false);
   const [paymentBusy, setPaymentBusy] = useState(false);
-  const [remiseOffer, setRemiseOffer] = useState<{ customerCode: string; packageIds: string[]; paymentText: string } | null>(null);
+  const [remiseOffer, setRemiseOffer] = useState<{ customerCode: string; packageIds: string[] } | null>(null);
   /** Colis en cours de remise : ouvre la fenêtre de confirmation (Livrer / Facturer). */
   const [deliverIds, setDeliverIds] = useState<string[] | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -146,7 +145,11 @@ export default function PickupAgentPortal() {
   const [pushBusy, setPushBusy] = useState(false);
   const [pushPermission, setPushPermission] = useState<PushPermission>("checking");
 
+  // Chaque chargement a son numéro : une réponse dépassée (rafraîchissement automatique
+  // qui revient après une remise) ne remet jamais d'anciennes données à l'écran.
+  const loadSeq = useRef(0);
   const load = useCallback(async (silent = false) => {
+    const seq = ++loadSeq.current;
     if (!silent) setLoading(true);
     try {
       const session = await supabase.auth.getSession();
@@ -155,11 +158,10 @@ export default function PickupAgentPortal() {
       const response = await fetch("/api/pickup-agent", { cache: "no-store", headers: { Authorization: "Bearer " + token } });
       const json = await response.json();
       if (!response.ok || !json.ok) throw new Error(json.reason || "Chargement impossible.");
-      setData(json as PortalData);
-      setLoadError("");
+      if (seq === loadSeq.current) { setData(json as PortalData); setLoadError(""); }
       return json as PortalData;
     } catch (error) {
-      if (!silent) { setData(null); setLoadError(error instanceof Error ? error.message : "Chargement impossible."); }
+      if (!silent && seq === loadSeq.current) { setData(null); setLoadError(error instanceof Error ? error.message : "Chargement impossible."); }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -207,9 +209,9 @@ export default function PickupAgentPortal() {
     setPushBusy(true);
     try {
       const r = await subscribeStaffToPush(data.agent.id);
-      if (r.ok) { setPushPermission("granted"); notify.success("Notifications activées", { small: true }); dismissPushBanner(); }
-      else if (r.reason === "denied") { setPushPermission("denied"); notify.error("Notifications refusées sur cet appareil", { small: true }); dismissPushBanner(); }
-      else { notify.error(pushFailureMessage(r.reason), { small: true }); void reportPushFailure(r.reason ?? "inconnu"); }
+      if (r.ok) { setPushPermission("granted"); notify.success("Notifications activées"); dismissPushBanner(); }
+      else if (r.reason === "denied") { setPushPermission("denied"); notify.error("Notifications refusées sur cet appareil"); dismissPushBanner(); }
+      else { notify.error(pushFailureMessage(r.reason)); void reportPushFailure(r.reason ?? "inconnu"); }
     } finally { setPushBusy(false); }
   };
 
@@ -313,7 +315,7 @@ export default function PickupAgentPortal() {
         if (!result) return;
         await load(true);
         if (result.invoice) {
-          notify.success(`${result.count} ancien${result.count > 1 ? "s" : ""} colis facturé${result.count > 1 ? "s" : ""} · ${result.invoice.invoice_number}`, { small: true });
+          notify.success(`${result.count} ancien${result.count > 1 ? "s" : ""} colis facturé${result.count > 1 ? "s" : ""} · ${result.invoice.invoice_number}`);
           if (invoiceIds?.length) invoiceIds = [...invoiceIds, result.invoice.id];
         }
       } catch (error) {
@@ -338,14 +340,14 @@ export default function PickupAgentPortal() {
       return v && (v === compact || (compact.length >= 6 && /^\d+$/.test(compact) && v.endsWith(compact)));
     }));
     if (byTracking.length === 1) { setSearch(""); openParcel(byTracking[0].id); return; }
-    if (byTracking.length > 1) { notify.error("Plusieurs colis correspondent : tapez le numéro complet", { small: true }); return; }
+    if (byTracking.length > 1) { notify.error("Plusieurs colis correspondent : tapez le numéro complet"); return; }
     const needleDigits = digits(needle);
     const byPhone = needleDigits.length >= 6 ? Array.from(files.values()).filter((file) => [file.card?.phone, file.card?.whatsapp].some((p) => digits(p ?? "").endsWith(needleDigits))) : [];
     if (byPhone.length === 1) { setSearch(""); openClient(byPhone[0].code); return; }
     const byName = Array.from(files.values()).filter((file) => `${file.code} ${file.name}`.toLowerCase().includes(needle));
     if (byName.length === 1) { setSearch(""); openClient(byName[0].code); return; }
     if (byName.length > 1 || byPhone.length > 1) { setTab("clients"); setClientCode(null); setParcelId(null); setClientFilter("tous"); return; }
-    notify.error("Aucun client ni colis trouvé", { small: true });
+    notify.error("Aucun client ni colis trouvé");
   };
 
   const togglePackageSelection = (parcel: ZonePackage) => {
@@ -372,15 +374,16 @@ export default function PickupAgentPortal() {
       });
       if (!result) return;
       setDeliverIds(null);
+      setSelectedPackageIds([]);
       const balance = Number(result.balance_usd) || 0;
-      setReleasedInfo({ customerCode, count: Number(result.delivered) || packageIds.length, balanceUsd: balance, balanceHtg: Number(result.balance_htg) || 0 });
+      const count = Number(result.delivered) || packageIds.length;
+      notify.success(`${count} colis${customerCode ? " · " + customerCode : ""}`, { title: "Colis remis" });
+      // Il reste de l'argent à payer : l'agent doit le voir avant que le client parte.
+      if (balance > 0.01) notify.warning(`${fmtUsd(balance)} · ${fmtHtg(Number(result.balance_htg) || 0)}`, { title: `Solde du client${customerCode ? " · " + customerCode : ""}` });
       const invoiceId: string = result.invoice?.id ?? "";
       if (mode === "facturer" && invoiceId) void openDocument("invoice", invoiceId);
-      window.setTimeout(() => {
-        setReleasedInfo(null); setSelectedPackageIds([]);
-        if (mode === "livrer" && packageIds[0]) setTicketPackageId(packageIds[0]);
-        void load(true);
-      }, balance > 0.01 ? 2_600 : 1_600);
+      if (mode === "livrer" && packageIds[0]) setTicketPackageId(packageIds[0]);
+      void load(true);
     } catch (error) {
       notify.error(error instanceof Error ? error.message : "Remise impossible.", { title: "Remise refusée" });
     } finally {
@@ -436,7 +439,7 @@ export default function PickupAgentPortal() {
       if (!window.confirm(`Prix du colis spécial ${packageReference(item)} : ${fmtUsd(price)}\n\nUne fois enregistré, seule l'administration pourra le modifier. Confirmer ?`)) return false;
       const result = await call({ action: "set_special_price", package_id: item.id, price });
       if (!result) return false;
-      notify.success(`Prix enregistré : ${fmtUsd(Number(result.price_usd) || price)}`, { title: packageReference(item), small: true });
+      notify.success(`Prix enregistré : ${fmtUsd(Number(result.price_usd) || price)}`, { title: packageReference(item) });
       await load(true);
       return true;
     } catch (error) {
@@ -459,8 +462,8 @@ export default function PickupAgentPortal() {
       window.history.back();
       const fresh = await load(true);
       const releasable = (fresh?.packages ?? []).filter((item) => item.customer_code === customerCode && canReleaseParcel(item)).map((item) => item.id);
-      if (releasable.length) setRemiseOffer({ customerCode, packageIds: releasable, paymentText });
-      else notify.success(paymentText, { title: `Paiement encaissé · ${customerCode}` });
+      notify.success(paymentText, { title: `Paiement encaissé · ${customerCode}` });
+      if (releasable.length) setRemiseOffer({ customerCode, packageIds: releasable });
     } catch (error) {
       notify.error(error instanceof Error ? error.message : "Paiement impossible.", { title: "Paiement non enregistré" });
     } finally {
@@ -470,11 +473,11 @@ export default function PickupAgentPortal() {
 
   const openDocument = async (kind: "invoice" | "bon-remise", id: string) => {
     try { await openSecureDocument(kind, id); }
-    catch (error) { notify.error(error instanceof Error ? error.message : "PDF indisponible", { small: true }); }
+    catch (error) { notify.error(error instanceof Error ? error.message : "PDF indisponible"); }
   };
   const copyText = async (value: string, label: string) => {
-    try { await navigator.clipboard.writeText(value); notify.success(`${label} copié`, { small: true }); }
-    catch { notify.error("Copie impossible", { small: true }); }
+    try { await navigator.clipboard.writeText(value); notify.success(`${label} copié`); }
+    catch { notify.error("Copie impossible"); }
   };
   const logout = async () => { await supabase.auth.signOut(); router.replace("/point-retrait"); };
 
@@ -524,7 +527,7 @@ export default function PickupAgentPortal() {
             {subPage === "parcel" && openParcelRow && <ParcelPage item={openParcelRow} zoneName={data.zone.name} onOpenClient={() => openClient(openParcelRow.customer_code)} onOpenInvoice={openInvoice} onPay={() => startPayment(openParcelRow.customer_code, openParcelRow.invoice_id ? [openParcelRow.invoice_id] : undefined)} onRelease={() => setDeliverIds([openParcelRow.id])} releasing={releasing} onTicket={() => setTicketPackageId(openParcelRow.id)} onCopy={copyText}
               onSetSpecialPrice={(price) => setSpecialPrice(openParcelRow, price)} />}
             {subPage === "client" && openFile && <ClientPage file={openFile} zoneName={data.zone.name} balance={balanceOf(openFile.code)} ready={readyOf(openFile.code)} activeTab={clientTab} onTab={setClientTab}
-              selectedPackageIds={selectedPackageIds} locked={releasing || Boolean(releasedInfo)} onToggle={togglePackageSelection} onSelectAll={selectAllFor}
+              selectedPackageIds={selectedPackageIds} locked={releasing} onToggle={togglePackageSelection} onSelectAll={selectAllFor}
               onOpenParcel={openParcel} onOpenInvoice={openInvoice} onPay={(ids) => startPayment(openFile.code, ids)} onTicket={setTicketPackageId}
               onOpenReceipt={(paymentId) => window.open(`/espace-remise/recu-paiement/${paymentId}`, "_blank", "noopener,noreferrer")} payments={report.agent_payments.filter((p) => p.customer_code === openFile.code)} />}
 
@@ -544,10 +547,8 @@ export default function PickupAgentPortal() {
       </main>
 
       {data && <BottomNavigation tab={navTab} counts={{ colis: counter.length, bordereaux: pendingBons.length }} onGo={goTab} />}
-      {data && selectedPackageIds.length > 0 && !releasedInfo && (subPage === "client" || subPage === null) && <ReleaseBar customerCode={selectedCustomerCode} count={selectedPackageIds.length} busy={releasing} onConfirm={() => setDeliverIds(selectedPackageIds)} onClear={() => setSelectedPackageIds([])} />}
+      {data && selectedPackageIds.length > 0 && (subPage === "client" || subPage === null) && <ReleaseBar customerCode={selectedCustomerCode} count={selectedPackageIds.length} busy={releasing} onConfirm={() => setDeliverIds(selectedPackageIds)} onClear={() => setSelectedPackageIds([])} />}
     </div>
-    {releasedInfo && <BigConfirmation title="Colis remis" text={`${releasedInfo.count} colis${releasedInfo.customerCode ? " · " + releasedInfo.customerCode : ""}`}
-      alert={(releasedInfo.balanceUsd ?? 0) > 0.01 ? `Solde du client : ${fmtUsd(releasedInfo.balanceUsd ?? 0)} · ${fmtHtg(releasedInfo.balanceHtg ?? 0)}` : undefined} />}
     {data && deliverIds && (() => {
       const items = deliverIds.map((id) => packages.find((item) => item.id === id)).filter(Boolean) as ZonePackage[];
       const file = items[0] ? files.get(items[0].customer_code) : undefined;
@@ -935,7 +936,7 @@ function SpecialPriceBox({ item, onSave }: { item: ZonePackage; onSave: (price: 
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     const price = Number(value.trim().replace(",", "."));
-    if (!value.trim() || !Number.isFinite(price) || price <= 0) { notify.error("Entrez un prix supérieur à 0.", { small: true }); return; }
+    if (!value.trim() || !Number.isFinite(price) || price <= 0) { notify.error("Entrez un prix supérieur à 0."); return; }
     setBusy(true);
     try { if (await onSave(price)) setOpen(false); } finally { setBusy(false); }
   };
@@ -1249,7 +1250,7 @@ function CaisseView({ agentName, zoneName, payments, balances, deliveries, onSen
     if (pdfBusy) return;
     setPdfBusy("download");
     try { const { doc, fileName } = await buildPdf(); doc.save(fileName); }
-    catch (error) { notify.error(error instanceof Error ? error.message : "PDF impossible", { small: true }); }
+    catch (error) { notify.error(error instanceof Error ? error.message : "PDF impossible"); }
     finally { setPdfBusy(null); }
   };
   const sendPdf = async () => {
@@ -1346,34 +1347,26 @@ function ReleaseBar({ customerCode, count, busy, onConfirm, onClear }: { custome
   </div>;
 }
 
-/** Grande coche verte plein écran (grandes opérations). */
-function BigConfirmation({ title, text, alert }: { title: string; text: string; alert?: string }) {
-  return <div role="status" aria-live="polite" className="agent-font fixed inset-0 z-[160] grid place-items-center bg-white px-6">
-    <div className="text-center">
-      <div className="sd-pop mx-auto grid h-28 w-28 place-items-center rounded-full bg-emerald-600 shadow-[0_18px_50px_rgba(16,185,129,0.4)]">
-        <svg viewBox="0 0 24 24" className="h-16 w-16" fill="none" stroke="white" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path className="sd-check" d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-      </div>
-      <p className="mt-6 text-[26px] font-extrabold tracking-tight">{title}</p>
-      <p className="agent-mono mt-1 text-[15px] text-slate-600">{text}</p>
-      {alert && <p className="mx-auto mt-5 max-w-sm rounded-lg border-[1.5px] border-red-300 bg-red-50 px-4 py-3 text-[15px] font-extrabold text-red-800">{alert}</p>}
-    </div>
-  </div>;
-}
-
-/** Juste après un encaissement : proposer le retrait des colis devenus retirables. */
-function RemiseOffer({ offer, busy, onRelease, onLater }: { offer: { customerCode: string; packageIds: string[]; paymentText: string }; busy: boolean; onRelease: () => void; onLater: () => void }) {
+/**
+ * Juste après un encaissement : proposer de remettre les colis devenus retirables.
+ * Le paiement lui-même est confirmé par la petite notification (« Paiement encaissé »).
+ */
+function RemiseOffer({ offer, busy, onRelease, onLater }: { offer: { customerCode: string; packageIds: string[] }; busy: boolean; onRelease: () => void; onLater: () => void }) {
   const count = offer.packageIds.length;
-  return <div role="dialog" aria-modal="true" aria-labelledby="remise-offer-title" className="agent-font fixed inset-0 z-[140] flex flex-col items-center justify-center overflow-y-auto bg-white px-6 py-8 text-center">
-    <div className="w-full max-w-md">
-      <div className="sd-pop mx-auto grid h-24 w-24 place-items-center rounded-full bg-emerald-600">
-        <svg viewBox="0 0 24 24" className="h-14 w-14" fill="none" stroke="white" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path className="sd-check" d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !busy) onLater(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onLater]);
+  return <div role="dialog" aria-modal="true" aria-labelledby="remise-offer-title" className="agent-font fixed inset-0 z-[140] flex items-center justify-center bg-[rgba(8,15,35,0.6)] p-4" onClick={() => { if (!busy) onLater(); }}>
+    <div onClick={(event) => event.stopPropagation()} className="w-full max-w-sm rounded-lg border-[1.5px] border-slate-900 bg-white p-5 text-slate-900 shadow-[0_20px_60px_rgba(2,6,23,0.35)]">
+      <h2 id="remise-offer-title" className="text-[18px] font-extrabold tracking-tight">Remettre les colis ?</h2>
+      <p className="agent-mono mt-1 text-[13px] font-semibold text-slate-500">{offer.customerCode}</p>
+      <p className="mt-4 rounded-lg border border-dashed border-[#e85e19] bg-orange-50 px-4 py-3 text-[14px] font-bold text-[#9a3412]">{count} colis au comptoir</p>
+      <div className="mt-5 flex flex-col gap-2">
+        <button type="button" autoFocus disabled={busy} onClick={onRelease} className="flex h-12 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-5 text-[15px] font-extrabold text-white hover:bg-emerald-700 disabled:opacity-60">{busy && <Spinner size={18} />}Remettre les colis</button>
+        <button type="button" disabled={busy} onClick={onLater} className="flex h-11 items-center justify-center rounded-lg border border-slate-300 px-5 text-[14px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-60">Plus tard</button>
       </div>
-      <h2 id="remise-offer-title" className="mt-6 text-[24px] font-extrabold tracking-tight">Paiement encaissé</h2>
-      <p className="agent-mono mt-1 text-[14px] text-slate-500">{offer.customerCode}</p>
-      <p className="mx-auto mt-3 whitespace-pre-line text-[15px] leading-relaxed text-slate-600">{offer.paymentText}</p>
-      <p className="mx-auto mt-5 rounded-lg border border-dashed border-[#e85e19] bg-orange-50 px-4 py-3 text-[14px] font-bold text-[#9a3412]">{count} colis au comptoir</p>
-      <button type="button" autoFocus disabled={busy} onClick={onRelease} className="mx-auto mt-6 flex h-12 w-full max-w-xs items-center justify-center gap-2 rounded-lg bg-emerald-600 px-6 text-[15px] font-extrabold text-white disabled:opacity-60">{busy && <Spinner size={18} />}Remettre les colis</button>
-      <button type="button" disabled={busy} onClick={onLater} className="mx-auto mt-3 flex h-11 w-full max-w-xs items-center justify-center rounded-lg border border-slate-300 text-[14px] font-bold text-slate-600">Plus tard</button>
     </div>
   </div>;
 }
