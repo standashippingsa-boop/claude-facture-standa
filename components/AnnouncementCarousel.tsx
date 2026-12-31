@@ -65,7 +65,7 @@ export default function AnnouncementCarousel({ announcements, onOpen }: { announ
         className="flex snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {slides.map((slide) => (
           <button key={slide.key} type="button" onClick={() => onOpen(slide.announcement)}
-            className="relative aspect-[4/5] w-full shrink-0 snap-center overflow-hidden text-left sm:aspect-[16/10]" aria-label={slide.announcement.title}>
+            className="relative aspect-[4/5] w-full shrink-0 snap-center overflow-hidden text-left sm:aspect-[16/10] desk:!aspect-[4/5]" aria-label={slide.announcement.title}>
             {slide.kind === "image" && (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={slide.url} alt={slide.announcement.title} className="h-full w-full object-contain" loading="lazy" />

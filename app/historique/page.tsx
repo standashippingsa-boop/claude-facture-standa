@@ -145,12 +145,12 @@ export default function HistoriquePage() {
               return (
                 <tr key={p.id} className={i % 2 ? "bg-mist" : ""}>
                   <td className="td"><CheckCircle2 size={16} className="text-emerald-600" aria-label="Colis livré" /></td>
-                  <td className="td font-bold">
+                  <td className="td whitespace-nowrap font-bold">
                     {inv
                       ? <Link href="/invoices" className="text-navy hover:underline" title={`Facture ${inv.invoice_number} · ${dateFr(inv.created_at)}`}>{inv.invoice_number}</Link>
                       : <span className="text-mute">·</span>}
                   </td>
-                  <td className="td">
+                  <td className="td whitespace-nowrap">
                     <Link href={withReturnTo(`/clients/${encodeURIComponent(p.customer_code)}`, pathname)} className="text-navy hover:underline font-semibold">
                       {p.customer_code}
                     </Link>

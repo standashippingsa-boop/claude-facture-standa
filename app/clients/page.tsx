@@ -237,7 +237,7 @@ export default function ClientsPage() {
     <div className="space-y-5">
       <div className="flex items-start justify-between flex-wrap gap-3">
         <PageHeader title="Clients" count={clients.length || undefined} />
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-2 sm:gap-3">
           <button className="btn btn-ghost border border-line" onClick={scanDups} title="Detekte kliyan ki egziste 2 fwa">
           Fusionner les comptes
         </button>
@@ -392,7 +392,7 @@ export default function ClientsPage() {
               <tr><td colSpan={10} className="text-center py-10 text-mute">Aucun client.</td></tr>
             ) : filtered.map((c, i) => (
               <tr key={c.id} className={i % 2 ? "bg-mist" : ""}>
-                <td className="tdc font-bold text-navy">
+                <td className="tdc whitespace-nowrap font-bold text-navy">
                   {c.customer_code ? (
                     <Link className="hover:underline" href={withReturnTo(`/clients/${encodeURIComponent(c.customer_code)}`, pathname)}>
                       {c.customer_code}

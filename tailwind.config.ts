@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 const config: Config = {
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
@@ -30,6 +31,14 @@ const config: Config = {
       borderRadius: { xl2: "1rem" }
     }
   },
-  plugins: []
+  plugins: [
+    // Espace client : mise en page tablette / ordinateur (menu à gauche) seulement si l'écran est aussi assez HAUT.
+    // Un téléphone tourné à l'horizontale (≈ 850 × 390) garde la barre du bas. Mêmes seuils que app/globals.css.
+    // Attention : ces variantes sortent AVANT sm: dans le CSS. Sur un élément qui a aussi sm:, écrire tab:!… ou desk:!…
+    plugin(({ addVariant }) => {
+      addVariant("tab", "@media (min-width: 768px) and (min-height: 480px)");
+      addVariant("desk", "@media (min-width: 1024px) and (min-height: 480px)");
+    })
+  ]
 };
 export default config;

@@ -215,13 +215,13 @@ export default function ReceptionAgentPortal() {
   if (!ready) return null;
 
   return (
-    <div className="min-h-screen bg-white">
-      <div className="mx-auto max-w-md">
-        {/* ── Gwo ilistrasyon — mwatye tèt ekran an ── */}
-        <div className="relative h-[42vh] min-h-[280px] overflow-hidden bg-navy">
-          <Image src="/account-agent-hero.png" alt="" fill priority sizes="(max-width: 448px) 100vw, 448px"
-            unoptimized className="object-cover object-[70%_20%]" />
-          <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(6,25,55,.35) 0%, rgba(6,25,55,.15) 45%, #FFFFFF 100%)" }} />
+    <div className="reception-app min-h-screen bg-white lg:grid lg:grid-cols-[5fr_6fr] lg:items-start">
+        {/* ── Gwo ilistrasyon : tèt ekran an sou telefòn ak tablèt, tout kote goch la sou òdinatè ── */}
+        <div className="relative h-[42vh] min-h-[280px] overflow-hidden bg-navy lg:sticky lg:top-0 lg:h-screen">
+          <Image src="/account-agent-hero.png" alt="" fill priority sizes="(max-width: 1023px) 100vw, 46vw"
+            unoptimized className="object-cover object-[70%_20%] lg:object-[88%_50%]" />
+          <div className="absolute inset-0 lg:hidden" style={{ background: "linear-gradient(180deg, rgba(6,25,55,.35) 0%, rgba(6,25,55,.15) 45%, #FFFFFF 100%)" }} />
+          <div className="absolute inset-0 hidden lg:block" style={{ background: "linear-gradient(180deg, rgba(6,25,55,.45) 0%, rgba(6,25,55,0) 32%)" }} />
 
           <div className="absolute inset-x-0 top-0 flex items-center justify-between p-4">
             <div className="flex items-center gap-2.5 rounded-full bg-white/15 py-1.5 pl-1.5 pr-3.5 backdrop-blur-md">
@@ -240,8 +240,9 @@ export default function ReceptionAgentPortal() {
           </div>
         </div>
 
-        {/* ── Fèy blanch ki chevoche ilistrasyon an ── */}
-        <div className="relative -mt-8 rounded-t-[2rem] bg-white px-4 pb-10 pt-5 sm:px-6">
+        {/* ── Fèy blanch ki chevoche ilistrasyon an (akote l sou òdinatè) ── */}
+        <div className="relative -mt-8 rounded-t-[2rem] bg-white px-4 pb-10 pt-5 sm:px-6 lg:mt-0 lg:rounded-none lg:px-10 lg:pt-14">
+          <div className="mx-auto max-w-md md:max-w-xl">
           {/* ── Segmented control ── */}
           <div className="grid grid-cols-3 gap-1 rounded-2xl bg-mist p-1">
             <button onClick={() => setTab("search")}
@@ -341,8 +342,8 @@ export default function ReceptionAgentPortal() {
               )}
             </div>
           )}
+          </div>
         </div>
-      </div>
     </div>
   );
 }

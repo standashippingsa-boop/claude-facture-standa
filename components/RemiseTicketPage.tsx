@@ -88,7 +88,8 @@ function RemiseTicketView({ packageId, autoPrint, closeLabel, onClose, inOverlay
   useEffect(() => {
     const node = ticketRef.current;
     if (!ticket || !node) return;
-    const measure = () => setPageHeight(Math.ceil(node.getBoundingClientRect().height * 25.4 / 96) + 6);
+    // offsetHeight : taille à 100 %, même quand la page est agrandie à l'écran (lib/screen-fit.ts).
+    const measure = () => setPageHeight(Math.ceil((node.offsetHeight + 1) * 25.4 / 96) + 6);
     measure();
     const images = Array.from(node.querySelectorAll("img"));
     images.forEach((image) => image.addEventListener("load", measure));

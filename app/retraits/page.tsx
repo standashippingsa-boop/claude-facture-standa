@@ -220,7 +220,7 @@ function RetraitRow({
     <>
       <tr onClick={onToggle} className={`cursor-pointer hover:bg-blue-50 ${zebra ? "bg-mist" : ""}`}>
         <td className="td whitespace-nowrap">{dateFr(r.created_at)}</td>
-        <td className="td font-bold text-navy">{r.customer_code}</td>
+        <td className="td whitespace-nowrap font-bold text-navy">{r.customer_code}</td>
         <td className="td">{r.customer_name}</td>
         <td className="td">{r.ville || "·"}</td>
         <td className="td text-right">{r.package_count}</td>

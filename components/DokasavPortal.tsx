@@ -148,6 +148,13 @@ export default function DokasavPortal() {
   }, [clients, query]);
   const allSorted = useMemo(() => [...clients].sort((a, b) => fullName(a).localeCompare(fullName(b)) || a.customer_code.localeCompare(b.customer_code)), [clients]);
 
+  // Téléphone : la barre d'onglets défile, l'onglet ouvert reste à l'écran.
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = navRef.current;
+    const tab = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (nav && tab) nav.scrollLeft = tab.offsetLeft - nav.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2;
+  }, [view, open, loading]);
   const navItem = (key: View, label: string, Icon: typeof Home, count?: number) => (
     <button key={key} type="button" onClick={() => go(key)} aria-current={!open && !query && view === key ? "page" : undefined}
       className={cn("flex min-h-[44px] shrink-0 items-center gap-2.5 whitespace-nowrap px-4 text-left text-[15px] lg:w-full",
@@ -160,20 +167,20 @@ export default function DokasavPortal() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#DDE1E6] font-[family-name:var(--font-staff)] text-[15px] text-[#1D2733]">
-      <header className="flex min-h-[48px] flex-wrap items-center gap-x-4 gap-y-1 bg-[#1D2733] px-3 py-1.5 text-[#E6EAEF] sm:px-4">
-        <button type="button" onClick={() => go("home")} className="rounded-[3px] px-1 py-1" aria-label="Accueil Dokasav">
+      <header className="flex min-h-[48px] items-center gap-x-2.5 bg-[#1D2733] px-3 py-1.5 text-[#E6EAEF] sm:gap-x-4 sm:px-4">
+        <button type="button" onClick={() => go("home")} className="shrink-0 rounded-[3px] px-1 py-1" aria-label="Accueil Dokasav">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={DOKASAV_LOGO_LIGHT} alt="Dokasav Sèvis ak Boutik" className="block h-8 w-auto" />
         </button>
         <span className="hidden text-[14px] text-[#9AA6B4] sm:inline">Gestion comptoir</span>
         <span className="flex-1" />
-        {me?.name && <span className="text-[14px]">Session · <b className="font-semibold text-white">{me.name}</b></span>}
-        <button type="button" className="grid h-10 w-10 place-items-center rounded-[3px] border border-[#4A5768] hover:bg-white/10" onClick={() => { setLoading(true); void load(); }} aria-label="Actualiser"><RefreshCw size={16} /></button>
-        <button type="button" className="inline-flex h-10 items-center gap-2 rounded-[3px] border border-[#4A5768] px-3 text-[14px] font-medium hover:bg-white/10" onClick={logout}><LogOut size={16} /><span className="hidden sm:inline">Quitter</span></button>
+        {me?.name && <span className="min-w-0 truncate text-[14px]"><span className="hidden sm:inline">Session · </span><b className="font-semibold text-white">{me.name}</b></span>}
+        <button type="button" className="grid h-10 w-10 shrink-0 place-items-center rounded-[3px] border border-[#4A5768] hover:bg-white/10" onClick={() => { setLoading(true); void load(); }} aria-label="Actualiser"><RefreshCw size={16} /></button>
+        <button type="button" className="inline-flex h-10 shrink-0 items-center gap-2 rounded-[3px] border border-[#4A5768] px-3 text-[14px] font-medium hover:bg-white/10" onClick={logout} aria-label="Quitter"><LogOut size={16} /><span className="hidden sm:inline">Quitter</span></button>
       </header>
 
       <div className="flex flex-1 flex-col lg:flex-row">
-        <nav aria-label="Menu Dokasav" className="flex shrink-0 overflow-x-auto border-b border-[#B8BEC6] bg-[#F2F4F6] lg:w-[220px] lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r lg:py-3">
+        <nav ref={navRef} aria-label="Menu Dokasav" className="flex shrink-0 overflow-x-auto border-b border-[#B8BEC6] bg-[#F2F4F6] lg:w-[220px] lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r lg:py-3">
           <span className="hidden px-4 pb-1 pt-1 text-[12px] font-semibold tracking-wide text-[#5B6675] lg:block">COMPTOIR</span>
           {navItem("home", "Accueil", Home)}
           {navItem("remettre", "Remettre", Package, totals.parcels)}
@@ -187,9 +194,9 @@ export default function DokasavPortal() {
 
         <main className="min-w-0 flex-1 space-y-4 p-3 pb-8 sm:p-4 lg:p-5">
           <div className="flex flex-wrap items-center gap-2 rounded-[3px] border border-[#B8BEC6] bg-white p-2">
-            <button type="button" onClick={() => setForm({ mode: "create" })} className="inline-flex h-10 items-center gap-2 rounded-[3px] bg-[#0B6E4F] px-3.5 text-[14px] font-semibold text-white hover:bg-[#09593F]"><UserPlus size={16} />Nouveau client</button>
-            <button type="button" onClick={() => go("encaisser")} className="inline-flex h-10 items-center gap-2 rounded-[3px] border border-[#AEB6C0] bg-[#F7F8FA] px-3.5 text-[14px] font-medium hover:bg-[#ECEEF1]"><Wallet size={16} />Encaisser</button>
-            <button type="button" onClick={() => go("remettre")} className="inline-flex h-10 items-center gap-2 rounded-[3px] border border-[#AEB6C0] bg-[#F7F8FA] px-3.5 text-[14px] font-medium hover:bg-[#ECEEF1]"><Package size={16} />Remettre des colis</button>
+            <button type="button" onClick={() => setForm({ mode: "create" })} className="inline-flex h-10 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-[3px] bg-[#0B6E4F] px-2.5 text-[14px] font-semibold text-white hover:bg-[#09593F] sm:flex-none sm:px-3.5"><UserPlus size={16} className="hidden sm:block" />Nouveau client</button>
+            <button type="button" onClick={() => go("encaisser")} className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-[3px] border border-[#AEB6C0] bg-[#F7F8FA] px-2.5 text-[14px] font-medium hover:bg-[#ECEEF1] sm:flex-none sm:px-3.5"><Wallet size={16} className="hidden sm:block" />Encaisser</button>
+            <button type="button" onClick={() => go("remettre")} className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-[3px] border border-[#AEB6C0] bg-[#F7F8FA] px-2.5 text-[14px] font-medium hover:bg-[#ECEEF1] sm:flex-none sm:px-3.5"><Package size={16} className="hidden sm:block" /><span>Remettre<span className="hidden sm:inline"> des colis</span></span></button>
             <span className="hidden h-7 w-px bg-[#C9CED5] sm:block" />
             <label className="flex h-10 min-w-[220px] flex-1 items-center gap-2 rounded-[3px] border border-[#AEB6C0] px-2.5 focus-within:border-[#0B6E4F]">
               <Search size={16} className="shrink-0 text-[#5B6675]" />
@@ -242,14 +249,14 @@ export default function DokasavPortal() {
             <Panel title="À encaisser" count={usd(totals.balance)}>
               {owing.length ? (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[560px] border-separate border-spacing-0 tabular-nums">
+                  <table className="w-full border-separate border-spacing-0 tabular-nums sm:min-w-[560px]">
                     <thead><tr className="text-left text-[13px] text-[#3B4654]">
-                      <th scope="col" className={TH}>Client</th><th scope="col" className={TH}>Code</th><th scope="col" className={cn(TH, "text-right")}>Solde</th><th scope="col" className={TH}><span className="sr-only">Action</span></th>
+                      <th scope="col" className={TH}>Client</th><th scope="col" className={cn(TH, WIDE)}>Code</th><th scope="col" className={cn(TH, "text-right")}>Solde</th><th scope="col" className={TH}><span className="sr-only">Action</span></th>
                     </tr></thead>
                     <tbody>{owing.map((c) => (
                       <tr key={c.customer_code} className="even:bg-[#F7F8FA]">
-                        <th scope="row" className={cn(TD, "text-left font-medium")}><button type="button" onClick={() => openClient(c.customer_code)} className="inline-flex min-h-[40px] items-center text-left hover:underline">{fullName(c) || c.customer_code}</button></th>
-                        <td className={cn(TD, "font-mono text-[14px]")}>{c.customer_code}</td>
+                        <th scope="row" className={cn(TD, "text-left font-medium")}><button type="button" onClick={() => openClient(c.customer_code)} className="min-h-[40px] text-left hover:underline">{fullName(c) || c.customer_code}{fullName(c) && <span className={cn(UNDER, "font-mono")}>{c.customer_code}</span>}</button></th>
+                        <td className={cn(TD, WIDE, "font-mono text-[14px]")}>{c.customer_code}</td>
                         <td className={cn(TD, "text-right font-semibold text-[#A3361F]")}>{usd(c.balance_usd)}</td>
                         <td className={cn(TD, "w-[1%] text-right")}><button type="button" onClick={() => openClient(c.customer_code, "pay")} className="h-10 whitespace-nowrap rounded-[3px] bg-[#0B6E4F] px-3 text-[14px] font-semibold text-white hover:bg-[#09593F]">Encaisser</button></td>
                       </tr>
@@ -293,8 +300,13 @@ export default function DokasavPortal() {
 /* ───────────────────────── Blocs de l'accueil ───────────────────────── */
 
 const VIEW_LABEL: Record<View, string> = { home: "Accueil", remettre: "Remettre", encaisser: "Encaisser", clients: "Clients", manifestes: "Manifestes", rapports: "Rapports", reglages: "Réglages" };
-const TH = "border-b border-[#AEB6C0] bg-[#EEF0F3] px-3 py-2 font-semibold";
-const TD = "border-b border-[#D3D8DE] px-3 py-2.5 align-middle";
+const TH = "border-b border-[#AEB6C0] bg-[#EEF0F3] px-2.5 py-2 font-semibold sm:px-3";
+const TD = "border-b border-[#D3D8DE] px-2.5 py-2.5 align-middle sm:px-3";
+/** Colonne absente sur téléphone : son contenu est alors écrit sous le nom ou le numéro. */
+const WIDE = "hidden sm:table-cell";
+const UNDER = "block text-[13px] font-normal text-[#5B6675] sm:hidden";
+/** Bouton d'une ligne : partage la largeur sur téléphone, taille normale au-delà. */
+const ROW_BUTTON = "inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[3px] border border-[#AEB6C0] px-3 font-bold sm:flex-none";
 
 function Tile({ label, value, unit, sub, tone, onClick }: { label: string; value: string; unit?: string; sub: string; tone?: string; onClick: () => void }) {
   return (
@@ -324,21 +336,21 @@ const Empty = ({ children }: { children: ReactNode }) => <p className="px-5 py-1
 function ReadyTable({ rows, onOpen }: { rows: ClientRow[]; onOpen: (code: string, action?: "pay" | "deliver") => void }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] border-separate border-spacing-0 tabular-nums">
+      <table className="w-full border-separate border-spacing-0 tabular-nums sm:min-w-[640px]">
         <thead><tr className="text-left text-[13px] text-[#3B4654]">
-          <th scope="col" className={TH}>Client</th><th scope="col" className={TH}>Code</th><th scope="col" className={cn(TH, "text-right")}>Colis</th>
-          <th scope="col" className={cn(TH, "text-right")}>À payer</th><th scope="col" className={TH}>Note</th><th scope="col" className={TH}><span className="sr-only">Action</span></th>
+          <th scope="col" className={TH}>Client</th><th scope="col" className={cn(TH, WIDE)}>Code</th><th scope="col" className={cn(TH, "text-right")}>Colis</th>
+          <th scope="col" className={cn(TH, "text-right")}>À payer</th><th scope="col" className={cn(TH, WIDE)}>Note</th><th scope="col" className={TH}><span className="sr-only">Action</span></th>
         </tr></thead>
         <tbody>{rows.map((c) => {
           const due = dueOf(c);
           const note = [c.unpriced && `${c.unpriced} prix à fixer`, c.pending_invoice && "facture en attente"].filter(Boolean).join(" · ");
           return (
             <tr key={c.customer_code} className="even:bg-[#F7F8FA]">
-              <th scope="row" className={cn(TD, "text-left font-medium")}><button type="button" onClick={() => onOpen(c.customer_code)} className="inline-flex min-h-[40px] items-center text-left hover:underline">{fullName(c) || c.customer_code}</button></th>
-              <td className={cn(TD, "font-mono text-[14px]")}>{c.customer_code}</td>
+              <th scope="row" className={cn(TD, "text-left font-medium")}><button type="button" onClick={() => onOpen(c.customer_code)} className="min-h-[40px] text-left hover:underline">{fullName(c) || c.customer_code}{fullName(c) && <span className={cn(UNDER, "font-mono")}>{c.customer_code}</span>}</button>{note && <span className="block text-[13px] text-amber-800 sm:hidden">{note}</span>}</th>
+              <td className={cn(TD, WIDE, "font-mono text-[14px]")}>{c.customer_code}</td>
               <td className={cn(TD, "text-right")}>{atCounterCount(c)}</td>
               <td className={cn(TD, "text-right font-semibold", due > 0.01 ? "text-[#A3361F]" : "text-[#0B6E4F]")}>{due > 0.01 ? usd(due) : "Payé"}</td>
-              <td className={cn(TD, "text-[13px] font-medium text-amber-800")}>{note || <span className="text-[#9AA3AF]">—</span>}</td>
+              <td className={cn(TD, WIDE, "text-[13px] font-medium text-amber-800")}>{note || <span className="text-[#9AA3AF]">—</span>}</td>
               <td className={cn(TD, "w-[1%] text-right")}><button type="button" onClick={() => onOpen(c.customer_code, "deliver")} className="h-10 whitespace-nowrap rounded-[3px] border border-[#AEB6C0] bg-[#F7F8FA] px-3 text-[14px] font-medium hover:bg-[#ECEEF1]">Remettre</button></td>
             </tr>
           );
@@ -536,7 +548,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
       <div className="overflow-hidden rounded-[3px] border border-[#B8BEC6] bg-white">
         <div className="flex overflow-x-auto border-b border-[#D3D8DE] px-2" role="tablist">
           {tabs.map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => switchTab(key)}
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={(e) => { switchTab(key); e.currentTarget.scrollIntoView({ block: "nearest", inline: "center" }); }}
               className={cn("h-12 shrink-0 border-b-[3px] px-4 text-[15px] font-bold", tab === key ? "border-[#0B6E4F] text-[#1D2733]" : "border-transparent text-[#5B6675]")}>{label}</button>
           ))}
         </div>
@@ -552,7 +564,7 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
               {activeFilters.length > 0 && (
                 <button type="button" onClick={() => setFlt(NO_FILTER)} className="h-11 px-2 font-bold text-[#5B6675] hover:text-[#1D2733] hover:underline">Effacer</button>
               )}
-              <span className="min-w-0 flex-1 text-[14px] text-[#5B6675]">{tab === "colis" && taxable.length > 0 ? "Touchez un colis pour corriger son poids, son prix, sa taxe ou le marquer spécial." : ""}</span>
+              <span className="order-last min-w-0 flex-1 basis-full text-[14px] text-[#5B6675] sm:order-none sm:basis-0">{tab === "colis" && taxable.length > 0 ? "Touchez un colis pour corriger son poids, son prix, sa taxe ou le marquer spécial." : ""}</span>
               {tab === "colis" && taxable.length > 0 && (
                 <button type="button" onClick={() => setDialog("tax")} className="inline-flex h-11 items-center gap-2 rounded-[3px] border border-[#AEB6C0] px-4 font-bold hover:bg-[#F2F4F6]">Mettre une taxe</button>
               )}
@@ -640,35 +652,40 @@ function ClientDetail({ code, autoAction, onBack, onEdit, onChanged }: { code: s
         )}
 
         {tab === "factures" && (detail.invoices.length ? detail.invoices.map((i) => (
-          <div key={i.id} className="flex items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:px-5">
+          <div key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-2.5 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:flex-nowrap sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{i.invoice_number}</p>
               <p className="text-[14px] text-[#5B6675]">{day(i.created_at)} · {i.package_count} colis · total {usd(i.total_usd)}</p>
             </div>
             {!i.has_pdf ? <span className="shrink-0 text-right font-bold text-[#5B6675]">en attente</span>
               : <span className={cn("shrink-0 text-right font-bold tabular-nums", i.remaining_usd > 0.009 ? "text-[#A3361F]" : "text-[#0B6E4F]")}>{i.remaining_usd > 0.009 ? `reste ${usd(i.remaining_usd)}` : "Payée"}</span>}
-            {i.has_pdf && <button type="button" aria-label={`Ouvrir la facture ${i.invoice_number}`} onClick={() => openSecureDocument("invoice", i.id).catch((e) => notify.error((e as Error).message))}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-[3px] border border-[#AEB6C0] hover:bg-[#F2F4F6]"><FileText size={18} /></button>}
-            {!i.paid && !hasDelivered(i.id) && <>
-              <button type="button" onClick={() => setEditing(i)} aria-label={`Modifier la facture ${i.invoice_number}`}
-                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[3px] border border-[#AEB6C0] px-3 font-bold hover:bg-[#F2F4F6]"><Pencil size={16} /><span className="hidden sm:inline">Modifier</span></button>
-              <button type="button" onClick={() => setUndo({ kind: "invoice", row: i })} aria-label={`Supprimer la facture ${i.invoice_number}`}
-                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[3px] border border-[#AEB6C0] px-3 font-bold text-[#A3361F] hover:bg-red-50"><X size={16} /><span className="hidden sm:inline">Supprimer</span></button>
-            </>}
+            {/* Téléphone : les trois boutons passent sous la facture, son numéro reste lisible en entier. */}
+            <div className={cn("flex shrink-0 gap-2 sm:w-auto sm:gap-3", !i.paid && !hasDelivered(i.id) && "w-full")}>
+              {i.has_pdf && <button type="button" aria-label={`Ouvrir la facture ${i.invoice_number}`} onClick={() => openSecureDocument("invoice", i.id).catch((e) => notify.error((e as Error).message))}
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-[3px] border border-[#AEB6C0] hover:bg-[#F2F4F6]"><FileText size={18} /></button>}
+              {!i.paid && !hasDelivered(i.id) && <>
+                <button type="button" onClick={() => setEditing(i)} aria-label={`Modifier la facture ${i.invoice_number}`}
+                  className={cn(ROW_BUTTON, "hover:bg-[#F2F4F6]")}><Pencil size={16} className="hidden min-[360px]:block" />Modifier</button>
+                <button type="button" onClick={() => setUndo({ kind: "invoice", row: i })} aria-label={`Supprimer la facture ${i.invoice_number}`}
+                  className={cn(ROW_BUTTON, "text-[#A3361F] hover:bg-red-50")}><X size={16} className="hidden min-[360px]:block" />Supprimer</button>
+              </>}
+            </div>
           </div>
         )) : <Empty>Aucune facture.</Empty>)}
 
         {tab === "paiements" && (detail.payments.length ? detail.payments.map((p) => (
-          <div key={p.id} className="flex items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:px-5">
+          <div key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2.5 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:flex-nowrap sm:px-5">
             <div className="min-w-0 flex-1">
-              <p className="font-bold">{p.method}{p.reference ? ` · ${p.reference}` : ""}</p>
-              <p className="truncate text-[14px] text-[#5B6675]">{when(p.created_at)} · {p.invoice_number}{p.received_by ? ` · ${p.received_by}` : ""}</p>
+              <p className="font-bold [overflow-wrap:anywhere]">{p.method}{p.reference ? ` · ${p.reference}` : ""}</p>
+              <p className="text-[14px] text-[#5B6675] sm:truncate">{when(p.created_at)} · {p.invoice_number}{p.received_by ? ` · ${p.received_by}` : ""}</p>
             </div>
             <span className="shrink-0 font-bold tabular-nums text-[#0B6E4F]">{amountIn(p.amount, p.currency)}</span>
-            <a href={`/espace-dokasav/recu/${p.id}`} aria-label={`Reçu du paiement ${p.invoice_number}`}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-[3px] border border-[#AEB6C0] hover:bg-[#F2F4F6]"><ReceiptText size={18} /></a>
-            {p.cancellable && <button type="button" aria-label="Annuler ce paiement" onClick={() => setUndo({ kind: "payment", row: p })}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-[3px] border border-[#AEB6C0] text-[#A3361F] hover:bg-red-50"><X size={18} /></button>}
+            <div className={cn("flex shrink-0 gap-2 sm:w-auto sm:gap-3", p.cancellable && "w-full")}>
+              <a href={`/espace-dokasav/recu/${p.id}`} aria-label={`Reçu du paiement ${p.invoice_number}`}
+                className={cn(p.cancellable ? ROW_BUTTON : "grid h-11 w-11 place-items-center rounded-[3px] border border-[#AEB6C0]", "hover:bg-[#F2F4F6]")}><ReceiptText size={18} />{p.cancellable && <span className="sm:hidden">Reçu</span>}</a>
+              {p.cancellable && <button type="button" aria-label="Annuler ce paiement" onClick={() => setUndo({ kind: "payment", row: p })}
+                className={cn(ROW_BUTTON, "text-[#A3361F] hover:bg-red-50")}><X size={18} /><span className="sm:hidden">Annuler</span></button>}
+            </div>
           </div>
         )) : <Empty>Aucun paiement.</Empty>)}
       </div>
@@ -845,24 +862,24 @@ function ManifestsView({ onOpenClient }: { onOpenClient: (code: string) => void 
       {truncated && <p role="status" className="border-b border-[#D3D8DE] bg-amber-50 px-3 py-2 text-[14px] font-medium text-amber-900">Liste très longue : les plus anciens manifestes peuvent manquer.</p>}
       {shown.length ? (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[820px] border-separate border-spacing-0 tabular-nums">
+          <table className="w-full border-separate border-spacing-0 tabular-nums sm:min-w-[740px]">
             <thead><tr className="text-left text-[13px] text-[#3B4654]">
-              <th scope="col" className={TH}>Manifeste</th><th scope="col" className={TH}>Date</th><th scope="col" className={TH}>Bureau</th>
-              <th scope="col" className={cn(TH, "text-right")}>Clients</th><th scope="col" className={cn(TH, "text-right")}>Colis</th><th scope="col" className={cn(TH, "text-right")}>Poids</th>
-              <th scope="col" className={cn(TH, "text-right")}>En route</th><th scope="col" className={cn(TH, "text-right")}>Au comptoir</th><th scope="col" className={cn(TH, "text-right")}>Facturés</th><th scope="col" className={cn(TH, "text-right")}>Remis</th>
+              <th scope="col" className={TH}>Manifeste</th><th scope="col" className={cn(TH, WIDE)}>Date</th><th scope="col" className={cn(TH, WIDE)}>Bureau</th>
+              <th scope="col" className={cn(TH, WIDE, "text-right")}>Clients</th><th scope="col" className={cn(TH, "text-right")}>Colis</th><th scope="col" className={cn(TH, "text-right")}>Poids</th>
+              <th scope="col" className={cn(TH, WIDE, "text-right")}>En route</th><th scope="col" className={cn(TH, WIDE, "text-right")}>Au comptoir</th><th scope="col" className={cn(TH, WIDE, "text-right")}>Facturés</th><th scope="col" className={cn(TH, WIDE, "text-right")}>Remis</th>
             </tr></thead>
             <tbody>{shown.map((r) => (
               <tr key={r.id} className="even:bg-[#F7F8FA]">
-                <th scope="row" className={cn(TD, "text-left font-medium")}><button type="button" onClick={() => setOpenId(r.id)} className="inline-flex min-h-[40px] items-center font-mono hover:underline">{r.number}</button></th>
-                <td className={TD}>{day(r.date || r.created_at)}</td>
-                <td className={cn(TD, "text-[14px]")}>{r.office || "—"}</td>
-                <td className={cn(TD, "text-right")}>{r.clients}</td>
+                <th scope="row" className={cn(TD, "text-left font-medium")}><button type="button" onClick={() => setOpenId(r.id)} className="min-h-[40px] text-left font-mono hover:underline">{r.number}<span className={cn(UNDER, "font-[family-name:var(--font-staff)]")}>{[day(r.date || r.created_at), r.office, `${r.clients} client${r.clients > 1 ? "s" : ""}`].filter(Boolean).join(" · ")}</span><span className={cn(UNDER, "font-[family-name:var(--font-staff)]")}>{[r.transit && `${r.transit} en route`, r.counter && `${r.counter} au comptoir`, r.invoiced && `${r.invoiced} facturé${r.invoiced > 1 ? "s" : ""}`, r.delivered && `${r.delivered} remis`].filter(Boolean).join(" · ")}</span></button></th>
+                <td className={cn(TD, WIDE)}>{day(r.date || r.created_at)}</td>
+                <td className={cn(TD, WIDE, "text-[14px]")}>{r.office || "—"}</td>
+                <td className={cn(TD, WIDE, "text-right")}>{r.clients}</td>
                 <td className={cn(TD, "text-right font-semibold")}>{r.count}{r.special ? <span className="ml-1 text-[12px] font-medium text-amber-800">({r.special} spéc.)</span> : null}</td>
-                <td className={cn(TD, "text-right")}>{lb(r.weight_all)}</td>
-                <td className={cn(TD, "text-right")}>{r.transit || "·"}</td>
-                <td className={cn(TD, "text-right")}>{r.counter || "·"}</td>
-                <td className={cn(TD, "text-right")}>{r.invoiced || "·"}</td>
-                <td className={cn(TD, "text-right")}>{r.delivered || "·"}</td>
+                <td className={cn(TD, "whitespace-nowrap text-right")}>{lb(r.weight_all)}</td>
+                <td className={cn(TD, WIDE, "text-right")}>{r.transit || "·"}</td>
+                <td className={cn(TD, WIDE, "text-right")}>{r.counter || "·"}</td>
+                <td className={cn(TD, WIDE, "text-right")}>{r.invoiced || "·"}</td>
+                <td className={cn(TD, WIDE, "text-right")}>{r.delivered || "·"}</td>
               </tr>
             ))}</tbody>
           </table>
@@ -911,22 +928,22 @@ function ConduceView({ id, onBack, onOpenClient }: { id: string; onBack: () => v
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Suivi, client, contenu" aria-label="Chercher un colis du manifeste" className="w-48 bg-transparent text-[14px] outline-none" />
         </label>}>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px] border-separate border-spacing-0 tabular-nums">
+          <table className="w-full border-separate border-spacing-0 tabular-nums sm:min-w-[860px]">
             <thead><tr className="text-left text-[13px] text-[#3B4654]">
-              <th scope="col" className={TH}>Suivi</th><th scope="col" className={TH}>Client</th><th scope="col" className={TH}>Contenu</th>
-              <th scope="col" className={cn(TH, "text-right")}>Qté</th><th scope="col" className={cn(TH, "text-right")}>Poids</th><th scope="col" className={TH}>Statut</th>
-              <th scope="col" className={cn(TH, "text-right")}>Prix + taxe</th><th scope="col" className={TH}>Facture</th>
+              <th scope="col" className={TH}>Suivi</th><th scope="col" className={cn(TH, WIDE)}>Client</th><th scope="col" className={cn(TH, WIDE)}>Contenu</th>
+              <th scope="col" className={cn(TH, WIDE, "text-right")}>Qté</th><th scope="col" className={cn(TH, WIDE, "text-right")}>Poids</th><th scope="col" className={TH}>Statut</th>
+              <th scope="col" className={cn(TH, "text-right")}>Prix + taxe</th><th scope="col" className={cn(TH, WIDE)}>Facture</th>
             </tr></thead>
             <tbody>{shown.map((p) => (
               <tr key={p.id} className={cn("even:bg-[#F7F8FA]", p.archived && "opacity-60")}>
-                <th scope="row" className={cn(TD, "text-left font-medium")}><button type="button" onClick={() => setParcel(p)} className="inline-flex min-h-[40px] items-center font-mono text-[14px] hover:underline">{p.tracking || "—"}</button></th>
-                <td className={TD}><button type="button" onClick={() => onOpenClient(p.customer_code)} className="min-h-[40px] text-left hover:underline"><span className="block font-mono text-[13px]">{p.customer_code}</span><span className="block text-[13px] text-[#5B6675]">{p.customer_name}</span></button></td>
-                <td className={cn(TD, "max-w-[240px] text-[14px]")}>{p.content || "—"}{p.special && <span className="ml-1 rounded-[3px] bg-amber-100 px-1.5 text-[12px] font-semibold text-amber-900">Spécial{p.special_kind ? ` · ${p.special_kind}` : ""}</span>}{p.archived && <span className="ml-1 text-[12px] text-[#5B6675]">archivé</span>}</td>
-                <td className={cn(TD, "text-right")}>{p.quantity}</td>
-                <td className={cn(TD, "text-right")}>{p.weight ? lb(p.weight) : "—"}</td>
+                <th scope="row" className={cn(TD, "text-left font-medium")}><button type="button" onClick={() => setParcel(p)} className="min-h-[40px] text-left font-mono text-[14px] [overflow-wrap:anywhere] hover:underline">{p.tracking || "—"}<span className={cn(UNDER, "font-[family-name:var(--font-staff)]")}>{p.customer_code} · {p.customer_name}</span><span className={cn(UNDER, "font-[family-name:var(--font-staff)]")}>{[p.content, p.quantity > 1 && `Qté ${p.quantity}`, p.weight ? lb(p.weight) : "", p.special && "Spécial", p.invoice_number && `Facture ${p.invoice_number}`, p.archived && "archivé"].filter(Boolean).join(" · ")}</span></button></th>
+                <td className={cn(TD, WIDE)}><button type="button" onClick={() => onOpenClient(p.customer_code)} className="min-h-[40px] text-left hover:underline"><span className="block font-mono text-[13px]">{p.customer_code}</span><span className="block text-[13px] text-[#5B6675]">{p.customer_name}</span></button></td>
+                <td className={cn(TD, WIDE, "max-w-[240px] text-[14px]")}>{p.content || "—"}{p.special && <span className="ml-1 rounded-[3px] bg-amber-100 px-1.5 text-[12px] font-semibold text-amber-900">Spécial{p.special_kind ? ` · ${p.special_kind}` : ""}</span>}{p.archived && <span className="ml-1 text-[12px] text-[#5B6675]">archivé</span>}</td>
+                <td className={cn(TD, WIDE, "text-right")}>{p.quantity}</td>
+                <td className={cn(TD, WIDE, "text-right")}>{p.weight ? lb(p.weight) : "—"}</td>
                 <td className={TD}><StatusTag status={p.status} /></td>
                 <td className={cn(TD, "text-right font-semibold")}>{p.special_pending ? <span className="text-amber-800">à fixer</span> : p.price_usd + p.tax_usd > 0 ? usd(p.price_usd + p.tax_usd) : "—"}</td>
-                <td className={cn(TD, "font-mono text-[13px]")}>{p.invoice_number || "—"}</td>
+                <td className={cn(TD, WIDE, "font-mono text-[13px]")}>{p.invoice_number || "—"}</td>
               </tr>
             ))}</tbody>
           </table>
@@ -1001,17 +1018,17 @@ function ReportView({ onOpenClient }: { onOpenClient: (code: string) => void }) 
 
       <Panel title="Par mois">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] text-left text-[15px]">
+          <table className="w-full text-left text-[15px] sm:min-w-[520px]">
             <thead className="text-[13px] uppercase tracking-wide text-[#5B6675]">
-              <tr><th className="px-4 py-2 sm:px-5">Mois</th><th className="px-2 py-2">Reçu</th><th className="px-2 py-2 text-right">Total ≈ USD</th><th className="px-2 py-2 text-right">Paiements</th><th className="px-4 py-2 text-right sm:px-5">Colis remis</th></tr>
+              <tr><th className="px-4 py-2 sm:px-5">Mois</th><th className={cn(WIDE, "px-2 py-2")}>Reçu</th><th className="px-2 py-2 text-right">Total ≈ USD</th><th className={cn(WIDE, "px-2 py-2 text-right")}>Paiements</th><th className="px-4 py-2 text-right sm:px-5">Colis remis</th></tr>
             </thead>
             <tbody>
               {report.months.map((m) => (
                 <tr key={m.key} className="border-t border-[#D3D8DE]">
-                  <td className="px-4 py-3 font-bold capitalize sm:px-5">{monthName(m.key)}</td>
-                  <td className="px-2 py-3 text-[#5B6675]">{received(m)}</td>
+                  <td className="px-4 py-3 font-bold sm:px-5"><span className="capitalize">{monthName(m.key)}</span><span className={UNDER}>{[received(m), m.count ? `${m.count} paiement${m.count > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")}</span></td>
+                  <td className={cn(WIDE, "px-2 py-3 text-[#5B6675]")}>{received(m)}</td>
                   <td className="px-2 py-3 text-right font-bold tabular-nums">{m.total_usd ? usd(m.total_usd) : "—"}</td>
-                  <td className="px-2 py-3 text-right tabular-nums">{m.count || "—"}</td>
+                  <td className={cn(WIDE, "px-2 py-3 text-right tabular-nums")}>{m.count || "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums sm:px-5">{m.delivered || "—"}</td>
                 </tr>
               ))}
@@ -1175,15 +1192,15 @@ function SettingsView() {
       <Panel title={`Villes Dokasav · ${data.villes.length}`} action={<button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "ville" })} className="inline-flex h-11 items-center gap-1.5 rounded-[3px] bg-[#0B6E4F] px-3 font-semibold text-white disabled:opacity-40"><Plus size={16} />Ajouter</button>}>
         {data.villes.length ? data.villes.map((v) => (
           <div key={v.id} className="flex flex-wrap items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:px-5">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 basis-full sm:basis-0">
               <p className={cn("truncate font-bold", !v.active && "text-[#5B6675]")}>{v.name}
                 {!v.active && <span className="ml-2 rounded-[3px] bg-[#D3D8DE] px-2 py-0.5 text-[12px] font-bold text-[#1D2733]">Désactivée</span>}</p>
-              <p className="truncate text-[14px] text-[#5B6675]">Retrait : {v.pickup || "—"}</p>
+              <p className="text-[14px] text-[#5B6675] sm:truncate">Retrait : {v.pickup || "—"}</p>
             </div>
-            <div className="flex gap-2">
-              <button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "ville", ville: v })} className="inline-flex h-11 items-center gap-1.5 rounded-[3px] border border-[#AEB6C0] px-3 font-bold hover:bg-[#F2F4F6] disabled:opacity-40"><Pencil size={16} />Modifier</button>
+            <div className="flex w-full gap-2 sm:w-auto">
+              <button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "ville", ville: v })} className={cn(ROW_BUTTON, "hover:bg-[#F2F4F6] disabled:opacity-40")}><Pencil size={16} />Modifier</button>
               <button type="button" disabled={busy !== null} onClick={() => void run(v.id, { action: "toggle_ville", ville_id: v.id, active: !v.active }, v.active ? "Ville désactivée" : "Ville activée")}
-                className={cn("h-11 rounded-[3px] border px-3 font-bold disabled:opacity-40", v.active ? "border-[#AEB6C0] hover:bg-[#F2F4F6]" : "border-[#0B6E4F] text-[#0B6E4F]")}>{busy === v.id ? <Spinner /> : v.active ? "Désactiver" : "Activer"}</button>
+                className={cn("h-11 flex-1 rounded-[3px] border px-3 font-bold disabled:opacity-40 sm:flex-none", v.active ? "border-[#AEB6C0] hover:bg-[#F2F4F6]" : "border-[#0B6E4F] text-[#0B6E4F]")}>{busy === v.id ? <Spinner /> : v.active ? "Désactiver" : "Activer"}</button>
             </div>
           </div>
         )) : <Empty>Aucune ville. Ajoutez les villes où vos clients retirent leurs colis.</Empty>}
@@ -1207,7 +1224,7 @@ function SettingsView() {
       <Panel title={`Comptes Dokasav · ${data.accounts.length}`} action={data.can_manage ? <button type="button" onClick={() => setDialog({ kind: "new" })} className="inline-flex h-11 items-center gap-1.5 rounded-[3px] bg-[#0B6E4F] px-3 font-semibold text-white"><UserPlus size={16} />Nouveau</button> : undefined}>
         {data.accounts.map((a) => (
           <div key={a.id} className="flex flex-wrap items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:px-5">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 basis-full sm:basis-0">
               <p className="truncate font-bold">{a.name || a.username}
                 {a.owner && <span className="ml-2 rounded-[3px] bg-[#E7F2EE] px-2 py-0.5 text-[12px] font-bold text-[#1D2733]">Principal</span>}
                 {a.me && <span className="ml-2 rounded-[3px] bg-[#D3D8DE] px-2 py-0.5 text-[12px] font-bold">Vous</span>}
@@ -1215,10 +1232,10 @@ function SettingsView() {
                 {a.blocked === null && <span className="ml-2 rounded-[3px] bg-amber-50 px-2 py-0.5 text-[12px] font-bold text-amber-900">État inconnu</span>}</p>
               <p className="truncate text-[14px] text-[#5B6675]">Identifiant : {a.username}{a.phone ? ` · ${a.phone}` : ""}</p>
             </div>
-            {data.can_manage && <div className="flex gap-2">
-              <button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "password", account: a })} className="inline-flex h-11 disabled:opacity-40 items-center gap-1.5 rounded-[3px] border border-[#AEB6C0] px-3 font-bold hover:bg-[#F2F4F6]"><KeyRound size={16} />Mot de passe</button>
+            {data.can_manage && <div className="flex w-full gap-2 sm:w-auto">
+              <button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "password", account: a })} className={cn(ROW_BUTTON, "hover:bg-[#F2F4F6] disabled:opacity-40")}><KeyRound size={16} />Mot de passe</button>
               {!a.me && a.blocked !== null && <button type="button" disabled={busy !== null} onClick={() => void run(a.id, { action: "block_account", account_id: a.id, blocked: !a.blocked }, a.blocked ? "Compte débloqué" : "Compte bloqué")}
-                className={cn("h-11 rounded-[3px] border px-3 font-bold disabled:opacity-40", a.blocked ? "border-[#0B6E4F] text-[#0B6E4F]" : "border-red-200 text-[#A3361F] hover:bg-red-50")}>{busy === a.id ? <Spinner /> : a.blocked ? "Débloquer" : "Bloquer"}</button>}
+                className={cn("h-11 flex-1 rounded-[3px] border px-3 font-bold disabled:opacity-40 sm:flex-none", a.blocked ? "border-[#0B6E4F] text-[#0B6E4F]" : "border-red-200 text-[#A3361F] hover:bg-red-50")}>{busy === a.id ? <Spinner /> : a.blocked ? "Débloquer" : "Bloquer"}</button>}
             </div>}
           </div>
         ))}
@@ -1451,13 +1468,13 @@ function EditInvoiceDialog({ invoice, packages, pricePerLb, onClose, onDone }: {
   const small = "h-11 w-full rounded-[3px] border border-[#AEB6C0] bg-white px-2 text-right text-[15px] tabular-nums outline-none focus:border-[#0B6E4F] disabled:bg-[#F2F4F6] disabled:text-[#5B6675]";
   return (
     <Modal title={`Modifier la facture ${invoice.invoice_number}`} busy={busy} onClose={onClose} footer={<>
-      <div className="mr-auto min-w-0">
+      <div className="mr-auto flex min-w-0 basis-full items-baseline justify-between gap-3 sm:block sm:basis-auto">
         <p className="text-[14px] text-[#5B6675]">{chosen.length} colis · nouveau total</p>
         <p className="text-[20px] font-bold tabular-nums">{estimable ? `≈ ${usd(total)}` : "calculé à l’enregistrement"}</p>
       </div>
       <button type="button" disabled={busy} onClick={onClose} className="h-12 rounded-[3px] border border-[#AEB6C0] px-4 font-bold">Fermer</button>
       <button type="button" disabled={busy || !chosen.length || invalid.length > 0 || chosen.length > 100} onClick={save}
-        className="inline-flex h-12 items-center justify-center gap-2 rounded-[3px] bg-[#0B6E4F] px-4 text-[16px] font-bold text-white disabled:opacity-40">
+        className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[3px] bg-[#0B6E4F] px-4 text-[16px] font-bold text-white disabled:opacity-40 sm:flex-none">
         {busy ? <Spinner /> : <Check size={18} />}Remplacer la facture</button>
     </>}>
       <p className="rounded-[3px] border border-[#D3D8DE] bg-[#F7F8FA] p-3 text-[14px]">
@@ -1465,12 +1482,12 @@ function EditInvoiceDialog({ invoice, packages, pricePerLb, onClose, onDone }: {
         Prix au poids : {pricePerLb > 0 ? `${usd(pricePerLb)} / lb` : "à fixer sur la fiche du client"}.
       </p>
       <div className="mt-3 overflow-x-auto rounded-[3px] border border-[#B8BEC6]">
-        <table className="w-full min-w-[520px] border-separate border-spacing-0 text-[15px] tabular-nums">
+        <table className="w-full border-separate border-spacing-0 text-[15px] tabular-nums sm:min-w-[520px]">
           <thead><tr className="text-left text-[13px] text-[#1D2733]">
             <th scope="col" className={cn(TH, "w-10")}><span className="sr-only">Inclure</span></th>
-            <th scope="col" className={TH}>Colis</th>
-            <th scope="col" className={cn(TH, "w-28 text-right")}>Poids (lb) / prix</th>
-            <th scope="col" className={cn(TH, "w-28 text-right")}>Taxe (USD)</th>
+            <th scope="col" className={cn(TH, "px-1 sm:px-3")}>Colis</th>
+            <th scope="col" className={cn(TH, "min-w-[4.75rem] px-1.5 text-right sm:w-28 sm:px-3")}>Poids (lb) / prix</th>
+            <th scope="col" className={cn(TH, "min-w-[4.5rem] pl-1.5 text-right sm:w-28 sm:px-3")}>Taxe (USD)</th>
           </tr></thead>
           <tbody>
             {rows.map((p, n) => {
@@ -1480,16 +1497,16 @@ function EditInvoiceDialog({ invoice, packages, pricePerLb, onClose, onDone }: {
               return (
                 <tr key={p.id} className={cn(n % 2 ? "bg-[#F7F8FA]" : "bg-white", !l.on && "text-[#5B6675]")}>
                   <td className={TD}><input type="checkbox" className="h-5 w-5 accent-[#0B6E4F]" checked={l.on} onChange={(e) => set(p.id, { on: e.target.checked })} aria-label={`Inclure ${p.tracking || "le colis"}`} /></td>
-                  <td className={cn(TD, "max-w-[240px]")}>
-                    <span className="block truncate font-bold">{p.tracking || "—"}</span>
-                    <span className="block truncate text-[13px] text-[#5B6675]">{p.content || "—"}{p.invoice_id === invoice.id ? " · sur cette facture" : " · au comptoir"}{p.special ? " · colis spécial (prix fixe)" : ""}</span>
+                  <td className={cn(TD, "px-1 sm:max-w-[240px] sm:px-3")}>
+                    <span className="block font-bold [overflow-wrap:anywhere] sm:truncate">{p.tracking || "—"}</span>
+                    <span className="block text-[13px] text-[#5B6675] sm:truncate">{p.content || "—"}{p.invoice_id === invoice.id ? " · sur cette facture" : " · au comptoir"}{p.special ? " · colis spécial (prix fixe)" : ""}</span>
                   </td>
-                  <td className={TD}>
+                  <td className={cn(TD, "px-1.5 sm:px-3")}>
                     {p.special
                       ? <input className={cn(small, bad && "border-[#A3361F]")} value={l.price} onChange={(e) => set(p.id, { price: e.target.value })} disabled={!l.on} inputMode="decimal" placeholder="prix $" aria-label={`Prix fixe ${p.tracking}`} aria-invalid={bad || undefined} aria-describedby={bad ? "edit-invoice-error" : undefined} />
                       : <input className={cn(small, bad && "border-[#A3361F]")} value={l.weight} onChange={(e) => set(p.id, { weight: e.target.value })} disabled={!l.on} inputMode="decimal" placeholder="lb" aria-label={`Poids ${p.tracking}`} aria-invalid={bad || undefined} aria-describedby={bad ? "edit-invoice-error" : undefined} />}
                   </td>
-                  <td className={TD}><input className={cn(small, taxBad && "border-[#A3361F]")} value={l.tax} onChange={(e) => set(p.id, { tax: e.target.value })} disabled={!l.on} inputMode="decimal" placeholder="0" aria-label={`Taxe ${p.tracking}`} aria-invalid={taxBad || undefined} aria-describedby={taxBad ? "edit-invoice-error" : undefined} /></td>
+                  <td className={cn(TD, "pl-1.5 sm:px-3")}><input className={cn(small, taxBad && "border-[#A3361F]")} value={l.tax} onChange={(e) => set(p.id, { tax: e.target.value })} disabled={!l.on} inputMode="decimal" placeholder="0" aria-label={`Taxe ${p.tracking}`} aria-invalid={taxBad || undefined} aria-describedby={taxBad ? "edit-invoice-error" : undefined} /></td>
                 </tr>
               );
             })}

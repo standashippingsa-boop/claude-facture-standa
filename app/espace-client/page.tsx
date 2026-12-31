@@ -56,6 +56,7 @@ import { StatusTimeline } from "@/components/StatusFlow";
 import { WhatsAppIcon } from "@/components/site/BrandIcons";
 import { openSecureDocument } from "@/lib/secure-document";
 import ClientInstallCard from "@/components/ClientInstallCard";
+import ClientSideMenu from "@/components/ClientSideMenu";
 import { announcementImageUrl, announcementMedia, getActiveAnnouncements, type Announcement } from "@/lib/announcements";
 import AnnouncementCarousel, { AnnouncementMediaSlider } from "@/components/AnnouncementCarousel";
 import ChallengeView from "@/components/ChallengeView";
@@ -693,6 +694,16 @@ export default function EspaceClientPage() {
     </div>
   );
 
+  /** Bouton « Préparer mon retrait » : visible dès qu'un colis est coché, sans descendre en bas de la liste. */
+  const retraitBar = (className: string) => (
+    <div className={className}>
+      <button className="flex h-14 w-full items-center justify-between gap-3 rounded-full bg-navy pl-6 pr-2 text-white shadow-[0_16px_34px_-14px_rgba(18,43,92,.7)] disabled:opacity-60" onClick={notifierRetrait} disabled={busy}>
+        <span className="text-left leading-tight"><span className="block text-[15px] font-semibold">{busy ? "Envoi…" : "Préparer mon retrait"}</span><span className="block text-[12px] text-white/65">{sel.size} colis sélectionné{sel.size > 1 ? "s" : ""}</span></span>
+        <span className="grid h-10 w-10 place-items-center rounded-full bg-accent">{busy ? <Spinner size={15} /> : <Bell size={16} />}</span>
+      </button>
+    </div>
+  );
+
   /** Bouton « Activer les notifications » : eta reyèl telefòn nan + aksyon. */
   const NotificationButton = ({ compact = false }: { compact?: boolean }) => {
     if (pushState === "unsupported") {
@@ -796,11 +807,11 @@ export default function EspaceClientPage() {
   };
 
   return (
-    <div className="client-app min-h-screen pb-24">
+    <div className="client-app min-h-screen pb-24 tab:pb-10">
 
       {/* ══ EN-TÊTE CLIENT ══ */}
       <header className="client-app-header sticky top-0 z-30">
-        <div className="client-header-inner mx-auto flex h-[78px] items-center gap-2.5 px-4">
+        <div className="client-header-inner mx-auto flex h-[78px] items-center gap-2.5 px-4 tab:h-16">
           <div className="relative flex min-w-0 flex-1 items-center gap-3">
             <button aria-label="Mon compte" onClick={() => setMenuOpen((v) => !v)}
               className="client-header-profile p-1.5" style={{ background: "#fff" }}>
@@ -893,7 +904,7 @@ export default function EspaceClientPage() {
               <h2 className="text-[19px] font-bold text-ink">Paramètres</h2>
             </div>
 
-            <div className="mx-auto max-w-md space-y-6 px-3 pb-10 pt-2">
+            <div className="client-settings mx-auto max-w-md space-y-6 px-3 pb-10 pt-2">
               {/* Profil */}
               <div className="flex items-center gap-3.5 rounded-2xl bg-white px-4 py-4">
                 <span aria-hidden="true" className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-navy text-lg font-extrabold text-white">{initials}</span>
@@ -964,12 +975,17 @@ export default function EspaceClientPage() {
         );
       })()}
 
-      <div className="client-app-content mx-auto space-y-4 px-4 pb-5 pt-5 sm:px-5">
+      <div className="client-app-body">
+      <ClientSideMenu active={view} onGo={setView} whatsappHref={WA_LINK}
+        counts={{ receptions: autres.length, disponibles: dispoCount, colisFactures: factureCount, retraits: activeRetraits.length }} />
+      <div className="client-app-content mx-auto space-y-4 px-4 pb-5 pt-5 sm:px-5 tab:!px-0">
 
         {/* ═══════════ ACCUEIL ═══════════ */}
         {view === "home" && (
-          <>
-            {announcements.length > 0 && <AnnouncementCarousel announcements={announcements} onOpen={setOpenAnnouncement} />}
+          <div className="client-home">
+            {/* Annonces en premier, aussi pour les lecteurs d'écran ; sur grand écran, en haut de la colonne de droite. */}
+            {announcements.length > 0 && <div className="client-home-ads"><AnnouncementCarousel announcements={announcements} onOpen={setOpenAnnouncement} /></div>}
+            <div className="client-home-main">
             {challenge?.campaign && (
               <button type="button" onClick={() => setView("challenge")} className="flex w-full items-center justify-between gap-3 rounded-2xl bg-accent px-4 py-3.5 text-left text-white">
                 <span className="min-w-0">
@@ -1038,14 +1054,12 @@ export default function EspaceClientPage() {
 
             {!pushOptOut && (pushState === "off" || pushState === "denied") && <NotificationButton />}
 
-            <ClientInstallCard />
-
-            <button onClick={() => setView("infos")} className="client-help-link client-enter client-enter-d4">
+            <button onClick={() => setView("infos")} className="client-help-link client-enter client-enter-d4 order-2 tab:hidden">
               <span><BookOpen size={19} /> Gid ak èd</span><ChevronRight size={17} />
             </button>
 
             {activeRetraits.length > 0 && (
-              <section className="space-y-2 pt-1 client-enter client-enter-d4">
+              <section className="space-y-2 pt-1 client-enter client-enter-d4 order-2">
                 <div className="flex items-center justify-between">
                   <h2 className="h-sec">Vos demandes de retrait</h2>
                   <button onClick={() => setView("retraits")} className="text-xs font-bold text-blue-600">Voir tout</button>
@@ -1053,7 +1067,10 @@ export default function EspaceClientPage() {
                 <RetraitsList list={activeRetraits} />
               </section>
             )}
-          </>
+            </div>
+            {/* Téléphone : l'installation passe avant le guide (classes order-). Grand écran : colonne de droite. */}
+            <ClientInstallCard className="client-home-install order-1" />
+          </div>
         )}
 
         {/* ═══════════ RETRAIT ═══════════ */}
@@ -1069,13 +1086,18 @@ export default function EspaceClientPage() {
         {view === "disponibles" && (
           <>
             {disponiblesOnly.length === 0 ? <AvailableEmpty /> : (
-              <>
+              <div className="client-panes">
+                <div className="client-pane-summary">
                 <PickupPass agency={client.pickup_location || client.ville?.name || client.city || "Votre agence"} code={client.customer_code}
                   count={disponiblesOnly.length} weight={dispoWeight}
                   total={dispoSum.grandTotal > 0 ? dispoSum.grandTotal : null} totalHtg={enGourdes(dispoSum.grandTotal)}
                   shipping={dispoSum.normal.count ? dispoSum.normal.shipping : null} fixedTax={dispoSum.normal.taxes}
                   normalTotal={dispoSum.normal.total} specialCount={dispoSum.special.count} specialTotal={dispoSum.special.total} specialPending={dispoSum.special.pending}
                   footer={dispoSum.normal.unpriced > 0 ? <p className="border-t border-line px-5 py-3 text-xs text-amber-700">Le tarif de votre ville n&apos;est pas encore configuré. Contactez STANDA sur WhatsApp.</p> : undefined} />
+                {/* Grand écran : bouton sous le pass ; si la fenêtre est trop basse, il reste collé en bas de l'écran. */}
+                {sel.size > 0 && retraitBar("retrait-floating hidden desk:sticky desk:bottom-4 desk:z-10 desk:block")}
+                </div>
+                <div className="space-y-4">
                 {(() => {
                   // Mêmes règles que la case de chaque colis : Disponible et prix connu.
                   const selectableIds = disponiblesOnly.filter((p) => {
@@ -1091,16 +1113,10 @@ export default function EspaceClientPage() {
                 <div>
                   {disponiblesOnly.map((p) => <PkgCard key={p.id} p={p} check price={pkgPrice(p)} />)}
                 </div>
-              </>
-            )}
-            {/* Bouton flottant : visible dès qu'un colis est coché, sans descendre en bas de la liste. */}
-            {sel.size > 0 && <div className="h-20" aria-hidden="true" />}
-            {sel.size > 0 && (
-              <div className="retrait-floating fixed inset-x-0 bottom-24 z-40 mx-auto w-full max-w-[34rem] px-4 sm:px-5">
-                <button className="flex h-14 w-full items-center justify-between gap-3 rounded-full bg-navy pl-6 pr-2 text-white shadow-[0_16px_34px_-14px_rgba(18,43,92,.7)] disabled:opacity-60" onClick={notifierRetrait} disabled={busy}>
-                  <span className="text-left leading-tight"><span className="block text-[15px] font-semibold">{busy ? "Envoi…" : "Préparer mon retrait"}</span><span className="block text-[12px] text-white/65">{sel.size} colis sélectionné{sel.size > 1 ? "s" : ""}</span></span>
-                  <span className="grid h-10 w-10 place-items-center rounded-full bg-accent">{busy ? <Spinner size={15} /> : <Bell size={16} />}</span>
-                </button>
+                {/* Téléphone et tablette : barre fixée en bas de l'écran, après la liste dans le texte de la page. */}
+                {sel.size > 0 && <><div className="h-20 desk:hidden" aria-hidden="true" />
+                  {retraitBar("retrait-floating fixed inset-x-0 bottom-24 z-40 mx-auto w-full max-w-[34rem] px-4 sm:px-5 tab:bottom-6 tab:left-[15rem] tab:w-auto desk:hidden")}</>}
+                </div>
               </div>
             )}
           </>
@@ -1108,9 +1124,9 @@ export default function EspaceClientPage() {
 
         {/* ═══════════ COLIS FACTURÉS (pas encore remis) ═══════════ */}
         {view === "colisFactures" && (
-          <>
+          <div className={outstandingBalanceUsd > 0 ? "client-panes space-y-4 desk:space-y-0" : undefined}>
             {outstandingBalanceUsd > 0 && (
-              <div className="flex w-full items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-left">
+              <div className="client-pane-summary flex w-full items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-left">
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-amber-700">Solde de factures</p>
                   <p className="mt-1 text-xl font-black text-amber-800">{usd(outstandingBalanceUsd)}</p>
@@ -1144,19 +1160,19 @@ export default function EspaceClientPage() {
                 })}
               </div>
             )}
-          </>
+          </div>
         )}
 
         {/* ═══════════ RÉCEPTIONS ═══════════ */}
         {view === "receptions" && (
           <>
             {autres.length === 0 ? <Empty t="Aucun colis reçu à Miami ou en acheminement pour le moment." /> : (
-              <>
-                <ManifestCard list={autres} />
+              <div className="client-panes">
+                <div className="client-pane-summary"><ManifestCard list={autres} /></div>
                 <div>
                   {autres.map((p) => <PkgCard key={p.id} p={p} />)}
                 </div>
-              </>
+              </div>
             )}
           </>
         )}
@@ -1167,9 +1183,9 @@ export default function EspaceClientPage() {
           const inRange = histRange ? pkgs
             .filter((p) => { const d = arrivalDateOf(p); return d !== null && d >= new Date(histRange.from + "T00:00:00") && d <= new Date(histRange.to + "T23:59:59"); })
             .sort((x, y) => (arrivalDateOf(y)?.getTime() ?? 0) - (arrivalDateOf(x)?.getTime() ?? 0)) : [];
-          return <>
+          return <div className="client-panes">
             <form onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); const nf = String(f.get("from") || todayIso); const nt = String(f.get("to") || todayIso); setHistRange(nf <= nt ? { from: nf, to: nt } : { from: nt, to: nf }); }}
-              className="mb-4 flex items-end gap-2 rounded-[22px] bg-white p-3 ring-1 ring-navy/[.07]">
+              className="client-pane-summary mb-4 flex items-end gap-2 rounded-[22px] bg-white p-3 ring-1 ring-navy/[.07]">
               <label className="min-w-0 flex-1"><span className="block px-1 text-[10px] font-medium tracking-[.16em] text-navy/45">DEPUIS</span>
                 <input type="date" name="from" defaultValue={histRange?.from ?? todayIso} max={todayIso} className="mt-1 h-11 w-full rounded-xl bg-[#f2f5fa] px-3 font-semibold text-navy focus:outline-none focus:ring-2 focus:ring-navy/70" /></label>
               <label className="min-w-0 flex-1"><span className="block px-1 text-[10px] font-medium tracking-[.16em] text-navy/45">JUSQU'AU</span>
@@ -1180,11 +1196,11 @@ export default function EspaceClientPage() {
               ? <div className="rounded-[22px] bg-white px-6 py-12 text-center ring-1 ring-navy/[.07]"><p className="text-[15px] font-semibold text-navy">Choisissez une période</p><p className="mx-auto mt-1.5 max-w-xs text-[13px] leading-relaxed text-navy/55">Indiquez les dates « Depuis » et « Jusqu&apos;au », puis touchez la loupe pour voir les colis arrivés pendant cette période.</p></div>
               : inRange.length === 0
               ? <Empty t="Aucun colis arrivé pendant cette période. Choisissez d'autres dates." />
-              : <>
+              : <div className="space-y-4">
                   <p className="mb-3 px-1 text-[13px] text-navy/60"><b className="text-navy">{inRange.length}</b> colis arrivé{inRange.length > 1 ? "s" : ""} · {poidsDe(inRange).toFixed(2)} lb</p>
                   <div>{inRange.map((p) => <PkgCard key={p.id} p={p} />)}</div>
-                </>}
-          </>;
+                </div>}
+          </div>;
         })()}
 
         {/* ═══════════ NOTIFICATIONS ═══════════ */}
@@ -1213,7 +1229,7 @@ export default function EspaceClientPage() {
 
         {/* ═══════════ GUIDE & AIDE ═══════════ */}
         {view === "infos" && (
-          <>
+          <div className="client-guide">
             <button type="button" onClick={() => setView("guideAdresse")} className="client-help-link">
               <span><MapPin size={19} /> Kijan pou m mete adrès mwen sou SHEIN ak Amazon</span><ChevronRight size={17} />
             </button>
@@ -1444,23 +1460,23 @@ export default function EspaceClientPage() {
             <a href={WA_LINK} target="_blank" rel="noreferrer" className="btn btn-wa w-full justify-center">
               <WhatsAppIcon size={15} /> Ou gen yon kesyon ? Ekri STANDA sou WhatsApp
             </a>
-          </>
+          </div>
         )}
 
         {/* ═══════════ MON ADRESSE ═══════════ */}
-        {view === "challenge" && challenge?.campaign && <ChallengeView data={challenge} onChanged={loadChallenge} />}
+        {view === "challenge" && challenge?.campaign && <div className="tab:max-w-2xl"><ChallengeView data={challenge} onChanged={loadChallenge} /></div>}
 
         {view === "guideAdresse" && (
-          <AddressGuide code={client.customer_code || undefined} fullName={non || undefined} />
+          <div className="tab:max-w-3xl"><AddressGuide code={client.customer_code || undefined} fullName={non || undefined} /></div>
         )}
 
         {view === "adresse" && (
           <>
-            <button type="button" onClick={() => setView("guideAdresse")} className="client-help-link">
+            <button type="button" onClick={() => setView("guideAdresse")} className="client-help-link tab:max-w-2xl">
               <span><MapPin size={19} /> Kijan pou m mete adrès mwen sou SHEIN ak Amazon</span><ChevronRight size={17} />
             </button>
 
-            <div className="card p-5">
+            <div className="card p-5 tab:max-w-2xl">
               {([["Full Name / Nombre completo", non || "·"],
                  ["Address Line 1", DEPOT.address1],
                  ["Address Line 2 (Suite / Apt / Building)", client.customer_code],
@@ -1480,7 +1496,7 @@ export default function EspaceClientPage() {
         {/* ═══════════ CALCULATRICE ═══════════ */}
         {view === "calc" && (
           <>
-            <div className="card p-5 space-y-4">
+            <div className="card p-5 space-y-4 tab:max-w-xl">
               <label className="block">
                 <span className="text-xs font-semibold text-mute">Poids du colis (lb)</span>
                 <input className="input mt-1.5 text-lg font-semibold" inputMode="decimal" placeholder="Ex: 4.5"
@@ -1514,6 +1530,7 @@ export default function EspaceClientPage() {
             </div>
           </>
         )}
+      </div>
       </div>
 
       {/* ══ DETAY KOLI ══ */}
@@ -1559,7 +1576,7 @@ export default function EspaceClientPage() {
       {toast && <SavedToast message={toast} onClose={() => setToast(null)} />}
 
       {/* ══ BARE NAVIGASYON ANBA ══ */}
-      <nav className="client-bottom-nav fixed bottom-0 inset-x-0 z-40 border-t">
+      <nav className="client-bottom-nav fixed bottom-0 inset-x-0 z-40 border-t tab:hidden">
         <div className="max-w-3xl mx-auto flex items-stretch px-2 pb-[env(safe-area-inset-bottom)]">
           <NavBtn icon={Clock} label="Historique" to="historique" />
           <NavBtn icon={MapPin} label="Adresse" to="adresse" />

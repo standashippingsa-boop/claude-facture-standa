@@ -13,6 +13,13 @@ html, body { @apply w-full; max-width: 100%; overflow-x: hidden; overscroll-beha
 
 body { @apply bg-mist text-slate-700 antialiased; }
 
+/* Texte pour lecteurs d'écran (sr-only) dans un tableau qui défile : il reste dans sa case.
+   Sans cela, il sort de la zone qui défile et élargit toute la page sur téléphone. */
+:where(th:has(> .sr-only), td:has(> .sr-only)) { position: relative; }
+
+/* Impression : vraie taille du papier, même sur un téléphone où l'écran est agrandi (lib/screen-fit.ts). */
+@media print { html { zoom: 1 !important; --fit-zoom: 1 !important; } }
+
 @layer components {
   /* Police plus calme et lisible pour la page d’affiliation, surtout sur téléphone. */
   .affiliate-type { font-family: Aptos, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
@@ -203,6 +210,25 @@ body:has([aria-modal="true"]) .standa-toasts > * { pointer-events: none; }
 /* Connexion client : champs à 13 px réels, proportionnés au reste de la page. */
 .login-compact.login-client input, .login-compact.login-client select, .login-compact.login-client textarea { font-size: calc(13px / .6) !important; }
 
+/* TABLETTE ET ORDINATEUR — les échelles réduites ci-dessus sont faites pour le téléphone, tenu près des yeux.
+   Ailleurs, les apps et les connexions reprennent une taille normale, puis grandissent sur les très grands écrans.
+   La condition : petit côté de l'écran ≥ 600 px, ou une souris. Donc jamais un téléphone, même tourné à
+   l'horizontale ou en mode « Site pour ordinateur ». */
+@media (min-device-width: 600px) and (min-device-height: 600px), (hover: hover) and (pointer: fine) {
+  .client-app-font { --client-zoom: .9; }
+  .agent-app { --agent-zoom: 1; }
+  .login-compact, .login-compact.login-client { --login-zoom: .9; }
+  .login-compact.min-h-screen, .login-compact.login-client.min-h-screen { min-height: calc(100vh / var(--login-zoom)); }
+  .login-compact input, .login-compact.login-client input, .login-compact.login-client select, .login-compact.login-client textarea { font-size: calc(16px / var(--login-zoom)) !important; }
+  /* Connexion dans l'app client : l'échelle de l'app suffit. */
+  .client-app-font .login-compact.login-client { --login-zoom: 1; }
+  .client-app-font .login-compact.login-client.min-h-screen { min-height: calc(100vh / var(--client-zoom)); }
+}
+@media (min-width: 1200px) { .client-app-font { --client-zoom: 1; } .login-compact, .login-compact.login-client { --login-zoom: 1; } }
+@media (min-width: 1600px) { .client-app-font { --client-zoom: 1.1; } .agent-app { --agent-zoom: 1.1; } .login-compact, .login-compact.login-client { --login-zoom: 1.1; } }
+@media (min-width: 1900px) { .client-app-font { --client-zoom: 1.2; } .agent-app { --agent-zoom: 1.2; } .login-compact, .login-compact.login-client { --login-zoom: 1.2; } }
+@media (min-width: 2400px) { .client-app-font { --client-zoom: 1.4; } .agent-app { --agent-zoom: 1.4; } .login-compact, .login-compact.login-client { --login-zoom: 1.4; } }
+
 .client-app {
   background-color: #f8faff;
   background-image:
@@ -360,6 +386,45 @@ body:has([aria-modal="true"]) .standa-toasts > * { pointer-events: none; }
 .client-nav-item { @apply transition hover:text-navy; }
 .client-bottom-home { @apply border-4 border-white shadow-[0_8px_22px_rgba(18,43,92,.24)]; }
 
+/* Accueil : une seule colonne ; les blocs se suivent selon leur classe order-. */
+.client-home { display: flex; flex-direction: column; gap: 1rem; }
+.client-home-main { display: contents; }
+.client-guide { @apply space-y-4; }
+
+/* TABLETTE ET ORDINATEUR = au moins 768 px de large ET 480 px de haut (variantes tab: et desk: de
+   tailwind.config.ts). Un téléphone tourné à l'horizontale (≈ 850 × 390) garde sa mise en page de téléphone.
+
+   L'en-tête et le menu restent à l'écran quand on descend : « overflow: hidden » sur <body> bloque
+   position: sticky, « clip » coupe pareil sans la bloquer (« visible » pour les navigateurs sans « clip »). */
+@media (min-width: 768px) and (min-height: 480px) { body:has(.client-app, .agent-app, .reception-app) { overflow-x: visible; overflow-x: clip; } }
+
+/* TABLETTE ET ORDINATEUR — menu à gauche (components/ClientSideMenu.tsx) à la place de la barre du bas. */
+@media (min-width: 768px) and (min-height: 480px) {
+  .client-app { background: #f5f7fb; --client-top: calc(4rem + 1.75rem); }
+  .client-header-inner, .client-app-body { max-width: 74rem; margin-inline: auto; padding-inline: 1.25rem; }
+  .client-app-body { display: grid; grid-template-columns: 13.5rem minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
+  .client-side-menu { position: sticky; top: var(--client-top); margin-top: 1.75rem; }
+  .client-app-content { width: 100%; max-width: none; }
+  /* Paramètres : profil en haut, puis les groupes en deux colonnes. */
+  .client-settings { max-width: 56rem; columns: 2; column-gap: 1.25rem; }
+  .client-settings > * { break-inside: avoid; margin-bottom: 1.5rem; }
+  .client-settings > :not([hidden]) ~ :not([hidden]) { margin-top: 0; margin-bottom: 1.5rem; } /* remplace space-y-6 : deux colonnes alignées */
+  .client-settings > *:first-child { column-span: all; }
+}
+/* Ordinateur et tablette à l'horizontale : le résumé (pass de retrait, manifeste, solde, période) reste
+   à côté de la liste des colis ; l'accueil gagne une colonne à droite ; le guide passe sur deux colonnes. */
+@media (min-width: 1024px) and (min-height: 480px) {
+  .client-panes { display: grid; grid-template-columns: 26rem minmax(0, 1fr); column-gap: 1.25rem; align-items: start; }
+  .client-pane-summary { position: sticky; top: var(--client-top); }
+  /* Accueil : annonces puis installation à droite, le reste à gauche (sans annonce ni carte : une colonne). */
+  .client-home-main { display: block; min-width: 0; @apply space-y-4; }
+  .client-home:has(> .client-home-ads, > .client-home-install) { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; grid-template-rows: auto 1fr; column-gap: 1.25rem; row-gap: 1rem; align-items: start; }
+  .client-home:has(> .client-home-ads, > .client-home-install) > .client-home-main { grid-column: 1; grid-row: 1 / span 2; }
+  .client-home-ads, .client-home-install { grid-column: 2; }
+  .client-guide { columns: 2; column-gap: 1rem; }
+  .client-guide > * { break-inside: avoid; }
+}
+
 @media (min-width: 640px) {
   .client-app-content { @apply pt-7; }
   .client-stat-card { @apply min-h-[10.5rem] p-5 pr-12; }
@@ -397,6 +462,8 @@ select.input option { color: #0f172a; }
 
 /* Bouton « Préparer mon retrait » affiché : le bouton haut de page passe au dessus. */
 main:has(.retrait-floating) > button[title="Haut de page"] { bottom: 10.5rem; }
+@media (min-width: 768px) and (min-height: 480px) { main:has(.retrait-floating) > button[title="Haut de page"] { bottom: 6rem; } }
+@media (min-width: 1024px) and (min-height: 480px) { main:has(.retrait-floating) > button[title="Haut de page"] { bottom: 1.5rem; } } /* bouton rangé sous le pass */
 
 /* Bann pwogrè navigasyon (components/RouteProgress.tsx) — zoranj Standa */
 #nprogress { pointer-events: none; }

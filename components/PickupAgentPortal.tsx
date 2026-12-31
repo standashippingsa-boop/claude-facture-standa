@@ -812,9 +812,9 @@ function ClientPage({ file, zoneName, balance, ready, activeTab, onTab, selected
     </Box>
 
     <div className={cn("grid gap-2", ready.usd > 0.01 && (owes || unpaid.length > 0) && "sm:grid-cols-2")}>
-    {ready.usd > 0.01 && <div className="rounded-lg border-[1.5px] border-emerald-300 bg-emerald-50 px-3 py-2.5"><FieldLabel className="text-emerald-700">Colis disponibles · prix</FieldLabel><p className="mt-0.5 text-[19px] font-extrabold tracking-tight text-emerald-800">{fmtUsd(ready.usd)} <span className="text-[13px] font-semibold text-slate-600">· {fmtHtg(ready.htg)}</span></p></div>}
+    {ready.usd > 0.01 && <div className="rounded-lg border-[1.5px] border-emerald-300 bg-emerald-50 px-3 py-2.5"><FieldLabel className="text-emerald-700">Colis disponibles · prix</FieldLabel><p className="mt-0.5 text-[19px] font-extrabold tracking-tight text-emerald-800">{fmtUsd(ready.usd)} <span className="whitespace-nowrap text-[13px] font-semibold text-slate-600">· {fmtHtg(ready.htg)}</span></p></div>}
     {(owes || unpaid.length > 0) && <div className="flex items-center gap-3 rounded-lg border-[1.5px] border-red-300 bg-red-50 px-3 py-2.5">
-      <div className="min-w-0 flex-1"><FieldLabel className="text-red-700">Solde dû</FieldLabel><p className="mt-0.5 text-[19px] font-extrabold tracking-tight text-red-800">{fmtUsd(balance.usd)} <span className="text-[13px] font-semibold text-slate-600">· {fmtHtg(balance.htg)}</span></p></div>
+      <div className="min-w-0 flex-1"><FieldLabel className="text-red-700">Solde dû</FieldLabel><p className="mt-0.5 text-[19px] font-extrabold tracking-tight text-red-800">{fmtUsd(balance.usd)} <span className="whitespace-nowrap text-[13px] font-semibold text-slate-600">· {fmtHtg(balance.htg)}</span></p></div>
       {unpaid.length > 0 && <button type="button" onClick={() => onPay(unpaid.map((invoice) => invoice.id))} className="h-11 shrink-0 rounded-md bg-[#e85e19] px-4 text-[14px] font-extrabold text-white hover:bg-[#d4530f]">Encaisser</button>}
     </div>}
     </div>
@@ -1324,7 +1324,7 @@ function SettingsView({ agentName, pushPermission, pushBusy, onActivate }: { age
     denied: ["Notifications refusées dans les réglages de l'appareil", "text-red-700"],
     unsupported: ["Notifications indisponibles sur cet appareil", "text-slate-600"]
   }[pushPermission] as [string, string];
-  return <div className="mx-auto max-w-2xl space-y-3">
+  return <div className="mx-auto max-w-2xl space-y-3 md:mx-0">
     <Box className="flex items-center gap-3 px-3 py-3"><Logo size={48} rounded="rounded-lg" /><div className="min-w-0"><FieldLabel>Agent</FieldLabel><p className="mt-0.5 truncate text-[16px] font-extrabold">{agentName}</p><p className="text-[12px] text-slate-500">Standa Commercial · Point de retrait</p></div></Box>
     <Box className="px-3 py-3">
       <FieldLabel>Notifications</FieldLabel>
@@ -1338,7 +1338,7 @@ function SettingsView({ agentName, pushPermission, pushBusy, onActivate }: { age
 /* ─────────────────────────── CONFIRMATIONS ─────────────────────────── */
 /** Barre fixe : « Valider le retrait » toujours visible au-dessus de la navigation. */
 function ReleaseBar({ customerCode, count, busy, onConfirm, onClear }: { customerCode: string; count: number; busy: boolean; onConfirm: () => void; onClear: () => void }) {
-  return <div role="region" aria-label="Valider le retrait" className="agent-font fixed inset-x-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl md:bottom-5">
+  return <div role="region" aria-label="Valider le retrait" className="agent-font fixed inset-x-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-xl md:bottom-5 md:left-[15.25rem] md:right-6 lg:inset-x-2">
     <div className="flex items-center gap-2 rounded-lg border-[1.5px] border-slate-900 bg-white p-2 shadow-[0_10px_30px_rgba(15,23,42,0.18)]">
       <button type="button" onClick={onClear} disabled={busy} aria-label="Annuler la sélection" className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-slate-100 disabled:opacity-50"><X size={18} /></button>
       <div className="min-w-0 flex-1"><p className="agent-mono truncate text-[13px] font-semibold">{customerCode || "Client"}</p><p className="text-[12px] font-bold text-emerald-700">{count} colis sélectionné{count > 1 ? "s" : ""}</p></div>

@@ -74,7 +74,7 @@ export function ClientLogisticsDashboard({ availableCount, invoicedCount, recept
             <Clock size={12} /> Historique
           </button>
         </div>
-        <div className="space-y-2">
+        <div className="grid gap-2 tab:grid-cols-2">
           <QuickAction icon={Warehouse} label="Miami" hint="Colis reçus" count={receptionCount} onClick={() => onNavigate("receptions")} />
           <QuickAction icon={Package} label="Disponible" hint="À l'agence" count={availableCount} onClick={() => onNavigate("disponibles")} />
           <QuickAction icon={Receipt} label="Facturé" hint="À régler/retirer" count={invoicedCount} onClick={() => onNavigate("colisFactures")} />
@@ -166,14 +166,16 @@ export function ClientTrackingDetails({ pkg, customerName, destination, onClose,
   </div>;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#eef2f8] p-3 sm:grid sm:place-items-center sm:p-5">
-      <motion.div initial={{ opacity: 0, x: 28 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }} className="mx-auto w-full max-w-md pb-5">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#eef2f8] p-3 sm:grid sm:place-items-center sm:p-5 tab:!items-start tab:!py-8">
+      <motion.div initial={{ opacity: 0, x: 28 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }} className="mx-auto w-full max-w-md pb-5 tab:max-w-4xl">
         <header className="flex items-center justify-between py-3">
           <button type="button" onClick={onClose} aria-label="Retour" className="grid h-11 w-11 place-items-center rounded-full bg-white text-navy shadow-[0_1px_2px_rgba(0,0,0,.05)]"><ChevronLeft size={20} /></button>
           <h2 className="text-[15px] font-semibold text-navy">Détails du suivi</h2>
           <span className="w-11" />
         </header>
 
+        {/* Tablette et ordinateur : l'étiquette à gauche, le parcours à droite. */}
+        <div className="tab:grid tab:grid-cols-2 tab:items-start tab:gap-4">
         {/* Étiquette du colis */}
         <section className="overflow-hidden rounded-[26px] bg-white ring-1 ring-[#122B5C]/[.07]" style={notchMask(150)}>
           <div className="bg-navy px-5 pb-5 pt-5 text-white">
@@ -207,7 +209,7 @@ export function ClientTrackingDetails({ pkg, customerName, destination, onClose,
         </section>
 
         {/* Parcours */}
-        <section className="mt-3 rounded-[26px] bg-white p-5 ring-1 ring-[#122B5C]/[.07]">
+        <section className="mt-3 rounded-[26px] bg-white p-5 ring-1 ring-[#122B5C]/[.07] tab:mt-0">
           <h3 className="text-[15px] font-semibold text-navy">Parcours du colis</h3>
           <ol className="mt-4">
             {trackingSteps.map((step, index) => {
@@ -228,6 +230,7 @@ export function ClientTrackingDetails({ pkg, customerName, destination, onClose,
             })}
           </ol>
         </section>
+        </div>
 
         {onContact && <Button onClick={onContact} size="lg" block className="mt-3"><MessageCircle size={17} />Une question sur ce colis ? WhatsApp</Button>}
       </motion.div>

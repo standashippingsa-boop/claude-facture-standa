@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { RefreshCw, X } from "@/components/icons";
 
@@ -85,6 +85,9 @@ export default function PwaManager() {
    * fè paj la rechaje; anvan l (20 s apre chajman), paj la konsidere kase.
    */
   useEffect(() => { (window as Window & { __standaBooted?: boolean }).__standaBooted = true; }, []);
+
+  /** Changement de page sans rechargement : la taille d'écran est revérifiée (lib/screen-fit.ts). */
+  useLayoutEffect(() => { (window as Window & { __standaFit?: () => void }).__standaFit?.(); }, [pathname]);
 
   /**
    * Ansyen SW sou tout sit la (scope « / ») : li te retire sèlman sou paj PWA yo

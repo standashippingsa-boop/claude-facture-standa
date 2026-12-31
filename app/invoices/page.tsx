@@ -288,8 +288,8 @@ export default function InvoicesPage() {
               return (
               <tr key={f.id} className={i % 2 ? "bg-mist" : ""}>
                 <td className="td whitespace-nowrap">{dateFr(f.created_at)}</td>
-                <td className="td font-bold text-navy">{f.invoice_number}</td>
-                <td className="td">{f.customer_code}</td>
+                <td className="td whitespace-nowrap font-bold text-navy">{f.invoice_number}</td>
+                <td className="td whitespace-nowrap">{f.customer_code}</td>
                 <td className="td">{f.customer_name}</td>
                 <td className="td text-right">{usd(f.subtotal)}</td>
                 <td className="td text-right">{usd(f.tax)}</td>

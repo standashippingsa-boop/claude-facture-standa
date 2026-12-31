@@ -10,6 +10,7 @@ import SelectionBar from "@/components/SelectionBar";
 import { SelectionProvider } from "@/lib/selection";
 import { SITE_URL } from "@/lib/branding";
 import { ASSET_RECOVERY_SCRIPT } from "@/lib/asset-recovery";
+import { SCREEN_FIT_SCRIPT } from "@/lib/screen-fit";
 
 // Police dédiée à l'espace client (voir app/espace-client/layout.tsx et la
 // classe .client-app-font) — n'affecte pas le dashboard staff/admin, qui
@@ -115,6 +116,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             = auto (suit le téléphone, par défaut) | dark | light. Les couleurs sombres sont générées par
             scripts/postcss-dark-mode.cjs. */}
         <script dangerouslySetInnerHTML={{ __html: "(function(){try{var m=window.matchMedia('(prefers-color-scheme: dark)');var apply=function(){var t='auto';try{t=localStorage.getItem('standa:theme')||'auto'}catch(e){}var d=t==='dark'||(t==='auto'&&m.matches);document.documentElement.classList.toggle('dark',d);};apply();window.__standaApplyTheme=apply;if(m.addEventListener)m.addEventListener('change',apply);}catch(e){}})();" }} />
+        {/* TAILLE D'ÉCRAN — téléphone ou tablette en mode « Site pour ordinateur » de Chrome : la page reprend
+            la taille de l'écran réel au lieu d'être dessinée toute petite. Voir lib/screen-fit.ts. */}
+        <script dangerouslySetInnerHTML={{ __html: SCREEN_FIT_SCRIPT }} />
         {/*
           FRONTIÈRE SITE / APPLICATION — kouri trè bonè, anvan React monte,
           pou anpeche yon lyen piblik melanje ak yon sesyon deja konekte.
