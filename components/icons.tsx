@@ -10,7 +10,7 @@ import {
   Add as P_Add, AlertCircle as P_AlertCircle, AlertTriangle as P_AlertTriangle, Archive as P_Archive, ArrowDownBox as P_ArrowDownBox, ArrowLeft as P_ArrowLeft, ArrowRight as P_ArrowRight, ArrowRightUp as P_ArrowRightUp, ArrowUpBox as P_ArrowUpBox, Bell as P_Bell, Bus as P_Bus, Calendar as P_Calendar, Camera as P_Camera, Card as P_Card, Check as P_Check, ChevronDown as P_ChevronDown, ChevronLeft as P_ChevronLeft, ChevronRight as P_ChevronRight, ChevronUp as P_ChevronUp, Clock as P_Clock, Cross as P_Cross, Crown as P_Crown, Dots as P_Dots, ExternalLink as P_ExternalLink, Filter as P_Filter, Folder as P_Folder, Gallery as P_Gallery, Gears as P_Gears, Grid as P_Grid, Home as P_Home, Info as P_Info, Link as P_Link, Lock as P_Lock, Login as P_Login, Logout as P_Logout, Mail as P_Mail, MapPin as P_MapPin, Newspaper as P_Newspaper, Paper as P_Paper, Password as P_Password, Pen as P_Pen, PenAlt as P_PenAlt, Phone as P_Phone, Pie as P_Pie, PiggyBank as P_PiggyBank, Pillar as P_Pillar, Play as P_Play, Plus as P_Plus, QrCode as P_QrCode, Search as P_Search, Sparkles as P_Sparkles, Star as P_Star, Tasks as P_Tasks, TextBubble as P_TextBubble, Trash as P_Trash, Unlock as P_Unlock, User as P_User, Volume as P_Volume
 } from "@getpapillon/papicons";
 import {
-  Loader2 as LucideLoader2, LoaderCircle as LucideLoaderCircle, RefreshCw as LucideRefreshCw, RotateCcw as LucideRotateCcw, Eye as LucideEye, EyeOff as LucideEyeOff, Copy as LucideCopy, Scissors as LucideScissors, Scale as LucideScale
+  Loader2 as LucideLoader2, LoaderCircle as LucideLoaderCircle, RefreshCw as LucideRefreshCw, RotateCcw as LucideRotateCcw, Eye as LucideEye, EyeOff as LucideEyeOff, Copy as LucideCopy, Scissors as LucideScissors, Scale as LucideScale, ClipboardPaste as LucideClipboardPaste
 } from "lucide-react";
 
 export type IconProps = Omit<SVGProps<SVGSVGElement>, "ref"> & { size?: number | string; strokeWidth?: number | string; absoluteStrokeWidth?: boolean; color?: string };
@@ -151,6 +151,8 @@ export const FolderOpen = papi(P_Folder as ComponentType<Record<string, unknown>
 export const Loader2 = keep(LucideLoader2 as unknown as ComponentType<Record<string, unknown>>, "Loader2");
 export const LoaderCircle = keep(LucideLoaderCircle as unknown as ComponentType<Record<string, unknown>>, "LoaderCircle");
 export const RefreshCw = keep(LucideRefreshCw as unknown as ComponentType<Record<string, unknown>>, "RefreshCw");
+/** Presse-papiers « Coller » (le jeu d'icônes principal n'a pas de presse-papiers distinct d'une case cochée). */
+export const ClipboardPaste = keep(LucideClipboardPaste as unknown as ComponentType<Record<string, unknown>>, "ClipboardPaste");
 export const RotateCcw = keep(LucideRotateCcw as unknown as ComponentType<Record<string, unknown>>, "RotateCcw");
 export const Eye = keep(LucideEye as unknown as ComponentType<Record<string, unknown>>, "Eye");
 export const EyeOff = keep(LucideEyeOff as unknown as ComponentType<Record<string, unknown>>, "EyeOff");

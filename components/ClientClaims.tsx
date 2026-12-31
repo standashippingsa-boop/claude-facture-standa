@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
-import { useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, Clipboard, Plus } from "@/components/icons";
+import { useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, ClipboardPaste, Plus, X } from "@/components/icons";
 import { Spinner } from "@/components/Loader";
 import { CARRIERS, carrierName, claimIsOpen, claimStatusText, createClaim, type Claim } from "@/lib/claims";
 import { notify } from "@/lib/notify";
@@ -24,14 +24,16 @@ export default function ClientClaims({ customerCode, claims, onSent }: {
   const [carrier, setCarrier] = useState("");
   const [busy, setBusy] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const trackingRef = useRef<HTMLInputElement>(null);
 
-  const trackingOk = tracking.trim().length >= 4;
+  // Même règle que createClaim, qui retire les espaces avant l’envoi.
+  const trackingOk = tracking.replace(/\s+/g, "").length >= 4;
   const descriptionOk = description.trim().length >= 3;
 
   const paste = async () => {
     try {
       const text = (await navigator.clipboard.readText()).trim();
-      if (text) setTracking(text.replace(/\s+/g, "").slice(0, 80));
+      if (text) setTracking(text.replace(/\s+/g, "").toUpperCase().slice(0, 80));
       else notify.error("Le presse-papiers est vide. Copiez d'abord le numéro de suivi.");
     } catch {
       notify.error("Collez le numéro dans la case (appui long, puis « Coller »).");
@@ -55,7 +57,10 @@ export default function ClientClaims({ customerCode, claims, onSent }: {
     }
   };
 
-  const label = "block text-[12px] font-bold uppercase tracking-wide text-mute";
+  const label = "block text-[13px] font-semibold text-ink";
+  // Champ rempli : fond gris pâle, coins hauts arrondis, trait bas gris qui devient bleu au focus.
+  const field = "claim-field group rounded-t-xl border-b-2 border-slate-400 bg-slate-100 transition focus-within:border-navy focus-within:bg-blue-50";
+  const fieldLabel = "block text-[11.5px] font-semibold text-slate-600 transition group-focus-within:text-navy";
   return (
     <div className="space-y-4 tab:max-w-2xl">
       {formOpen ? (
@@ -68,25 +73,39 @@ export default function ClientClaims({ customerCode, claims, onSent }: {
             </div>
           </div>
 
-          <label className="mt-5 block">
-            <span className={label}>Numéro de suivi</span>
-            <div className="mt-1.5 flex gap-2">
-              <input className="input font-semibold tracking-wide placeholder:font-normal placeholder:tracking-normal" value={tracking} onChange={(event) => setTracking(event.target.value.toUpperCase().slice(0, 80))}
+          {/* Champs « remplis » (modèle B choisi par STANDA) : fond gris pâle, titre dans le champ,
+              trait en bas qui devient bleu pendant la saisie. */}
+          <div className="mt-5">
+            <div className={`relative pl-3.5 pr-[7.5rem] pt-2 ${field}`}>
+              <label htmlFor="claim-tracking" className={fieldLabel}>Numéro de suivi</label>
+              <input ref={trackingRef} id="claim-tracking" className="block w-full border-0 bg-transparent p-0 pb-2 pt-0.5 font-semibold uppercase tracking-wide text-ink outline-none placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-500"
+                value={tracking} onChange={(event) => setTracking(event.target.value.slice(0, 80))} aria-describedby="claim-tracking-help"
                 placeholder="Ex. TBA123456789000" autoCapitalize="characters" autoComplete="off" spellCheck={false} inputMode="text" />
-              <button type="button" onClick={paste} className="btn btn-ghost shrink-0 !px-3"><Clipboard size={16} /> Coller</button>
+              <div className="absolute inset-y-0 right-2 flex items-center gap-1">
+                {tracking && <button type="button" onClick={() => { setTracking(""); trackingRef.current?.focus(); }} aria-label="Effacer le numéro" className="grid h-12 w-12 place-items-center rounded-full text-mute transition hover:bg-white hover:text-ink"><X size={16} /></button>}
+                <button type="button" onClick={paste} aria-label="Coller le numéro de suivi" title="Coller" className="grid h-14 w-14 place-items-center rounded-full bg-white text-navy shadow-sm transition hover:bg-blue-50"><ClipboardPaste size={20} /></button>
+              </div>
             </div>
-          </label>
+            <p id="claim-tracking-help" className="mt-1.5 flex items-center gap-1.5 px-1 text-[12px] text-mute">
+              {trackingOk ? <><CheckCircle2 size={14} className="shrink-0 text-emerald-600" /> Numéro prêt à envoyer</> : "Il figure dans l’e-mail ou le SMS d’expédition du magasin."}
+            </p>
+          </div>
 
-          <label className="mt-4 block">
-            <span className={label}>Description du produit</span>
-            <textarea className="input mt-1.5 min-h-[96px] resize-y leading-relaxed" value={description} maxLength={600}
-              onChange={(event) => setDescription(event.target.value)}
-              placeholder="Ex. Paire de chaussures Nike noires, taille 42, commandée sur Amazon" />
-            <span className="mt-1 block text-right text-[11px] text-mute">{description.length} / 600</span>
-          </label>
+          <div className="mt-4">
+            <div className={`px-3.5 pt-2 ${field}`}>
+              <label htmlFor="claim-description" className={fieldLabel}>Description du produit</label>
+              <textarea id="claim-description" className="block min-h-[96px] w-full resize-none border-0 bg-transparent p-0 pb-2 pt-0.5 leading-relaxed text-ink outline-none placeholder:text-slate-500"
+                value={description} aria-describedby="claim-description-help" maxLength={600} onChange={(event) => setDescription(event.target.value)}
+                placeholder="Ex. Chaussures Nike, taille 42" />
+            </div>
+            <div id="claim-description-help" className="mt-1.5 flex items-center justify-between gap-3 px-1 text-[12px] text-mute">
+              <span className="truncate">Marque, couleur, taille, quantité…</span>
+              <span className={`shrink-0 tabular-nums ${description.length > 560 ? "font-semibold text-amber-700" : ""}`}>{description.length} / 600</span>
+            </div>
+          </div>
 
-          <fieldset className="mt-2">
-            <legend className={label}>Transporteur qui a livré le colis <span className="font-semibold normal-case tracking-normal">(facultatif)</span></legend>
+          <fieldset className="mt-4">
+            <legend className={label}>Transporteur qui a livré le colis <span className="font-normal text-mute">(facultatif)</span></legend>
             <div role="radiogroup" className="mt-2 grid grid-cols-3 gap-2 min-[400px]:grid-cols-4 sm:grid-cols-5">
               {CARRIERS.map((item) => {
                 const on = carrier === item.key;
@@ -94,7 +113,7 @@ export default function ClientClaims({ customerCode, claims, onSent }: {
                   <button key={item.key} type="button" role="radio" aria-checked={on} onClick={() => setCarrier(on ? "" : item.key)}
                     className={`flex h-[68px] flex-col items-center justify-center gap-1 rounded-xl border bg-white px-1.5 text-[11.5px] font-semibold transition ${on ? "border-navy ring-2 ring-navy/20 text-navy" : "border-line text-slate-600 hover:border-slate-300"}`}>
                     {item.logo
-                      ? <img src={item.logo} alt="" className="h-7 w-auto max-w-[64px] object-contain" />
+                      ? <img src={item.logo} alt="" className="carrier-logo h-7 w-auto max-w-[64px] object-contain" />
                       : <span className="grid h-7 place-items-center text-[18px] leading-none text-slate-400">…</span>}
                     <span className="truncate">{item.name}</span>
                   </button>
@@ -139,7 +158,7 @@ export default function ClientClaims({ customerCode, claims, onSent }: {
                     <p className="text-ink">{claimStatusText(claim)}</p>
                     {claim.staff_note && <p className="rounded-xl bg-navy/5 px-3 py-2 text-ink"><b>Message de l’équipe :</b> {claim.staff_note}</p>}
                     <div className="flex items-start gap-3">
-                      {logo && <img src={logo} alt={carrierName(claim.carrier)} className="mt-0.5 h-6 w-auto max-w-[56px] shrink-0 object-contain" />}
+                      {logo && <img src={logo} alt={carrierName(claim.carrier)} className="carrier-logo mt-0.5 h-6 w-auto max-w-[56px] shrink-0 object-contain" />}
                       <p className="min-w-0 whitespace-pre-line text-mute">{claim.product_description}</p>
                     </div>
                     {!claimIsOpen(claim.status) && claim.handled_at && <p className="text-[11.5px] text-mute">Mise à jour le {dateFr(claim.handled_at)}</p>}

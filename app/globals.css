@@ -495,6 +495,11 @@ main:has(.retrait-floating) > button[title="Haut de page"] { bottom: 10.5rem; }
 .shop-logo { mix-blend-mode: multiply; }
 @media not print {
   html.dark .shop-logo { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }
+  /* Champs « remplis » des réclamations : fond légèrement plus clair que la carte, trait bas visible. */
+  html.dark .claim-field { background-color: rgb(255 255 255 / .07) !important; border-bottom-color: #64748b !important; }
+  html.dark .claim-field:focus-within { background-color: rgb(147 180 255 / .12) !important; border-bottom-color: #93b4ff !important; }
+  /* Logos des transporteurs (réclamations) : couleurs de marque gardées, sur une pastille blanche. */
+  html.dark .carrier-logo { background-color: #ffffff !important; border-radius: 6px; padding: 3px 5px; box-sizing: content-box; }
 }
 
 /* MODE CLAIR · carte de colis gris foncé (ClientParcelUI, bg-[#c9d1dd]) : les textes
