@@ -22,6 +22,8 @@ export const SITE = {
   name: "Standa Commercial",
   email: "standacommercialsa@gmail.com",
   phone: "+509 4673 8117",
+  /** Bureau principal de l'entreprise (en-tête des factures). */
+  office: "Ouanaminthe, Rue la Liberté",
   /** Nimewo san espas ni + — se fòma wa.me la mande */
   whatsapp: "50946738117",
   /** ⚠️ VERIFYE: non itilizatè Instagram lan (sa ki gen @ devan l) */

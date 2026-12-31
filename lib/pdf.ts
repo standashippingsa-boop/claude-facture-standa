@@ -7,6 +7,7 @@ import { DEFAULT_INVOICE_ADVICE, INVOICE_ADVICE_KEY, INVOICE_PATENT_KEY, parseIn
 import { SITE } from "./site";
 import { SITE_URL } from "./branding";
 import { DEPOT } from "./depot";
+import { cityKey } from "./pickup-location";
 import { DOKASAV_BRAND_KEY, DOKASAV_LOGO, DOKASAV_NAME, dokasavAdvice, dokasavCodesFrom, isDokasavCode, parseDokasavBrand, type DokasavBrand } from "./invoice-brand";
 
 export type InvoiceExtras = { advice: string[]; patent: string; dokasavCodes: Set<string>; dokasav: DokasavBrand };
@@ -188,6 +189,7 @@ export function generateInvoicePdf(
   // La patente n'apparaît que lorsqu'elle est saisie dans Paramètres.
   const company = [
     ...(patent ? [`Patente : ${patent}`] : []),
+    `Bureau principal : ${SITE.office}`,
     `Téléphone et WhatsApp : ${SITE.phone}`,
     `Courriel : ${SITE.email}`,
     `Site : ${SITE_URL.replace("https://", "")}`,
@@ -224,7 +226,7 @@ export function generateInvoicePdf(
   const col2 = W / 2 + 4;
   const valW = W / 2 - 22;                        // largeur d'une valeur : jamais sur l'autre colonne
   const labelSize = dk ? 5.8 : 6.5, valueSize = dk ? 7.2 : 8, valueLine = dk ? 2.9 : 3.4;
-  const pickup = [String(inv.pickup_location ?? "").replace(/\s*[—–]\s*/g, ", "), inv.ville && !String(inv.pickup_location).includes(inv.ville) ? inv.ville : ""].filter(Boolean).join(", ");
+  const pickup = [String(inv.pickup_location ?? "").replace(/\s*[—–]\s*/g, ", "), inv.ville && !cityKey(String(inv.pickup_location ?? "")).includes(cityKey(inv.ville)) ? inv.ville : ""].filter(Boolean).join(", ");
   doc.setFont(FONT, "bold"); doc.setFontSize(valueSize);
   const wrap = (v: string) => (doc.splitTextToSize(v || "·", valW) as string[]).slice(0, 2);
   const nameLines = wrap(inv.customer_name), pickupLines = wrap(pickup);

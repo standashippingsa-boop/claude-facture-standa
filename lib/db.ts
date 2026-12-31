@@ -93,6 +93,13 @@ export async function addDokasavClientCode(customerCode: string): Promise<void> 
   throw new Error("La liste Dokasav vient de changer. Réessayez.");
 }
 
+/** Points de retrait actifs (agences), pour relier une ville à son lieu de récupération. */
+export async function getActivePickupAgencies(): Promise<Array<{ nom: string; ordre?: number | null; adresse?: string | null }>> {
+  const { data, error } = await supabase.from("agences").select("nom, ordre, adresse").eq("active", true);
+  if (error) throw error;
+  return (data ?? []) as Array<{ nom: string; ordre?: number | null; adresse?: string | null }>;
+}
+
 export async function upsertClient(c: Client): Promise<void> {
   // La ville choisie décide de l'agence : même règle que l'inscription en ligne.
   let pickupLocation = c.pickup_location.trim();

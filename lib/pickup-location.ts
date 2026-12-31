@@ -15,6 +15,11 @@ export function pickupLabel(agency: ActivePickupAgency): string {
   return adresse ? `${nom}, ${adresse}` : nom;
 }
 
+/** Nom de ville comparable : sans accents, majuscules, espaces ni tirets (« Fort liberte » = « Fort-Liberté »). */
+export function cityKey(value: string) {
+  return key(value);
+}
+
 function key(value: string) {
   return String(value ?? "")
     .normalize("NFD")

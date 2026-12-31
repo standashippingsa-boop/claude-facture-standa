@@ -3,7 +3,8 @@ import { createBonRemiseNumber } from "@/lib/bonremise";
 import { useEffect, useState } from "react";
 import type { RefacturationInitial } from "@/lib/refacturation";
 import { AlertTriangle, X } from "@/components/icons";
-import { cancelInvoice, createBonRemiseRecord, createInvoiceFromComputation, getCentralAccountCode, getOrderFeeTiers, getSmallParcelConfig, getSpecialArticles, getUsdRate, getVilles, notifyEmail, saveInvoicePdfPath } from "@/lib/db";
+import { cancelInvoice, createBonRemiseRecord, createInvoiceFromComputation, getActivePickupAgencies, getCentralAccountCode, getOrderFeeTiers, getSmallParcelConfig, getSpecialArticles, getUsdRate, getVilles, notifyEmail, saveInvoicePdfPath } from "@/lib/db";
+import { pickupLabel, pickupLocationForCity } from "@/lib/pickup-location";
 import AdminDeliverSheet from "@/components/AdminDeliverSheet";
 import { useRole } from "@/lib/authx";
 import { computeInvoice, invoiceLineContent, InvoiceComputation, verifyTotal } from "@/lib/invoice-engine";
@@ -19,7 +20,7 @@ import { Package } from "@/components/icons";
 import { ShoppingBag } from "@/components/icons";
 import { BusyButton } from "@/components/Loader";
 
-import { useNoticeToast } from "@/lib/notify";
+import { notify, useNoticeToast } from "@/lib/notify";
 /**
  * FENÊTRE DE FACTURATION — CONFIGURATION UNIQUE (Standa Commercial)
  * ════════════════════════════════════════════════════════════════
@@ -110,6 +111,8 @@ export default function InvoiceDialog({
   /** Kont santral: lis vil yo + vil ki chwazi pou fakti sa a. */
   const [centralCode, setCentralCode] = useState("");
   const [villes, setVilles] = useState<Ville[]>([]);
+  /** Compte central : points de retrait actifs, pour le lieu de récupération de la ville choisie. */
+  const [agencies, setAgencies] = useState<Array<{ nom: string; ordre?: number | null; adresse?: string | null }>>([]);
   const [villeId, setVilleId] = useState("");
 
   /** SERVICE ORDER: kalite fakti a + montan admin an antre. */
@@ -164,8 +167,9 @@ export default function InvoiceDialog({
       // Kont santral -> chaje vil yo pou admin ka chwazi destinasyon an
       if (cc && String(client.customer_code ?? "").trim().toUpperCase() === cc.toUpperCase()) {
         try {
-          const vs = (await getVilles()).filter((v) => v.active);
-          setVilles(vs);
+          const [allVilles, activeAgencies] = await Promise.all([getVilles(), getActivePickupAgencies().catch(() => { notify.warning("Points de retrait non chargés : la facture affichera seulement la ville."); return []; })]);
+          const vs = allVilles.filter((v) => v.active);
+          setVilles(vs); setAgencies(activeAgencies);
           // Aucune ville d'office : l'administrateur doit la choisir lui-même
           // (sauf « Modifier la facture » : la ville de l'ancienne facture est reprise).
           const previous = initial?.villeName ? vs.find((v) => v.name.trim().toLowerCase() === initial.villeName.trim().toLowerCase()) : undefined;
@@ -290,8 +294,13 @@ export default function InvoiceDialog({
         setErr("Compte central : écrivez le nom du client avant de créer la facture.");
         return;
       }
-      // Compte central : la facture porte le nom du client final (le compte ne change pas).
-      const billed = isCentral ? { ...client, fullname: endClientName.trim().slice(0, 80) } : client;
+      // Compte central : la facture porte le nom du client final et le point de retrait
+      // de la ville choisie (pas celui du compte central). Le compte lui-même ne change pas.
+      const billed = isCentral && villeChoisie ? {
+        ...client,
+        fullname: endClientName.trim().slice(0, 80),
+        pickup_location: (() => { const agency = pickupLocationForCity(villeChoisie.name, agencies); return agency ? pickupLabel(agency) : villeChoisie.name; })()
+      } : client;
       const inv = await createInvoiceFromComputation(billed, comp, rate, calcMode);
       const items = comp.lines.map((l) => ({
         invoice_id: inv.id, tracking_number: l.pkg.tracking_number,
@@ -327,6 +336,8 @@ export default function InvoiceDialog({
       if (isCentral && villeChoisie) {
         try {
           const sansBon = pkgs.filter((p) => !p.bon_remise_id);
+          // Colis déjà dans un bon (facture modifiée, ou bon fait avant) : il peut être pour une autre ville.
+          const dejaBon = pkgs.length - sansBon.length;
           const conduceIds = Array.from(new Set(sansBon.map((p) => String(p.conduce_id ?? "").trim()).filter(Boolean)));
           if (sansBon.length && conduceIds.length) {
             const bon = await createBonRemiseRecord({
@@ -334,11 +345,14 @@ export default function InvoiceDialog({
               packageCount: sansBon.length, destination: villeChoisie.name, who: "Facture du compte central"
             });
             centralInfo = ` Bon ${bon.bon_number} créé pour l'agence de ${villeChoisie.name}.`;
+            if (dejaBon) centralInfo += ` ${dejaBon} colis déjà dans un bon de remise : vérifiez qu'il est pour ${villeChoisie.name}.`;
           } else if (sansBon.length) {
-            centralInfo = ` ⚠️ Colis sans Conduce : créez le Bon de remise de ${villeChoisie.name} à la main.`;
+            centralInfo = ` Colis sans Conduce : créez le Bon de remise de ${villeChoisie.name} à la main.`;
+          } else if (dejaBon) {
+            centralInfo = ` Colis déjà dans un bon de remise : vérifiez qu'il est pour ${villeChoisie.name}.`;
           }
         } catch (e: unknown) {
-          centralInfo = ` ⚠️ Bon de remise non créé pour ${villeChoisie.name} : ${(e as Error)?.message ?? "erreur"}`;
+          centralInfo = ` Bon de remise non créé pour ${villeChoisie.name} : ${(e as Error)?.message ?? "erreur"}`;
         }
       }
       const how = await sendInvoicePdfWhatsApp(inv, pdf.blob, pdf.filename);
