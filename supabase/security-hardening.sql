@@ -824,3 +824,34 @@ alter table if exists public.app_secrets enable row level security;
 alter table if exists public.accounting_expenses enable row level security;
 do $$ begin execute 'drop policy if exists "anon all accounting_expenses" on public.accounting_expenses';
 exception when undefined_table then null; end $$;
+
+-- ── Réclamations des clients (20261231025906_claims_and_report_resets.sql) ──
+-- Le client lit et crée SES réclamations (toujours « En attente ») ; le personnel
+-- les lit et les traite ; Dokasav passe par /api/dokasav-portal (clé service).
+alter table if exists public.claims enable row level security;
+drop policy if exists "claims_select_staff" on public.claims;
+create policy "claims_select_staff" on public.claims for select to authenticated
+  using (public.is_staff());
+drop policy if exists "claims_select_own" on public.claims;
+create policy "claims_select_own" on public.claims for select to authenticated
+  using (exists (select 1 from public.clients c where c.auth_user_id = auth.uid() and c.customer_code = claims.customer_code));
+drop policy if exists "claims_insert_own" on public.claims;
+create policy "claims_insert_own" on public.claims for insert to authenticated
+  with check (
+    exists (select 1 from public.clients c where c.auth_user_id = auth.uid() and c.customer_code = claims.customer_code)
+    and status = 'En attente' and staff_note = '' and handled_by = '' and handled_at is null
+  );
+drop policy if exists "claims_update_staff" on public.claims;
+create policy "claims_update_staff" on public.claims for update to authenticated
+  using (public.is_staff()) with check (public.is_staff());
+drop policy if exists "claims_delete_admin" on public.claims;
+create policy "claims_delete_admin" on public.claims for delete to authenticated
+  using (public.is_admin());
+
+-- ── Remises à zéro des rapports (même migration) ──
+-- Lecture : administration. Écriture : serveur seulement (/api/admin-report-reset,
+-- /api/dokasav-portal), avec la clé service — aucune politique d'écriture.
+alter table if exists public.report_resets enable row level security;
+drop policy if exists "report_resets_select_admin" on public.report_resets;
+create policy "report_resets_select_admin" on public.report_resets for select to authenticated
+  using (public.is_admin());

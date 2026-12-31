@@ -7,6 +7,7 @@ import { LogOut, X } from "@/components/icons";
 import { supabase } from "@/lib/supabase";
 import ThemeToggle from "@/components/ThemeToggle";
 import { getPendingRetraitsCount } from "@/lib/db";
+import { getPendingClaimsCount } from "@/lib/claims";
 import { Staff } from "@/lib/types";
 import { isAdminOnlyPath } from "@/lib/access";
 import StaffNotifications from "./StaffNotifications";
@@ -29,6 +30,7 @@ const MAIN: NavItem[] = [
 
 /** Menu « Plus ». */
 const MORE: NavItem[] = [
+  { href: "/reclamations", label: "Réclamations" },
   { href: "/comptabilite", label: "Comptabilité" },
   { href: "/bon-remise", label: "Bordereaux de livraison" },
   { href: "/historique", label: "Colis livrés" },
@@ -68,11 +70,17 @@ export default function Sidebar({ staff, open = false, onOpen, onClose }: { staf
     queryFn: getPendingRetraitsCount,
     refetchInterval: 30_000,
   });
+  // Réclamations « En attente » : visibles sur le bouton « Plus » et dans son menu.
+  const { data: pendingClaims = 0 } = useQuery({
+    queryKey: ["pending-claims-count"],
+    queryFn: getPendingClaimsCount,
+    refetchInterval: 60_000,
+  });
 
   const allowed = (items: NavItem[]) => items.filter((i) => isAdmin || !isAdminOnlyPath(i.href));
   const main = allowed(MAIN);
   const more = allowed(MORE);
-  const count = (href: string) => (href === "/retraits" ? pendingRetraits : isActive(path, href) ? 0 : badges[href] ?? 0);
+  const count = (href: string) => (href === "/retraits" ? pendingRetraits : href === "/reclamations" ? pendingClaims : isActive(path, href) ? 0 : badges[href] ?? 0);
   const moreActive = more.some((i) => isActive(path, i.href));
   const moreCount = more.reduce((s, i) => s + count(i.href), 0);
 
@@ -115,7 +123,7 @@ export default function Sidebar({ staff, open = false, onOpen, onClose }: { staf
                 <Link key={i.href} href={i.href} aria-current={active ? "page" : undefined}
                   className={`inline-flex min-h-[40px] items-center whitespace-nowrap rounded-full px-3 transition-colors 2xl:px-3.5 ${active ? "bg-white font-bold text-[#141414]" : "font-semibold text-white hover:bg-white/15"}`}>
                   {i.label}
-                  <Count n={count(i.href)} tone={i.href === "/retraits" ? "amber" : "red"} />
+                  <Count n={count(i.href)} tone={i.href === "/retraits" || i.href === "/reclamations" ? "amber" : "red"} />
                 </Link>
               );
             })}
@@ -178,7 +186,7 @@ export default function Sidebar({ staff, open = false, onOpen, onClose }: { staf
             return (
               <Link key={i.href} href={i.href} aria-current={active ? "page" : undefined}
                 className={`flex min-h-[44px] items-center justify-between rounded-full px-4 ${n === main.length ? "mt-4" : ""} ${active ? "bg-[#1640D6] font-bold text-white" : "text-[#141414] hover:bg-[#F1EFEA]"}`}>
-                {i.label}<Count n={count(i.href)} tone={i.href === "/retraits" ? "amber" : "red"} />
+                {i.label}<Count n={count(i.href)} tone={i.href === "/retraits" || i.href === "/reclamations" ? "amber" : "red"} />
               </Link>
             );
           })}

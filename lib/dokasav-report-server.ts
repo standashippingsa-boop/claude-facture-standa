@@ -5,9 +5,12 @@
  * colis remis, et journal des actions faites depuis l'espace Dokasav.
  * Les jours et les mois suivent l'heure d'Haïti. L'appelant
  * (app/api/dokasav-portal) a déjà vérifié le rôle et fournit la liste des codes.
+ * « Période en cours » : totaux depuis la dernière remise à zéro Dokasav
+ * (lib/report-reset-server.ts) ; les jours et les mois restent complets.
  */
 import { DOKASAV_START_ISO, DOKASAV_START_LABEL, scopedParcels } from "@/lib/dokasav-scope-server";
 import { hasSignificantInvoiceBalance, invoiceRemainingAmounts } from "@/lib/invoice-payable";
+import { listResets } from "@/lib/report-reset-server";
 
 type Row = Record<string, any>;
 type Bucket = { usd: number; htg: number; total_usd: number; count: number; delivered: number };
@@ -31,7 +34,8 @@ async function readAll(build: (from: number, to: number) => any, cap = 50_000): 
   return out;
 }
 
-export async function dokasavReport(db: any, codes: string[]) {
+/** `until` (exclu) : heure de coupure d'une remise à zéro, pour les totaux de la période. */
+export async function dokasavReport(db: any, codes: string[], until?: string) {
   const now = new Date();
   const today = dayKey(now);
   const [year, month] = today.split("-").map(Number);
@@ -45,6 +49,11 @@ export async function dokasavReport(db: any, codes: string[]) {
   const dayKeys = Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(year, month - 1, dayOfMonth - 29 + i)).toISOString().slice(0, 10));
   // Marge d'un jour : le fuseau d'Haïti est derrière UTC. Jamais avant le début du suivi Dokasav.
   const since = new Date(Math.max(firstMonth.getTime() - 86_400_000, Date.parse(DOKASAV_START_ISO))).toISOString();
+  // Période en cours : depuis la dernière remise à zéro, sinon depuis le début du suivi.
+  const resets = await listResets(db, "dokasav");
+  const periodStart: string | null = resets[0]?.reset_at ? String(resets[0].reset_at) : null;
+  const periodMs = Date.parse(periodStart ?? DOKASAV_START_ISO);
+  const loadSince = periodMs < Date.parse(since) ? new Date(periodMs).toISOString() : since;
 
   // Journal : seulement les lignes écrites par les comptes Dokasav (nom exact, jamais un simple suffixe
   // qu'un visiteur pourrait copier dans son nom).
@@ -67,7 +76,7 @@ export async function dokasavReport(db: any, codes: string[]) {
   for (let i = 0; i < invoiceIds.length; i += 200) {
     const chunk = invoiceIds.slice(i, i + 200);
     payments.push(...await readAll((a, b) => db.from("invoice_payments").select("id, amount, currency, amount_usd, created_at")
-      .in("invoice_id", chunk).gte("created_at", since).order("created_at").order("id").range(a, b)));
+      .in("invoice_id", chunk).gte("created_at", loadSince).order("created_at").order("id").range(a, b)));
     // Reste à recevoir sur ces mêmes factures (PDF émis).
     const open = await db.from("invoices").select("grand_total, total_usd, total_htg, exchange_rate_used, order_deposit, balance_due, payment_paid_usd, payment_paid_htg")
       .in("id", chunk).eq("has_pdf", true);
@@ -76,6 +85,20 @@ export async function dokasavReport(db: any, codes: string[]) {
       if (hasSignificantInvoiceBalance(inv as never)) balanceUsd += invoiceRemainingAmounts(inv as never).remainingUsd;
     }
   }
+
+  const period = { payments: 0, cash_usd: 0, cash_htg: 0, received_usd: 0, delivered: 0 };
+  const untilMs = until ? Date.parse(until) : Infinity;
+  for (const p of payments) {
+    const at = Date.parse(p.created_at);
+    if (at < periodMs || at >= untilMs) continue;
+    period.payments++;
+    if (code(p.currency) === "USD") period.cash_usd += money(p.amount); else period.cash_htg += money(p.amount);
+    period.received_usd += money(p.amount_usd);
+  }
+  period.delivered = scoped.filter((p) => {
+    const at = Date.parse(String(p.delivered_at ?? ""));
+    return p.status === "Livré" && at >= periodMs && at < untilMs;
+  }).length;
 
   const days = new Map(dayKeys.map((k) => [k, empty()]));
   const months = new Map(monthKeys.map((k) => [k, empty()]));
@@ -99,6 +122,11 @@ export async function dokasavReport(db: any, codes: string[]) {
     today,
     start_label: DOKASAV_START_LABEL,
     balance_usd: money(balanceUsd),
+    period: {
+      start: periodStart, payments: period.payments, cash_usd: money(period.cash_usd), cash_htg: money(period.cash_htg),
+      received_usd: money(period.received_usd), delivered: period.delivered, balance_usd: money(balanceUsd),
+    },
+    resets: resets.map((r) => ({ id: code(r.id), period_start: r.period_start ?? null, reset_at: r.reset_at, reset_by: code(r.reset_by), totals: r.totals ?? {} })),
     days: dayKeys.map((k) => ({ key: k, ...round(days.get(k) ?? empty()) })),
     months: monthKeys.map((k) => ({ key: k, ...round(months.get(k) ?? empty()) })).reverse(),
     history: ((journal.data ?? []) as Row[]).map((row) => ({

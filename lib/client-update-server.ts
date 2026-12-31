@@ -132,6 +132,7 @@ export async function updateClientEverywhere(
     await run("packages", named({}));
     await run("invoices", named(whatsappChanged ? { whatsapp } : {}));
     await run("retraits", named({}));
+    await run("claims", named({}));
     if (codeChanged) {
       await run("fcm_device_tokens", { customer_code: finalCode });
       await run("push_subscriptions", { customer_code: finalCode });

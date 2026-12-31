@@ -2752,22 +2752,29 @@ export async function getStats(): Promise<DashboardStats> {
     const { count: c } = await q;
     return c ?? 0;
   };
-  const [totalClients, disponibles, factures, revs, ergensSetting] = await Promise.all([
+  const [totalClients, disponibles, factures, revs, ergensSetting, lastReset] = await Promise.all([
     count("clients"), count("packages", ["status", "Disponible"]),
     count("packages", ["status", "Facturé"]),
     // Toutes les factures (page par page, pas seulement les 1000 premières).
-    fetchAllRows<{ grand_total: number; customer_code: string; customer_name: string }>(() =>
-      supabase.from("invoices").select("id, grand_total, customer_code, customer_name").order("id", { ascending: true })),
+    fetchAllRows<{ grand_total: number; customer_code: string; customer_name: string; created_at: string }>(() =>
+      supabase.from("invoices").select("id, grand_total, customer_code, customer_name, created_at").order("id", { ascending: true })),
     supabase.from("app_settings").select("value").eq("key", "mcpack_ergens_codes").maybeSingle(),
+    // Dernière remise à zéro du rapport STANDA (lisible par l'administration seulement).
+    supabase.from("report_resets").select("reset_at").eq("scope", "standa").order("reset_at", { ascending: false }).limit(1),
   ]);
   // Budget STANDA : l argent des clients Ergens (Dokasav, Blic, clients Dokasav) est suivi à part.
   const isErgens = ergensMatcher((ergensSetting as { data: { value?: string } | null }).data?.value ?? "");
-  const standaInvoices = revs.filter((r) => !isErgens(r.customer_code, r.customer_name));
+  // Un compte non administrateur reçoit une liste vide (RLS), pas une erreur.
+  const resetRead = lastReset as { data: Array<{ reset_at: string }> | null; error: unknown };
+  if (resetRead.error) throw resetRead.error;
+  const periodStart = (resetRead.data ?? [])[0]?.reset_at ?? null;
+  const startMs = periodStart ? Date.parse(periodStart) : 0;
+  const standaInvoices = revs.filter((r) => !isErgens(r.customer_code, r.customer_name) && (!startMs || Date.parse(r.created_at) >= startMs));
   const totalInvoices = standaInvoices.length;
   const revenue = standaInvoices.reduce((s, r) => s + Number(r.grand_total), 0);
   const { data: imp } = await supabase.from("imports").select("*")
     .order("created_at", { ascending: false }).limit(1);
-  return { totalClients, disponibles, factures, totalInvoices, revenue, lastImport: imp?.[0] ?? null };
+  return { totalClients, disponibles, factures, totalInvoices, revenue, periodStart, lastImport: imp?.[0] ?? null };
 }
 
 /** Done brut pou grafik Dashboard admin (volim koli + kwasans/estati kliyan). */
@@ -2994,9 +3001,21 @@ export async function mergeClients(primary: Client, secondary: Client): Promise<
   const pCode = normalizeMcCode(primary.customer_code);
   const sCode = normalizeMcCode(secondary.customer_code);
 
-  // 1) Transfere referans yo (packages / invoices / retraits) sou kòd prensipal la
+  // 1) Transfere referans yo (packages / invoices / retraits / réclamations) sou kòd prensipal la
   if (sCode && pCode && sCode !== pCode) {
-    for (const table of ["packages", "invoices", "retraits"]) {
+    // Yon sèl réclamation ouvè pa nimewo swivi pa kliyan (endèks inik) : si 2 kont yo
+    // gen youn ouvè pou menm koli, sa kont sekondè a fèmen anvan transfè a.
+    const { data: open, error: openError } = await supabase.from("claims").select("id, customer_code, tracking_number")
+      .in("customer_code", [pCode, sCode]).in("status", ["En attente", "Créée"]);
+    if (openError) throw openError;
+    const key = (t: unknown) => String(t ?? "").trim().toUpperCase();
+    const primaryOpen = new Set((open ?? []).filter((c: { customer_code: string }) => c.customer_code === pCode).map((c: { tracking_number: string }) => key(c.tracking_number)));
+    const dupes = (open ?? []).filter((c: { customer_code: string; tracking_number: string }) => c.customer_code === sCode && primaryOpen.has(key(c.tracking_number))).map((c: { id: string }) => c.id);
+    if (dupes.length) {
+      const { error } = await supabase.from("claims").update({ status: "Résolue", staff_note: `Doublon : suivi sur le compte ${pCode}.` }).in("id", dupes);
+      if (error) throw error;
+    }
+    for (const table of ["packages", "invoices", "retraits", "claims"]) {
       const { error } = await supabase.from(table)
         .update({ customer_code: pCode }).eq("customer_code", sCode);
       if (error) throw error;

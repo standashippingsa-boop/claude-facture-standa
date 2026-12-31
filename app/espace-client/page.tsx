@@ -57,6 +57,8 @@ import { WhatsAppIcon } from "@/components/site/BrandIcons";
 import { openSecureDocument } from "@/lib/secure-document";
 import ClientInstallCard from "@/components/ClientInstallCard";
 import ClientSideMenu from "@/components/ClientSideMenu";
+import ClientClaims from "@/components/ClientClaims";
+import { claimIsOpen, getClientClaims, type Claim } from "@/lib/claims";
 import { announcementImageUrl, announcementMedia, getActiveAnnouncements, type Announcement } from "@/lib/announcements";
 import AnnouncementCarousel, { AnnouncementMediaSlider } from "@/components/AnnouncementCarousel";
 import ChallengeView from "@/components/ChallengeView";
@@ -69,8 +71,8 @@ import { ClientLogisticsDashboard, ClientTrackingDetails } from "@/components/Cl
 
 import { notify, useNoticeToast } from "@/lib/notify";
 import PwaInstallButton from "@/components/PwaInstallButton";
-type View = "home" | "disponibles" | "colisFactures" | "receptions" | "factures" | "historique" | "retraits" | "notifications" | "adresse" | "calc" | "infos" | "guideAdresse" | "challenge";
-type NoticeKind = "available" | "invoice" | "pickup" | "shipment" | "announce";
+type View = "home" | "disponibles" | "colisFactures" | "receptions" | "factures" | "historique" | "retraits" | "notifications" | "adresse" | "calc" | "infos" | "guideAdresse" | "challenge" | "reclamations";
+type NoticeKind = "available" | "invoice" | "pickup" | "shipment" | "announce" | "claim";
 type ClientNotice = {
   id: string;
   key: string;
@@ -144,6 +146,7 @@ export default function EspaceClientPage() {
   const [pkgs, setPkgs] = useState<Pkg[]>([]);
   const [invs, setInvs] = useState<Invoice[]>([]);
   const [retraits, setRetraits] = useState<Retrait[]>([]);
+  const [claims, setClaims] = useState<Claim[]>([]);
   const [agences, setAgences] = useState<Agence[]>([]);
   /** Taux USD→HTG (0 = inconnu : aucun montant en gourdes affiché). */
   const [taux, setTaux] = useState(0);
@@ -251,6 +254,8 @@ export default function EspaceClientPage() {
         getClientRetraits(c.customer_code)
       ]);
       setPkgs(p); setInvs(i); setRetraits(rs);
+      // Réclamations : chargées à part, une erreur ne bloque pas l'espace client.
+      getClientClaims(c.customer_code).then(setClaims).catch(() => undefined);
       loadChallenge();
       // Les annonces s'affichent en diaporama sur l'accueil (pas de fenêtre automatique).
       getActiveAnnouncements().then(setAnnouncements).catch(() => undefined);
@@ -621,6 +626,20 @@ export default function EspaceClientPage() {
       kind: "pickup"
     });
   }
+  for (const claim of claims) {
+    // En attente sans message de l'équipe : rien à signaler au client.
+    if (claim.status === "En attente" && !claim.staff_note) continue;
+    clientNotifications.push({
+      id: `claim-${claim.id}`,
+      // Nouveau statut OU nouveau message de l'équipe = nouvelle notification.
+      key: noticeKey("claim", claim.id, `${claim.status}:${claim.handled_at ?? ""}`),
+      title: claim.status === "En attente" ? "Message de l’équipe" : claim.status === "Créée" ? "Réclamation créée" : `Réclamation ${claim.status.toLowerCase()}`,
+      description: `${claim.tracking_number}${claim.staff_note ? ` · ${claim.staff_note.slice(0, 90)}` : ""}`,
+      stamp: dateFr(claim.handled_at || claim.updated_at || claim.created_at),
+      to: "reclamations",
+      kind: "claim"
+    });
+  }
   if (activePackage) {
     clientNotifications.push({
       id: `shipment-${activePackage.id}`,
@@ -679,6 +698,7 @@ export default function EspaceClientPage() {
     if (kind === "invoice") return <ReceiptText size={size} />;
     if (kind === "pickup") return <BellRing size={size} />;
     if (kind === "announce") return <Megaphone size={size} />;
+    if (kind === "claim") return <AlertTriangle size={size} />;
     return <Route size={size} />;
   };
 
@@ -953,6 +973,8 @@ export default function EspaceClientPage() {
               <Group title="Aide">
                 <Row icon={<HelpCircle size={18} />} label="Guide et questions fréquentes"
                   onClick={() => { setMenuOpen(false); setView("infos"); }} />
+                <Row icon={<AlertTriangle size={18} />} label="Réclamations" sub="Colis perdu, abîmé ou qui n'arrive pas"
+                  onClick={() => { setMenuOpen(false); setView("reclamations"); }} />
                 <a href={WA_LINK} target="_blank" rel="noreferrer" className="flex min-h-[60px] w-full items-center gap-3.5 px-4 py-3 text-left transition active:bg-mist">
                   <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-navy/[.07] text-navy"><WhatsAppIcon size={18} /></span>
                   <span className="min-w-0 flex-1">
@@ -977,7 +999,7 @@ export default function EspaceClientPage() {
 
       <div className="client-app-body">
       <ClientSideMenu active={view} onGo={setView} whatsappHref={WA_LINK}
-        counts={{ receptions: autres.length, disponibles: dispoCount, colisFactures: factureCount, retraits: activeRetraits.length }} />
+        counts={{ receptions: autres.length, disponibles: dispoCount, colisFactures: factureCount, retraits: activeRetraits.length, reclamations: claims.filter((claim) => claimIsOpen(claim.status)).length }} />
       <div className="client-app-content mx-auto space-y-4 px-4 pb-5 pt-5 sm:px-5 tab:!px-0">
 
         {/* ═══════════ ACCUEIL ═══════════ */}
@@ -1057,6 +1079,9 @@ export default function EspaceClientPage() {
             <button onClick={() => setView("infos")} className="client-help-link client-enter client-enter-d4 order-2 tab:hidden">
               <span><BookOpen size={19} /> Gid ak èd</span><ChevronRight size={17} />
             </button>
+            <button onClick={() => setView("reclamations")} className="client-help-link client-enter client-enter-d4 order-2 tab:hidden">
+              <span><AlertTriangle size={19} /> Faire une réclamation</span><ChevronRight size={17} />
+            </button>
 
             {activeRetraits.length > 0 && (
               <section className="space-y-2 pt-1 client-enter client-enter-d4 order-2">
@@ -1071,6 +1096,12 @@ export default function EspaceClientPage() {
             {/* Téléphone : l'installation passe avant le guide (classes order-). Grand écran : colonne de droite. */}
             <ClientInstallCard className="client-home-install order-1" />
           </div>
+        )}
+
+        {/* ═══════════ RÉCLAMATIONS ═══════════ */}
+        {view === "reclamations" && client.customer_code && (
+          <ClientClaims customerCode={client.customer_code} claims={claims}
+            onSent={async () => setClaims(await getClientClaims(client.customer_code))} />
         )}
 
         {/* ═══════════ RETRAIT ═══════════ */}

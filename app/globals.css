@@ -282,6 +282,7 @@ body:has([aria-modal="true"]) .standa-toasts > * { pointer-events: none; }
 .client-notice-icon-invoice { @apply bg-orange-50 text-accent-dark; }
 .client-notice-icon-pickup { @apply bg-blue-50 text-navy-light; }
 .client-notice-icon-shipment { @apply bg-slate-100 text-slate-600; }
+.client-notice-icon-claim { @apply bg-amber-50 text-amber-700; }
 
 .client-notice-unread-dot { @apply h-2.5 w-2.5 shrink-0 rounded-full bg-accent shadow-[0_0_0_3px_rgba(228,101,10,.11)]; }
 

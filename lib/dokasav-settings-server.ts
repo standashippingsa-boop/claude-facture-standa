@@ -87,6 +87,12 @@ export async function saveDokasavNotify(db: any, input: { enabled: boolean; audi
   return { ok: true };
 }
 
+/** Vrai si ce compte est le compte principal Dokasav (le plus ancien). */
+export async function isDokasavOwner(db: any, meId: string): Promise<boolean> {
+  const accounts = await readAccounts(db);
+  return !!meId && code(accounts[0]?.id) === meId;
+}
+
 /** Gestion des comptes : réservée au compte principal. */
 async function ownerGuard(db: any, meId: string): Promise<Row[] | Fail> {
   const accounts = await readAccounts(db);

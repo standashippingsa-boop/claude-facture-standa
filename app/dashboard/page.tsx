@@ -22,8 +22,12 @@ import McpackPayableCard from "@/components/McpackPayableCard";
 import { bucketByDay, bucketByMonth, splitClientActivity } from "@/lib/dashboard-charts";
 import { dateFr, usd } from "@/lib/utils";
 import { useRole } from "@/lib/authx";
+import { getPendingClaims, type Claim } from "@/lib/claims";
+import ReportResetPanel from "@/components/ReportResetPanel";
+import { PaymentModal } from "@/components/ClientPaymentForm";
+import { getReportResets, periodLabel, resetStandaReport, type ReportReset } from "@/lib/report-reset";
 
-import { useNoticeToast } from "@/lib/notify";
+import { notify, useNoticeToast } from "@/lib/notify";
 /**
  * Données du tableau de bord partagées entre les montages de la page.
  * • Une seule lecture à la fois (les appels simultanés attendent la même).
@@ -33,7 +37,7 @@ import { useNoticeToast } from "@/lib/notify";
  */
 type DashboardSnap = {
   stats: DashboardStats | null; nouvo: Client[]; retraits: Retrait[];
-  charts: ChartsData | null; error: string | null;
+  charts: ChartsData | null; error: string | null; claims: Claim[];
 };
 const DASHBOARD_FRESH_MS = 15_000;
 let dashboardCache: { at: number; snap: DashboardSnap } | null = null;
@@ -54,7 +58,9 @@ function loadDashboard(): Promise<DashboardSnap> {
       .then((rs) => rs.filter((r) => r.status === "En attente"))
       .catch(() => prev?.retraits ?? []);
     const charts = await getChartsData().catch(() => prev?.charts ?? null);
-    const snap: DashboardSnap = { stats, nouvo, retraits, charts, error };
+    const claims = await getPendingClaims()
+      .catch(() => prev?.claims ?? []);
+    const snap: DashboardSnap = { stats, nouvo, retraits, charts, error, claims };
     dashboardCache = { at: Date.now(), snap };
     return snap;
   })().finally(() => { dashboardInFlight = null; });
@@ -68,9 +74,13 @@ export default function Dashboard() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [nouvo, setNouvo] = useState<Client[]>([]);       // nouvo kliyan annatant
   const [retraits, setRetraits] = useState<Retrait[]>([]); // demandes de retrait annatant
+  const [claims, setClaims] = useState<Claim[]>([]);       // réclamations en attente
   const [charts, setCharts] = useState<ChartsData | null>(null);
   const [pkgGranularity, setPkgGranularity] = useState<"month" | "day">("month");
   const [err, setErr] = useState<string | null>(null);
+  // Fenêtre « Remise à zéro » du rapport STANDA (administration seulement).
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetHistory, setResetHistory] = useState<ReportReset[]>([]);
   useNoticeToast(err, setErr, { tone: "error", title: "Connexion à la base impossible" });
 
   const load = async () => {
@@ -79,8 +89,26 @@ export default function Dashboard() {
     else if (snap.error) setErr(snap.error);
     setNouvo(snap.nouvo);
     setRetraits(snap.retraits);
+    setClaims(snap.claims);
     if (snap.charts) setCharts(snap.charts);
   };
+  const openReset = () => {
+    setResetOpen(true);
+    void getReportResets("standa").then(setResetHistory);
+  };
+  const resetReport = async () => {
+    try {
+      await resetStandaReport("standa", stats?.periodStart ?? null);
+      notify.success("La période fermée est gardée dans l’historique.", { title: "Rapport remis à zéro" });
+      setResetOpen(false);
+      dashboardCache = null;
+      dashboardInFlight = null;
+      await load();
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : "Remise à zéro impossible.");
+    }
+  };
+
   useEffect(() => {
     // Si l'écran est recréé (retour sur la page, remontage), on montre tout de
     // suite les dernières données au lieu de roues de chargement.
@@ -89,6 +117,7 @@ export default function Dashboard() {
       if (snap.stats) setStats(snap.stats);
       setNouvo(snap.nouvo);
       setRetraits(snap.retraits);
+      setClaims(snap.claims);
       if (snap.charts) setCharts(snap.charts);
     }
     void load();
@@ -142,10 +171,13 @@ export default function Dashboard() {
               <span className="staff-display block text-[36px] font-extrabold leading-none">{stats ? stats.totalClients.toLocaleString("fr-FR") : "·"}</span>
               <span className="mt-1 block text-[15px]">clients</span>
             </Link>
-            <Link href="/invoices" className="block border-t-2 border-white pt-2 hover:opacity-90">
-              <span className="staff-display block break-words text-[36px] font-extrabold leading-none">{stats ? (isAdmin ? usd(stats.revenue) : stats.totalInvoices.toLocaleString("fr-FR")) : "·"}</span>
-              <span className="mt-1 block text-[15px]">{isAdmin ? `facturé · ${stats ? stats.totalInvoices.toLocaleString("fr-FR") : "·"} factures` : "factures"}</span>
-            </Link>
+            <div className="border-t-2 border-white pt-2">
+              <Link href="/invoices" className="block hover:opacity-90">
+                <span className="staff-display block break-words text-[36px] font-extrabold leading-none">{stats ? (isAdmin ? usd(stats.revenue) : stats.totalInvoices.toLocaleString("fr-FR")) : "·"}</span>
+                <span className="mt-1 block text-[15px]">{isAdmin ? `facturé · ${stats ? stats.totalInvoices.toLocaleString("fr-FR") : "·"} factures` : "factures"}</span>
+              </Link>
+              {isAdmin && stats && <button type="button" onClick={openReset} className="mt-1 text-left text-[13px] text-white/80 underline underline-offset-2 hover:text-white">{periodLabel(stats.periodStart)} · Remettre à zéro</button>}
+            </div>
             <Link href="/packages" className="block border-t-2 border-white pt-2 hover:opacity-90">
               <span className="staff-display block text-[36px] font-extrabold leading-none">{stats ? stats.disponibles.toLocaleString("fr-FR") : "·"}</span>
               <span className="mt-1 block text-[15px]">prêts au retrait →</span>
@@ -195,12 +227,20 @@ export default function Dashboard() {
         <section className="card overflow-hidden xl:col-span-2">
           <div className="flex items-baseline justify-between px-5 py-4">
             <h2 className="h-sec">À traiter</h2>
-            <span className="text-[13px] text-[#667085]">{nouvo.length + retraits.length}</span>
+            <span className="text-[13px] text-[#667085]">{nouvo.length + retraits.length + claims.length}</span>
           </div>
-          {nouvo.length + retraits.length === 0 ? (
+          {nouvo.length + retraits.length + claims.length === 0 ? (
             <p className="border-t border-[#eef0f4] px-5 py-6 text-sm text-[#667085]">Aucune demande en attente.</p>
           ) : (
             <div className="max-h-[420px] overflow-y-auto border-t border-[#eef0f4]">
+              {claims.map((claim) => (
+                <Link key={`q${claim.id}`} href="/reclamations" className="dash-row flex items-center gap-3 border-b border-[#f2f4f7] px-5 py-3 text-sm hover:bg-[#F7F6F2]">
+                  <span className="badge shrink-0 bg-amber-50 text-amber-800">Réclamation</span>
+                  <span className="min-w-0 flex-1 truncate"><b className="font-semibold">{claim.customer_code}</b> {claim.customer_name}</span>
+                  <span className="hidden shrink-0 font-mono text-[13px] text-[#475467] sm:inline">{claim.tracking_number}</span>
+                  <span className="shrink-0 text-[#667085]">{dateFr(claim.created_at)}</span>
+                </Link>
+              ))}
               {retraits.map((r) => (
                 <Link key={`r${r.id}`} href="/retraits" className="dash-row flex items-center gap-3 border-b border-[#f2f4f7] px-5 py-3 text-sm hover:bg-[#F7F6F2]">
                   <span className="badge shrink-0 bg-blue-50 text-blue-700">Demande de retrait</span>
@@ -253,6 +293,9 @@ export default function Dashboard() {
         </section>
       </div>
       {!stats && err && <p className="text-sm text-red-700">{err}</p>}
+      {resetOpen && stats && <PaymentModal onClose={() => setResetOpen(false)}>
+        <ReportResetPanel label="Budget STANDA (tableau de bord et Encaissements)" start={stats.periodStart} current={{ invoices: stats.totalInvoices, invoiced_usd: stats.revenue }} history={resetHistory} onReset={resetReport} onClose={() => setResetOpen(false)} />
+      </PaymentModal>}
     </div>
   );
 }

@@ -13,7 +13,9 @@ import {
 import { isBannedUser } from "@/lib/auth-ban";
 import { dokasavConduceDetail, dokasavConduceList, dokasavParcelInfo } from "@/lib/dokasav-info-server";
 import { dokasavReport } from "@/lib/dokasav-report-server";
-import { manageDokasavAccount, readDokasavSettings, saveDokasavBrand, saveDokasavNotify } from "@/lib/dokasav-settings-server";
+import { dokasavClaims, dokasavPendingClaims, setDokasavClaimStatus } from "@/lib/dokasav-claims-server";
+import { isDokasavOwner, manageDokasavAccount, readDokasavSettings, saveDokasavBrand, saveDokasavNotify } from "@/lib/dokasav-settings-server";
+import { resetReport } from "@/lib/report-reset-server";
 import { manageDokasavVille, readDokasavRates, readDokasavVilles, saveDokasavRate } from "@/lib/dokasav-config-server";
 import { cancelDokasavInvoice, cancelDokasavPayment, paymentUndoable } from "@/lib/dokasav-invoices-server";
 import { assetOrigin, counterDeliver, invoiceCounterParcels, readPackageIds } from "@/lib/counter-deliver-server";
@@ -175,12 +177,16 @@ export async function GET(req: Request) {
     const list = Array.from(codes);
     const url = new URL(req.url);
     // ── Rapports : argent reçu, colis remis, journal de l'espace Dokasav ──
-    if (url.searchParams.get("report") === "1") return NextResponse.json({ ok: true, ...(await dokasavReport(db, list)) });
+    if (url.searchParams.get("report") === "1") {
+      return NextResponse.json({ ok: true, ...(await dokasavReport(db, list)), can_reset: await isDokasavOwner(db, code(partner.id)) });
+    }
     // ── Réglages : coordonnées des factures, courriels aux clients, comptes ──
     if (url.searchParams.get("settings") === "1") {
       const [settings, rates, dkVilles] = await Promise.all([readDokasavSettings(db, partner.id), readDokasavRates(db), readDokasavVilles(db)]);
       return NextResponse.json({ ok: true, ...settings, rates, villes: dkVilles });
     }
+    // ── Réclamations des clients Dokasav ──
+    if (url.searchParams.get("claims") === "1") return NextResponse.json({ ok: true, claims: await dokasavClaims(db, list) });
     // ── Fiche complète d'un colis ──
     const parcelId = code(url.searchParams.get("parcel"));
     if (parcelId) {
@@ -299,10 +305,13 @@ export async function GET(req: Request) {
         amount: money(row.amount), currency: code(row.currency), method: code(row.payment_method), created_at: row.created_at,
       };
     });
+    // Pastille « Réclamations » : une erreur ici ne bloque pas l'écran.
+    const pendingClaims = await dokasavPendingClaims(db, list).catch((error) => { console.error("[dokasav-portal:claims]", error); return 0; });
     return NextResponse.json({
       ok: true,
       me: { name: partnerName(partner), username: partner.username },
       recent_payments: recentPayments,
+      pending_claims: pendingClaims,
       // Villes de retrait propres à Dokasav (Réglages) : les villes STANDA ne sont pas proposées.
       villes: (await readDokasavVilles(db)).map((v) => ({ id: v.id, name: v.name, pickup: v.pickup, active: v.active })),
       clients: rows,
@@ -324,6 +333,28 @@ export async function POST(req: Request) {
     const action = code(body?.action);
     const audit = (a: string, details: string, ref: string, customer: string) => writeAudit(db, req, partner, a, details, ref, customer);
     const { codes } = await readErgensSetting(db);
+
+    // ── Réclamations : statut et message au client ──
+    if (action === "set_claim_status") {
+      const r = await setDokasavClaimStatus(db, { id: body?.id, status: body?.status, note: body?.note, updatedAt: body?.updated_at, codes, by: `${partnerName(partner)} · Dokasav`, audit });
+      return r.ok ? NextResponse.json(r) : fail(r.reason, r.status);
+    }
+
+    // ── Remise à zéro du rapport Dokasav (compte principal seulement) ──
+    // N'agit que sur le rapport de l'espace Dokasav, jamais sur ceux de STANDA.
+    if (action === "reset_report") {
+      if (!(await isDokasavOwner(db, code(partner.id)))) return fail("Seul le compte principal Dokasav peut remettre le rapport à zéro.", 403);
+      // Coupure 5 s en arrière : un paiement en cours d'écriture va dans la période suivante.
+      const cutoff = new Date(Date.now() - 5000).toISOString();
+      const { period } = await dokasavReport(db, Array.from(codes), cutoff);
+      const expected = typeof body?.expected_start === "string" ? body.expected_start : null;
+      if ((expected ? Date.parse(expected) : null) !== (period.start ? Date.parse(period.start) : null)) return fail("Le rapport vient de changer. Actualisez la page.", 409);
+      const totals = { payments: period.payments, cash_usd: period.cash_usd, cash_htg: period.cash_htg, received_usd: period.received_usd, delivered: period.delivered, balance_usd: period.balance_usd };
+      const r = await resetReport(db, { scope: "dokasav", by: `${partnerName(partner)} · Dokasav`, start: period.start, cutoff, totals });
+      if (!r.ok) return fail(r.reason, r.status);
+      await audit("Rapport remis à zéro", `${totals.payments} paiement(s) · ${totals.cash_usd.toFixed(2)} USD · ${totals.cash_htg.toFixed(2)} HTG · ${totals.delivered} colis remis`, "", "");
+      return NextResponse.json({ ok: true, reset: r.reset });
+    }
 
     // ── Réglages Dokasav ──
     if (action === "save_brand") {

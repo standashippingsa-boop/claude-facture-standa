@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdminConfig } from "@/lib/supabase-server";
 import { clientIp, rateLimit, tooMany } from "@/lib/ratelimit";
+import { listResets, standaTotals } from "@/lib/report-reset-server";
 
 const text = (value: unknown) => String(value ?? "").trim();
 
@@ -56,6 +57,19 @@ export async function GET(req: Request) {
       if (result.error) throw result.error;
     }
 
+    // Historique des remises à zéro ; le rapport reste lisible si la table n'existe pas encore.
+    // Période en cours de chaque budget : totaux calculés ici, page par page, avec
+    // exactement les règles de l'enregistrement (ce que l'admin confirme = ce qui est gardé).
+    let resets: Array<Record<string, any>> = [];
+    let periods: Record<string, unknown> | null = null;
+    try {
+      const [standa, ergens] = await Promise.all([listResets(db, "standa"), listResets(db, "ergens")]);
+      resets = [...standa, ...ergens];
+      const startOf = (rows: Array<Record<string, any>>) => rows[0]?.reset_at ? String(rows[0].reset_at) : null;
+      const [standaNow, ergensNow] = await Promise.all([standaTotals(db, "standa", startOf(standa)), standaTotals(db, "ergens", startOf(ergens))]);
+      periods = { standa: { start: startOf(standa), totals: standaNow }, ergens: { start: startOf(ergens), totals: ergensNow } };
+    } catch (resetError) { console.error("[admin-financial-report] resets", resetError); }
+
     return NextResponse.json({
       ok: true,
       invoices: invoicesResult.data ?? [],
@@ -66,7 +80,9 @@ export async function GET(req: Request) {
       clients: (clientsResult.data ?? []).map((c: { customer_code: string | null }) => ({ ...c, customer_code: c.customer_code ?? "" })),
       villes: villesResult.data ?? [],
       agents: agentsResult.data ?? [],
-      settlement_ready: settlementReady
+      settlement_ready: settlementReady,
+      resets,
+      periods
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("[admin-financial-report]", error);

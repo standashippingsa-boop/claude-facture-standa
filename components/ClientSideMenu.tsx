@@ -1,9 +1,9 @@
 "use client";
-import { BookOpen, Calculator, Clock, MapPin, Package, Receipt, Store, Warehouse, type IconComponent } from "@/components/icons";
+import { AlertTriangle, BookOpen, Calculator, Clock, MapPin, Package, Receipt, Store, Warehouse, type IconComponent } from "@/components/icons";
 import { WhatsAppIcon } from "@/components/site/BrandIcons";
 import { cn } from "@/lib/cn";
 
-export type ClientMenuTarget = "home" | "receptions" | "disponibles" | "colisFactures" | "retraits" | "historique" | "adresse" | "calc" | "infos";
+export type ClientMenuTarget = "home" | "receptions" | "disponibles" | "colisFactures" | "retraits" | "historique" | "adresse" | "calc" | "infos" | "reclamations";
 
 const PARCELS: Array<[ClientMenuTarget, string, IconComponent]> = [
   ["receptions", "Miami", Warehouse],
@@ -15,7 +15,8 @@ const PARCELS: Array<[ClientMenuTarget, string, IconComponent]> = [
 const TOOLS: Array<[ClientMenuTarget, string, IconComponent]> = [
   ["adresse", "Adresse", MapPin],
   ["calc", "Calcul", Calculator],
-  ["infos", "Gid ak èd", BookOpen]
+  ["infos", "Gid ak èd", BookOpen],
+  ["reclamations", "Réclamations", AlertTriangle]
 ];
 
 /**

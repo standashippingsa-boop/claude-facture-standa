@@ -312,6 +312,8 @@ export interface DashboardStats {
   factures: number;
   totalInvoices: number;
   revenue: number;
+  /** Début de la période du rapport STANDA (dernière remise à zéro), null = depuis le début. */
+  periodStart: string | null;
   lastImport: ImportLog | null;
 }
 

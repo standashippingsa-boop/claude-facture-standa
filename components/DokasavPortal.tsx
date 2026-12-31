@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, BarChart3, Check, ChevronDown, Filter, Truck, FileText, Home, KeyRound, LogOut, Package, Pencil, Plus, Printer, ReceiptText, RefreshCw, Search, Settings, UserPlus, Users, Wallet, X
+  AlertTriangle, ArrowLeft, BarChart3, Check, ChevronDown, Copy, Filter, Truck, FileText, Home, KeyRound, LogOut, Package, Pencil, Plus, Printer, ReceiptText, RefreshCw, Search, Settings, UserPlus, Users, Wallet, X
 } from "@/components/icons";
 import { WhatsAppIcon } from "@/components/site/BrandIcons";
 import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
@@ -17,6 +17,7 @@ import { DEFAULT_DOKASAV_ADVICE, DOKASAV_LOGO_LIGHT, type DokasavBrand } from "@
 import { parsePaymentAmount } from "@/lib/invoice-payable";
 import { cn } from "@/lib/cn";
 import { MANUAL_SPECIAL_PACKAGE_KINDS } from "@/lib/special-package";
+import { CARRIERS, CLAIM_STATUSES, carrierName, type Claim, type ClaimStatus } from "@/lib/claims";
 
 /**
  * ESPACE PARTENAIRE DOKASAV — modèle « Comptoir » : l'accueil ouvre sur le
@@ -44,11 +45,13 @@ type PaymentRow = { id: string; invoice_number: string; amount: number; currency
 type Undo = { kind: "invoice"; row: InvoiceRow } | { kind: "payment"; row: PaymentRow };
 type Detail = { client: ClientRow & { id?: string }; packages: Parcel[]; invoices: InvoiceRow[]; payments: PaymentRow[] };
 type Line = { amount: string; currency: "USD" | "HTG"; payment_method: string; payment_reference: string };
-type View = "home" | "remettre" | "encaisser" | "clients" | "manifestes" | "rapports" | "reglages";
+type View = "home" | "remettre" | "encaisser" | "clients" | "manifestes" | "reclamations" | "rapports" | "reglages";
 type Account = { id: string; username: string; name: string; phone: string; owner: boolean; me: boolean; blocked: boolean | null };
 type SettingsData = { brand: DokasavBrand; notify_enabled: boolean; can_manage: boolean; accounts: Account[]; rates: { own: number | null; standa: number; rate: number }; villes: Ville[] };
 type Bucket = { key: string; usd: number; htg: number; total_usd: number; count: number; delivered: number };
-type Report = { today: string; start_label?: string; balance_usd?: number; days: Bucket[]; months: Bucket[]; history: Array<{ id: string; created_at: string; action: string; details: string; ref: string; customer_code: string; by: string }> };
+type PeriodTotals = { payments: number; cash_usd: number; cash_htg: number; received_usd: number; delivered: number; balance_usd?: number };
+type ReportReset = { id: string; period_start: string | null; reset_at: string; reset_by: string; totals: Partial<PeriodTotals> };
+type Report = { today: string; start_label?: string; balance_usd?: number; period?: PeriodTotals & { start: string | null }; resets?: ReportReset[]; can_reset?: boolean; days: Bucket[]; months: Bucket[]; history: Array<{ id: string; created_at: string; action: string; details: string; ref: string; customer_code: string; by: string }> };
 
 const usd = (n: number) => "$" + (Number(n) || 0).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const htg = (n: number) => (Number(n) || 0).toLocaleString("fr-FR", { maximumFractionDigits: 0 }) + " HTG";
@@ -111,6 +114,7 @@ export default function DokasavPortal() {
   const [villes, setVilles] = useState<Ville[]>([]);
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [recent, setRecent] = useState<RecentPayment[]>([]);
+  const [pendingClaims, setPendingClaims] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<View>("home");
@@ -124,9 +128,9 @@ export default function DokasavPortal() {
   const load = useCallback(async () => {
     const mine = ++seq.current;
     try {
-      const json = await api<{ me: { name: string }; villes: Ville[]; clients: ClientRow[]; recent_payments?: RecentPayment[] }>("GET");
+      const json = await api<{ me: { name: string }; villes: Ville[]; clients: ClientRow[]; recent_payments?: RecentPayment[]; pending_claims?: number }>("GET");
       if (mine !== seq.current) return; // une actualisation plus récente est en cours
-      setMe(json.me); setVilles(json.villes); setClients(json.clients); setRecent(json.recent_payments ?? []); setError(null);
+      setMe(json.me); setVilles(json.villes); setClients(json.clients); setRecent(json.recent_payments ?? []); setPendingClaims(json.pending_claims ?? 0); setError(null);
     } catch (e) { if (mine === seq.current) setError((e as Error).message); }
     finally { if (mine === seq.current) setLoading(false); }
   }, []);
@@ -187,6 +191,7 @@ export default function DokasavPortal() {
           {navItem("encaisser", "Encaisser", Wallet, owing.length)}
           {navItem("clients", "Clients", Users, clients.length)}
           {navItem("manifestes", "Manifestes", Truck)}
+          {navItem("reclamations", "Réclamations", AlertTriangle, pendingClaims)}
           <span className="hidden px-4 pb-1 pt-4 text-[12px] font-semibold tracking-wide text-[#5B6675] lg:block">GESTION</span>
           {navItem("rapports", "Rapports", BarChart3)}
           {navItem("reglages", "Réglages", Settings)}
@@ -267,6 +272,8 @@ export default function DokasavPortal() {
             </Panel>
           ) : view === "manifestes" ? (
             <ManifestsView onOpenClient={(code) => openClient(code)} />
+          ) : view === "reclamations" ? (
+            <ClaimsView onOpenClient={(code) => openClient(code)} onChanged={() => void load()} />
           ) : view === "rapports" ? (
             <ReportView onOpenClient={(code) => openClient(code)} />
           ) : view === "reglages" ? (
@@ -299,7 +306,7 @@ export default function DokasavPortal() {
 
 /* ───────────────────────── Blocs de l'accueil ───────────────────────── */
 
-const VIEW_LABEL: Record<View, string> = { home: "Accueil", remettre: "Remettre", encaisser: "Encaisser", clients: "Clients", manifestes: "Manifestes", rapports: "Rapports", reglages: "Réglages" };
+const VIEW_LABEL: Record<View, string> = { home: "Accueil", remettre: "Remettre", encaisser: "Encaisser", clients: "Clients", manifestes: "Manifestes", reclamations: "Réclamations", rapports: "Rapports", reglages: "Réglages" };
 const TH = "border-b border-[#AEB6C0] bg-[#EEF0F3] px-2.5 py-2 font-semibold sm:px-3";
 const TD = "border-b border-[#D3D8DE] px-2.5 py-2.5 align-middle sm:px-3";
 /** Colonne absente sur téléphone : son contenu est alors écrit sous le nom ou le numéro. */
@@ -840,6 +847,133 @@ function ParcelInfo({ id, onTicket }: { id: string; onTicket?: () => void }) {
 type ConduceRow = { id: string; number: string; date: string | null; office: string; status: string; created_at: string | null; clients: number; count: number; weight: number; weight_all: number; special: number; transit: number; counter: number; invoiced: number; delivered: number };
 type ConduceParcel = { id: string; tracking: string; customer_code: string; customer_name: string; content: string; quantity: number; weight: number; status: string; archived: boolean; price_usd: number; tax_usd: number; invoice_number: string; special: boolean; special_kind: string; special_pending: boolean };
 
+/* ───────────────────────── Réclamations ───────────────────────── */
+
+const CLAIM_TONE: Record<ClaimStatus, string> = {
+  "En attente": "bg-amber-100 text-amber-900", "Créée": "bg-sky-100 text-sky-900", "Résolue": "bg-emerald-100 text-emerald-800", "Refusée": "bg-red-100 text-red-800",
+};
+const CLAIM_ACTION: Record<ClaimStatus, string> = { "En attente": "Remettre en attente", "Créée": "Créer la réclamation", "Résolue": "Marquer résolue", "Refusée": "Refuser" };
+
+/** Réclamations des clients Dokasav : chaque information se copie, puis on change le statut. */
+function ClaimsView({ onOpenClient, onChanged }: { onOpenClient: (code: string) => void; onChanged: () => void }) {
+  const [rows, setRows] = useState<Claim[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [status, setStatus] = useState<"" | ClaimStatus>("");
+  useEffect(() => {
+    api<{ claims: Claim[] }>("GET", "?claims=1").then((r) => setRows(r.claims)).catch((e) => setFailed((e as Error).message));
+  }, []);
+  if (failed) return <p role="alert" className="rounded-[3px] border border-red-300 bg-red-50 p-3 font-semibold text-red-800">{failed}</p>;
+  if (!rows) return <div className="grid place-items-center rounded-[3px] border border-[#B8BEC6] bg-white py-24"><Spinner /></div>;
+  const shown = rows.filter((r) => !status || r.status === status);
+  const pending = rows.filter((r) => r.status === "En attente").length;
+  const saved = (claim: Claim) => { setRows((prev) => (prev ?? []).map((r) => r.id === claim.id ? claim : r)); onChanged(); };
+  return (
+    <Panel title="Réclamations" count={pending ? `${pending} en attente` : `${rows.length}`} action={
+      <select value={status} onChange={(e) => setStatus(e.target.value as "" | ClaimStatus)} aria-label="Statut"
+        className="h-10 rounded-[3px] border border-[#AEB6C0] bg-white px-2.5 text-[14px]">
+        <option value="">Tous les statuts</option>
+        {CLAIM_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+      </select>}>
+      {shown.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full border-separate border-spacing-0">
+            <thead><tr className="text-left text-[13px] text-[#3B4654]">
+              <th scope="col" className={TH}>Numéro de suivi</th><th scope="col" className={cn(TH, WIDE)}>Client</th><th scope="col" className={cn(TH, WIDE)}>Transporteur</th>
+              <th scope="col" className={cn(TH, WIDE)}>Reçue le</th><th scope="col" className={TH}>Statut</th>
+            </tr></thead>
+            <tbody>{shown.map((r) => (
+              <ClaimRow key={r.id} claim={r} open={openId === r.id} onToggle={() => setOpenId(openId === r.id ? null : r.id)} onOpenClient={onOpenClient} onSaved={saved} />
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <Empty>{rows.length ? "Aucune réclamation avec ce statut." : "Aucune réclamation de vos clients pour le moment."}</Empty>}
+    </Panel>
+  );
+}
+
+function ClaimRow({ claim, open, onToggle, onOpenClient, onSaved }: {
+  claim: Claim; open: boolean; onToggle: () => void; onOpenClient: (code: string) => void; onSaved: (claim: Claim) => void;
+}) {
+  const [note, setNote] = useState(claim.staff_note);
+  // Nouvelle version (actualisation) : le message affiché suit celui enregistré.
+  useEffect(() => setNote(claim.staff_note), [claim.updated_at, claim.staff_note]);
+  const [busy, setBusy] = useState<ClaimStatus | null>(null);
+  const logo = CARRIERS.find((c) => c.key === claim.carrier)?.logo;
+  const fields: Array<[string, string]> = [
+    ["Numéro de suivi", claim.tracking_number], ["Description du produit", claim.product_description],
+    ["Transporteur", claim.carrier ? carrierName(claim.carrier) : ""], ["Code client", claim.customer_code], ["Nom du client", claim.customer_name],
+  ];
+  const copy = async (label: string, value: string) => {
+    try { await navigator.clipboard.writeText(value); notify.success(`${label} copié`); }
+    catch { notify.error("Copie impossible sur ce navigateur."); }
+  };
+  const run = async (next: ClaimStatus) => {
+    setBusy(next);
+    try {
+      const r = await api<{ claim: Claim }>("POST", "", { action: "set_claim_status", id: claim.id, status: next, note, updated_at: claim.updated_at });
+      onSaved(r.claim);
+      notify.success(`${claim.customer_code} · ${claim.tracking_number}`, { title: next === claim.status ? "Message enregistré" : `Réclamation ${next === "Créée" ? "créée" : next.toLowerCase()}` });
+    } catch (e) { notify.error((e as Error).message, { title: "Statut non enregistré" }); }
+    finally { setBusy(null); }
+  };
+  return (
+    <>
+      <tr className="even:bg-[#F7F8FA]">
+        <th scope="row" className={cn(TD, "text-left font-medium")}>
+          <button type="button" onClick={onToggle} aria-expanded={open} className="min-h-[40px] text-left font-mono text-[14px] [overflow-wrap:anywhere] hover:underline">
+            {claim.tracking_number}
+            <span className={cn(UNDER, "font-[family-name:var(--font-staff)]")}>{claim.customer_code} · {claim.customer_name}</span>
+            <span className={cn(UNDER, "font-[family-name:var(--font-staff)]")}>{[claim.carrier && carrierName(claim.carrier), day(claim.created_at)].filter(Boolean).join(" · ")}</span>
+          </button>
+        </th>
+        <td className={cn(TD, WIDE)}><button type="button" onClick={() => onOpenClient(claim.customer_code)} className="min-h-[40px] text-left hover:underline"><span className="block font-mono text-[13px]">{claim.customer_code}</span><span className="block text-[13px] text-[#5B6675]">{claim.customer_name}</span></button></td>
+        <td className={cn(TD, WIDE, "text-[14px]")}>{claim.carrier ? carrierName(claim.carrier) : <span className="text-[#9AA3AF]">—</span>}</td>
+        <td className={cn(TD, WIDE, "whitespace-nowrap text-[14px]")}>{day(claim.created_at)}</td>
+        <td className={TD}><span className={cn("inline-block whitespace-nowrap rounded-[3px] px-2.5 py-0.5 text-[13px] font-bold", CLAIM_TONE[claim.status])}>{claim.status}</span></td>
+      </tr>
+      {open && (
+        <tr><td colSpan={5} className="border-b border-[#D3D8DE] bg-[#F2F4F6] p-3 sm:p-4">
+          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_300px]">
+            <dl className="divide-y divide-[#D3D8DE] rounded-[3px] border border-[#B8BEC6] bg-white">
+              {fields.map(([label, value]) => (
+                <div key={label} className="flex items-start gap-3 px-3 py-2.5">
+                  <dt className="w-32 shrink-0 pt-0.5 text-[13px] font-semibold text-[#5B6675] sm:w-40">{label}</dt>
+                  <dd className={cn("min-w-0 flex-1 whitespace-pre-line [overflow-wrap:anywhere] text-[14px]", label === "Numéro de suivi" && "font-mono font-bold")}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {label === "Transporteur" && logo && <img src={logo} alt="" className="mr-2 inline h-5 w-auto align-middle" />}
+                    {value || <span className="text-[#9AA3AF]">Non précisé</span>}
+                  </dd>
+                  {value && <button type="button" onClick={() => void copy(label, value)} aria-label={`Copier : ${label}`} title="Copier"
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-[3px] border border-[#AEB6C0] bg-[#F7F8FA] hover:bg-[#ECEEF1]"><Copy size={15} /></button>}
+                </div>
+              ))}
+            </dl>
+            <div className="space-y-2.5 rounded-[3px] border border-[#B8BEC6] bg-white p-3">
+              <label className="block text-[13px] font-semibold text-[#3B4654]">Message au client (facultatif)
+                <textarea value={note} maxLength={600} onChange={(e) => setNote(e.target.value)} placeholder="Ex. Dossier ouvert chez Amazon."
+                  className="mt-1 block min-h-[80px] w-full resize-y rounded-[3px] border border-[#AEB6C0] px-2.5 py-2 text-[14px] font-normal" />
+              </label>
+              {note.trim() !== claim.staff_note.trim() && <button type="button" disabled={busy !== null} onClick={() => void run(claim.status)}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-[3px] border border-[#0B6E4F] bg-white text-[14px] font-semibold text-[#0B6E4F] hover:bg-[#E7F2EE] disabled:opacity-50">
+                {busy === claim.status ? <Spinner size={15} /> : null}Enregistrer le message
+              </button>}
+              {CLAIM_STATUSES.filter((s) => s !== claim.status).map((s) => (
+                <button key={s} type="button" disabled={busy !== null} onClick={() => void run(s)}
+                  className={cn("flex h-11 w-full items-center justify-center gap-2 rounded-[3px] text-[14px] font-semibold disabled:opacity-50",
+                    s === "Créée" ? "bg-[#0B6E4F] text-white hover:bg-[#09593F]" : "border border-[#AEB6C0] bg-[#F7F8FA] hover:bg-[#ECEEF1]", s === "Refusée" && "text-red-800")}>
+                  {busy === s ? <Spinner size={15} /> : null}{CLAIM_ACTION[s]}
+                </button>
+              ))}
+              {claim.handled_by && <p className="text-[12px] text-[#5B6675]">Dernier changement : {claim.handled_by}{claim.handled_at ? ` · ${day(claim.handled_at)}` : ""}</p>}
+            </div>
+          </div>
+        </td></tr>
+      )}
+    </>
+  );
+}
+
 function ManifestsView({ onOpenClient }: { onOpenClient: (code: string) => void }) {
   const [rows, setRows] = useState<ConduceRow[] | null>(null);
   const [truncated, setTruncated] = useState(false);
@@ -980,6 +1114,60 @@ const stamp = (iso: string) => {
 };
 const received = (b: Bucket) => [b.htg > 0 && htg(b.htg), b.usd > 0 && usd(b.usd)].filter(Boolean).join(" + ") || "—";
 
+const periodCash = (t: Partial<PeriodTotals>) => [t.cash_htg ? htg(t.cash_htg) : "", t.cash_usd ? usd(t.cash_usd) : ""].filter(Boolean).join(" + ") || "—";
+
+/**
+ * Période en cours du rapport Dokasav et remise à zéro (compte principal seulement).
+ * La période fermée part dans l'historique avec ses totaux ; rien n'est supprimé
+ * et les rapports de STANDA ne changent pas.
+ */
+function PeriodPanel({ period, resets, canReset, onDone }: { period: PeriodTotals & { start: string | null }; resets: ReportReset[]; canReset: boolean; onDone: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [showPast, setShowPast] = useState(false);
+  const reset = async () => {
+    setBusy(true);
+    try {
+      await api("POST", "", { action: "reset_report", expected_start: period.start });
+      notify.success("La période fermée est gardée dans l’historique.", { title: "Rapport remis à zéro" });
+      setConfirming(false);
+      await onDone();
+    } catch (e) { notify.error((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  const summary = `${period.payments} paiement${period.payments > 1 ? "s" : ""} · ${period.delivered} colis remis`;
+  return (
+    <Panel title="Période en cours" count={period.start ? `depuis le ${stamp(period.start)}` : "depuis le début du suivi"}
+      action={canReset && !confirming ? <button type="button" onClick={() => setConfirming(true)} className="h-9 rounded-[3px] border border-[#0B6E4F] bg-white px-3 text-[14px] font-bold text-[#0B6E4F] hover:bg-[#E7F2EE]">Remettre à zéro</button> : undefined}>
+      <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 px-4 py-3 sm:px-5">
+        <p className="text-[24px] font-bold tabular-nums">{usd(period.received_usd)}</p>
+        <p className="text-[14px] text-[#5B6675]">{periodCash(period)} · {summary}</p>
+      </div>
+      {confirming && <div className="border-t border-[#D3D8DE] bg-[#FFF8E6] px-4 py-3 sm:px-5">
+        <p className="text-[15px] font-bold">Remettre le rapport à zéro ? La période en cours ({usd(period.received_usd)} · {summary}) sera gardée dans l’historique.</p>
+        <p className="mt-1 text-[14px] text-[#5B6675]">Aucun paiement, reçu, facture ni solde client n’est supprimé. Les rapports de STANDA ne changent pas.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" disabled={busy} onClick={() => void reset()} className="inline-flex h-11 items-center gap-2 rounded-[3px] bg-[#0B6E4F] px-4 font-bold text-white disabled:opacity-60">{busy && <Spinner size={16} />}{busy ? "Remise à zéro…" : "Confirmer"}</button>
+          <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="h-11 rounded-[3px] border border-[#AEB6C0] bg-white px-4 font-bold">Annuler</button>
+        </div>
+      </div>}
+      {resets.length > 0 && <div className="border-t border-[#D3D8DE]">
+        <button type="button" aria-expanded={showPast} onClick={() => setShowPast((v) => !v)} className="w-full px-4 py-2.5 text-left text-[14px] font-bold text-[#0B6E4F] hover:bg-[#F4F6F8] sm:px-5">{showPast ? "Masquer" : "Voir"} les périodes précédentes ({resets.length})</button>
+        {showPast && <div className="overflow-x-auto"><table className="w-full text-left text-[14px] sm:min-w-[560px]">
+          <thead><tr><th className={TH}>Période</th><th className={cn(TH, "text-right")}>Total ≈ USD</th><th className={cn(TH, WIDE)}>Reçu</th><th className={cn(TH, WIDE)}>Par</th></tr></thead>
+          <tbody>{resets.map((r) => (
+            <tr key={r.id}>
+              <td className={TD}>{r.period_start ? stamp(r.period_start) : "Début"} → {stamp(r.reset_at)}<span className={UNDER}>{[periodCash(r.totals), r.reset_by].filter(Boolean).join(" · ")}</span></td>
+              <td className={cn(TD, "text-right font-bold tabular-nums")}>{usd(r.totals.received_usd ?? 0)}</td>
+              <td className={cn(TD, WIDE, "text-[#5B6675]")}>{periodCash(r.totals)}{r.totals.payments !== undefined ? ` · ${r.totals.payments} paiement${(r.totals.payments ?? 0) > 1 ? "s" : ""}` : ""}{r.totals.delivered !== undefined ? ` · ${r.totals.delivered} colis` : ""}</td>
+              <td className={cn(TD, WIDE)}>{r.reset_by.replace(/\s*·\s*Dokasav$/i, "") || "—"}</td>
+            </tr>))}</tbody>
+        </table></div>}
+      </div>}
+    </Panel>
+  );
+}
+
 function ReportView({ onOpenClient }: { onOpenClient: (code: string) => void }) {
   const [report, setReport] = useState<Report | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -1011,6 +1199,8 @@ function ReportView({ onOpenClient }: { onOpenClient: (code: string) => void }) 
         <Stat label={lastMonth ? `En ${monthName(lastMonth.key).split(" ")[0]}` : "Mois dernier"} value={usd(lastMonth?.total_usd ?? 0)} sub={lastMonth ? `${lastMonth.delivered} colis remis` : ""} />
         <Stat label="À recevoir" value={balance > 0.01 ? usd(balance) : "À jour"} tone={balance > 0.01 ? "text-[#A3361F]" : "text-[#0B6E4F]"} sub="Factures non payées" />
       </div>
+
+      {report.period && <PeriodPanel period={report.period} resets={report.resets ?? []} canReset={!!report.can_reset} onDone={load} />}
 
       <Panel title="Argent reçu · 30 derniers jours">
         <DayChart days={report.days} />

@@ -12,6 +12,8 @@ import { supabase } from "@/lib/supabase";
 import { ergensMatcher } from "@/lib/invoice-brand";
 import { hasSignificantInvoiceBalance, invoiceRemainingAmounts, paymentStatusFromAmounts } from "@/lib/invoice-payable";
 import { sendWithDuplicateGuard } from "@/lib/duplicate-payment";
+import ReportResetPanel from "@/components/ReportResetPanel";
+import { periodLabel, resetStandaReport, type ReportReset, type ResetTotals } from "@/lib/report-reset";
 
 type InvoiceRow = {
   id: string; invoice_number: string; customer_code: string; grand_total: number; total_usd: number; total_htg: number;
@@ -27,7 +29,8 @@ type PaymentRow = {
 type ClientRow = { customer_code: string; fullname: string; surname: string; ville_id: string | null };
 type CityRow = { id: string; name: string; active: boolean };
 type AgentRow = { id: string; pickup_ville_id: string | null };
-type ReportData = { invoices: InvoiceRow[]; payments: PaymentRow[]; clients: ClientRow[]; villes: CityRow[]; agents: AgentRow[]; settlement_ready: boolean };
+type ReportData = { invoices: InvoiceRow[]; payments: PaymentRow[]; clients: ClientRow[]; villes: CityRow[]; agents: AgentRow[]; settlement_ready: boolean; resets?: ReportReset[];
+  periods?: Record<"standa" | "ergens", { start: string | null; totals: ResetTotals }> | null };
 type BalanceRow = { customerCode: string; customerName: string; invoiceCount: number; usd: number; htg: number; latestAt: string; oldestInvoiceId: string; oldestInvoiceNumber: string; oldestAt: string };
 
 const money = (value: unknown) => Math.round(Number(value ?? 0) * 100) / 100;
@@ -66,6 +69,8 @@ export default function RapportsFinanciersPage() {
   const [paymentBusy, setPaymentBusy] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [showSettled, setShowSettled] = useState(false);
+  // Après une remise à zéro, le rapport ne montre que la période en cours, sauf sur demande.
+  const [beforeReset, setBeforeReset] = useState(false);
   const [settleConfirm, setSettleConfirm] = useState(false);
   const [settleBusy, setSettleBusy] = useState(false);
   const [settleNotice, setSettleNotice] = useState<{ type: "ok" | "error"; text: string } | null>(null);
@@ -107,14 +112,22 @@ export default function RapportsFinanciersPage() {
     return !villeId || client?.ville_id === villeId;
   }, [business, customerByCode, isErgens, villeId]);
 
+  // Remises à zéro du budget affiché, la plus récente en premier.
+  const resets = useMemo(() => (data?.resets ?? []).filter((row) => row.scope === business)
+    .sort((left, right) => Date.parse(right.reset_at) - Date.parse(left.reset_at)), [business, data?.resets]);
+  const cutoff = resets[0]?.reset_at ?? null;
+  const cutoffMs = cutoff ? Date.parse(cutoff) : 0;
+  const inPeriod = useCallback((createdAt: string) => !cutoffMs || beforeReset || Date.parse(createdAt) >= cutoffMs, [beforeReset, cutoffMs]);
+
   // Un paiement clôturé sort du rapport (il n'est jamais supprimé) : on le montre seulement sur demande.
   const payments = useMemo(() => (data?.payments ?? []).filter((payment) => {
     if (payment.settled_at && !showSettled) return false;
+    if (!inPeriod(payment.created_at)) return false;
     const invoice = invoiceById.get(payment.invoice_id);
     if (!invoice || !customerMatchesCity(invoice.customer_code)) return false;
     const day = String(payment.created_at ?? "").slice(0, 10);
     return (!from || day >= from) && (!to || day <= to);
-  }), [customerMatchesCity, data?.payments, from, invoiceById, showSettled, to]);
+  }), [customerMatchesCity, data?.payments, from, inPeriod, invoiceById, showSettled, to]);
 
   // Paiements encaissés par les points de retrait de la ville choisie et pas encore clôturés,
   // quelle que soit la période affichée : c'est la caisse que les agents remettent.
@@ -140,8 +153,11 @@ export default function RapportsFinanciersPage() {
   // Factures émises dans la période et entièrement réglées.
   const periodInvoices = useMemo(() => zoneInvoices.filter((invoice) => {
     const day = String(invoice.created_at ?? "").slice(0, 10);
-    return invoice.has_pdf && (!from || day >= from) && (!to || day <= to);
-  }), [from, to, zoneInvoices]);
+    return invoice.has_pdf && inPeriod(invoice.created_at) && (!from || day >= from) && (!to || day <= to);
+  }), [from, inPeriod, to, zoneInvoices]);
+  // Totaux de la période en cours : calculés par le serveur (toutes les lignes, mêmes
+  // règles que l'enregistrement), donc identiques à ce qui sera gardé dans l'historique.
+  const period = data?.periods?.[business] ?? null;
   const paidInvoices = useMemo(() => periodInvoices.filter((invoice) => paymentStatusFromAmounts(invoice) === "Payé").length, [periodInvoices]);
 
   const balances = useMemo(() => {
@@ -260,6 +276,17 @@ export default function RapportsFinanciersPage() {
     }
   };
 
+  const resetReport = async () => {
+    try {
+      await resetStandaReport(business, period?.start ?? null);
+      notify.success("La période fermée est gardée dans l’historique.", { title: "Rapport remis à zéro" });
+      setBeforeReset(false);
+      await load();
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : "Remise à zéro impossible.");
+    }
+  };
+
   const settleReport = async () => {
     if (!settleCandidates.length || settleBusy) return;
     setSettleBusy(true);
@@ -300,11 +327,12 @@ export default function RapportsFinanciersPage() {
   return <div className="space-y-5 pb-10">
     <PageHeader title="Encaissements"><div className="flex gap-2"><button type="button" onClick={() => window.location.reload()} className="btn btn-ghost inline-flex items-center gap-2"><RefreshCw size={16} /> Actualiser</button><button type="button" disabled={!payments.length} onClick={exportPayments} className="btn btn-primary inline-flex items-center gap-2 disabled:opacity-50"><Download size={16} /> Exporter</button></div></PageHeader>
     <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Budget">{([["standa", "Budget STANDA"], ["ergens", "Ergens (Dokasav, Blic)"]] as const).map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={business === key} onClick={() => setBusiness(key)} className={`min-h-10 rounded-[10px] px-4 text-sm transition ${business === key ? "bg-navy font-semibold text-white" : "border border-[#d0d5dd] bg-white text-ink hover:border-navy"}`}>{label}</button>)}</div>
-    <section className="card grid gap-3 p-4 md:grid-cols-4"><label><span className="text-xs font-bold uppercase tracking-wide text-slate-500">Ville</span><select className="input mt-1" value={villeId} onChange={(event) => setVilleId(event.target.value)}><option value="">Toutes les villes</option>{(data?.villes ?? []).filter((city) => city.active).map((city) => <option value={city.id} key={city.id}>{city.name}</option>)}</select></label><label><span className="text-xs font-bold uppercase tracking-wide text-slate-500">Du</span><input className="input mt-1" type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></label><label><span className="text-xs font-bold uppercase tracking-wide text-slate-500">Au</span><input className="input mt-1" type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></label><label className="flex items-end gap-2 pb-2.5 text-sm font-semibold text-slate-600"><input type="checkbox" className="h-4 w-4" checked={showSettled} onChange={(event) => setShowSettled(event.target.checked)} />Inclure les paiements clôturés</label></section>
+    <section className="card grid gap-3 p-4 md:grid-cols-4"><label><span className="text-xs font-bold uppercase tracking-wide text-slate-500">Ville</span><select className="input mt-1" value={villeId} onChange={(event) => setVilleId(event.target.value)}><option value="">Toutes les villes</option>{(data?.villes ?? []).filter((city) => city.active).map((city) => <option value={city.id} key={city.id}>{city.name}</option>)}</select></label><label><span className="text-xs font-bold uppercase tracking-wide text-slate-500">Du</span><input className="input mt-1" type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></label><label><span className="text-xs font-bold uppercase tracking-wide text-slate-500">Au</span><input className="input mt-1" type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></label><div className="flex flex-col justify-end gap-1.5 pb-1.5"><label className="flex items-center gap-2 text-sm font-semibold text-slate-600"><input type="checkbox" className="h-4 w-4" checked={showSettled} onChange={(event) => setShowSettled(event.target.checked)} />Inclure les paiements clôturés</label>{cutoff && <label className="flex items-center gap-2 text-sm font-semibold text-slate-600"><input type="checkbox" className="h-4 w-4" checked={beforeReset} onChange={(event) => setBeforeReset(event.target.checked)} />Inclure avant la remise à zéro</label>}</div></section>
     {loading ? <div className="card py-16"><Loader inline size={56} /></div> : <>
       {data && !data.settlement_ready && <p className="card border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">Clôture de caisse indisponible.</p>}
       {data?.settlement_ready && <SettlementPanel cityName={cityName} count={settleCandidates.length} totalUsd={settleTotals.usd} totalHtg={settleTotals.htg} confirming={settleConfirm} busy={settleBusy} onAsk={() => { setSettleNotice(null); setSettleConfirm(true); }} onCancel={() => setSettleConfirm(false)} onConfirm={() => void settleReport()} />}
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><Metric navy label="Encaissé · équivalent USD" value={usd(receivedUsd)} hint={cashText(cash)} /><Metric label="Paiements" value={payments.length} /><Metric label="Factures soldées" value={`${paidInvoices} / ${periodInvoices.length}`} hint="Émises sur la période" /><Metric warn label="Créances clients" value={usd(totalBalanceUsd)} hint={`${htg(totalBalanceHtg)} · ${balances.length} compte${balances.length > 1 ? "s" : ""}`} /></section>
+      {period && <ReportResetPanel label={business === "standa" ? "Budget STANDA" : "Budget Ergens"} start={period.start} current={period.totals} history={resets} onReset={resetReport} />}
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><Metric navy label="Encaissé · équivalent USD" value={usd(receivedUsd)} hint={cashText(cash)} /><Metric label="Paiements" value={payments.length} hint={cutoff && !beforeReset && (!from || from <= cutoff.slice(0, 10)) ? `Période ${periodLabel(cutoff)}` : undefined} /><Metric label="Factures soldées" value={`${paidInvoices} / ${periodInvoices.length}`} hint="Émises sur la période" /><Metric warn label="Créances clients" value={usd(totalBalanceUsd)} hint={`${htg(totalBalanceHtg)} · ${balances.length} compte${balances.length > 1 ? "s" : ""}`} /></section>
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <ReportSection id="methods" openId={openSection} onOpen={setOpenSection} icon={<WalletCards size={20} />} tone="bg-blue-50 text-blue-700" title="Par moyen de paiement" summary={`${byMethod.length} moyen${byMethod.length > 1 ? "s" : ""} · ${usd(receivedUsd)}`}>
           <BreakdownRows rows={byMethod.map((row) => ({ label: row.method, sublabel: `${row.count} paiement${row.count > 1 ? "s" : ""}`, usd: row.usd, cash: row.cash }))} empty="Aucun encaissement dans cette période." />
