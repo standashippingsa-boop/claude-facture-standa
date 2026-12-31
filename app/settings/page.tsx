@@ -5,11 +5,11 @@ import Loader, { BusyButton } from "@/components/Loader";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Trash2, Pencil, MapPin, BookOpen, Check, Copy, ExternalLink, Link2, ArrowLeft, Calculator, Receipt, Mail, DollarSign, Users, Image, Store, Truck, Settings } from "@/components/icons";
-import { SettingsGroup, SettingsRow, SwitchRow } from "@/components/SettingsUI";
+import { Plus, Trash2, Pencil, MapPin, BookOpen, Check, Copy, ExternalLink, Link2, ArrowLeft, Calculator, Receipt, Mail, DollarSign, Users, Image, Store, Truck, Settings, Sparkles, Package, Banknote } from "@/components/icons";
+import { InputRow, rowInput, SettingsGroup, SettingsRow, SwitchRow } from "@/components/SettingsUI";
 import Link from "next/link";
 import {
-  deleteVille, getSettings, getUsdRate,
+  deleteVille, getSettings, getSettingsStrict, getUsdRate,
   fixTrackingColumns, getVilles, logAction, reapplyTarifDisponible, setSetting, setUsdRate, toggleVille, upsertVille, getSpecialArticles, saveSpecialArticles, getCentralAccountCode, setCentralAccountCode } from "@/lib/db";
 import { Staff, Ville } from "@/lib/types";
 import { SpecialArticle } from "@/lib/pricing";
@@ -18,17 +18,18 @@ import { usd } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 import { adminApi, useRole } from "@/lib/authx";
 
-import { useNoticeToast } from "@/lib/notify";
+import { notify, useNoticeToast } from "@/lib/notify";
+import { safeMessage } from "@/lib/safeerror";
 import { loadMcpackSettings, parseCodeList, saveMcpackConfig } from "@/lib/mcpack-payable";
 import { DEFAULT_INVOICE_ADVICE, INVOICE_ADVICE_KEY, INVOICE_PATENT_KEY, parseInvoiceAdvice } from "@/lib/invoice-advice";
 import { DEFAULT_DOKASAV_ADVICE, DOKASAV_BRAND_KEY, DOKASAV_LOGO, DOKASAV_NAME, parseDokasavBrand, type DokasavBrand } from "@/lib/invoice-brand";
 const schema = z.object({
-  name: z.string().min(1, "Non vil la obligatwa"),
-  price_personal: z.coerce.number().min(0, "Dwe >= 0"),
-  price_business: z.coerce.number().min(0, "Dwe >= 0"),
-  tax_personal: z.coerce.number().min(0, "Dwe >= 0"),
-  tax_business: z.coerce.number().min(0, "Dwe >= 0"),
-  fixed_fee: z.coerce.number().min(0, "Dwe >= 0"),
+  name: z.string().min(1, "Nom requis"),
+  price_personal: z.coerce.number().min(0, "Doit être ≥ 0"),
+  price_business: z.coerce.number().min(0, "Doit être ≥ 0"),
+  tax_personal: z.coerce.number().min(0, "Doit être ≥ 0"),
+  tax_business: z.coerce.number().min(0, "Doit être ≥ 0"),
+  fixed_fee: z.coerce.number().min(0, "Doit être ≥ 0"),
   active: z.boolean().default(true)
 });
 type Form = z.infer<typeof schema>;
@@ -70,6 +71,8 @@ export default function SettingsPage() {
   const [notice, setNotice] = useState<string | null>(null);
   useNoticeToast(notice, setNotice);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [quickBusy, setQuickBusy] = useState(false);
   useEffect(() => {
     const read = () => {
       const id = new URLSearchParams(window.location.search).get("s");
@@ -83,9 +86,14 @@ export default function SettingsPage() {
   const { register, handleSubmit, reset, formState: { errors, isSubmitting } } =
     useForm<Form>({ resolver: zodResolver(schema) });
 
+  // Les erreurs de lecture sont signalées ici : load() est aussi appelée après chaque action sur une ville.
   const load = async () => {
+    try { await loadAll(); }
+    catch (error) { notify.error(safeMessage(error), { title: "Paramètres non chargés" }); }
+  };
+  const loadAll = async () => {
     setVilles(await getVilles());
-    const [s, r] = await Promise.all([getSettings(), getUsdRate()]);
+    const [s, r] = await Promise.all([getSettingsStrict(), getUsdRate()]);
     setFooter(s.invoice_footer ?? "");
     setMcpackConduceUrl(s.mcpack_conduce_url ?? "");
     setTaxFixOn(s.tax_fix_enabled === "true");
@@ -97,8 +105,9 @@ export default function SettingsPage() {
     setCentralCode(await getCentralAccountCode());
     setAutoPricing(s.auto_pricing !== "false");
     setRate(String(r));
+    setLoaded(true);
   };
-  useEffect(() => { load().catch((e) => setNotice("Erè: " + e.message)); }, []);
+  useEffect(() => { void load(); }, []);
 
   const openNew = () => {
     setEditing(null);
@@ -114,21 +123,21 @@ export default function SettingsPage() {
       let extra = "";
       if (editing) {
         const n = await reapplyTarifDisponible();
-        extra = n > 0 ? ` · ${n} colis Disponible recalculés automatiquement.` : "";
+        extra = n > 0 ? ` · ${n} colis recalculés` : "";
       }
       setShowForm(false);
-      setNotice(`✅ Ville "${f.name}" ${editing ? "modifiée" : "ajoutée"} avec succès.${extra}`);
+      setNotice(`${editing ? "Ville modifiée" : "Ville ajoutée"}${extra}`);
       load();
     } catch (e: any) {
       setNotice(e.message?.includes("duplicate")
-        ? `Vil "${f.name}" egziste deja.` : "Erè: " + e.message);
+        ? `La ville ${f.name} existe déjà.` : "Erreur : " + e.message);
     }
   };
 
   const remove = async (v: Ville) => {
-    if (!confirm(`Efase ville "${v.name}"?\nKliyan ki te lye ak vil sa a ap rete san vil.`)) return;
+    if (!confirm(`Supprimer la ville ${v.name} ?\nSes clients n’auront plus de ville.`)) return;
     try { await deleteVille(v.id!); load(); }
-    catch (e: any) { setNotice("Erè: " + e.message); }
+    catch (e: any) { setNotice("Erreur : " + e.message); }
   };
 
   const toggle = async (v: Ville) => {
@@ -140,29 +149,38 @@ export default function SettingsPage() {
     if (!confirm("Analyser toute la base et corriger les colonnes Tracking ID / Tracking Number mal placées ?")) return;
     try {
       const r = await fixTrackingColumns();
-      setNotice(`✅ Correction terminée : ${r.swapped} inversés, ${r.movedToId} corrigés, ${r.movedToManual} nettoyés.`);
-    } catch (e: any) { setNotice("Erè: " + e.message); }
+      setNotice(`Correction terminée : ${r.swapped} inversés, ${r.movedToId} corrigés, ${r.movedToManual} nettoyés.`);
+    } catch (e: any) { setNotice("Erreur : " + e.message); }
   };
 
+  // « Tarification automatique » n'est pas ici : elle s'enregistre tout de suite (Raccourcis).
   const saveGeneral = async () => {
-    await setSetting("invoice_footer", footer);
-    await setSetting("mcpack_conduce_url", mcpackConduceUrl);
-    await setSetting("tax_fix_enabled", String(taxFixOn));
-    await setSetting("tax_dga_enabled", String(taxDgaOn));
-    await setSetting("small_parcel_min", String(Number(spMin) || 0.1));
-    await setSetting("small_parcel_max", String(Number(spMax) || 0.99));
-    await setSetting("small_parcel_price", String(Number(spPrice) || 3.7));
-    await setSetting("auto_pricing", String(autoPricing));
-    setNotice("Paramètres enregistrés.");
+    try {
+      await setSetting("invoice_footer", footer);
+      await setSetting("mcpack_conduce_url", mcpackConduceUrl);
+      await setSetting("tax_fix_enabled", String(taxFixOn));
+      await setSetting("tax_dga_enabled", String(taxDgaOn));
+      await setSetting("small_parcel_min", String(Number(spMin) || 0.1));
+      await setSetting("small_parcel_max", String(Number(spMax) || 0.99));
+      await setSetting("small_parcel_price", String(Number(spPrice) || 3.7));
+      notify.success("Paramètres enregistrés");
+    } catch (error) { notify.error(safeMessage(error), { title: "Paramètres non enregistrés" }); }
+  };
+
+  /** Raccourcis de l'écran principal : enregistrés tout de suite, sans bouton. */
+  const quick = async (key: string, next: boolean, set: (value: boolean) => void) => {
+    setQuickBusy(true); set(next);
+    try { await setSetting(key, String(next)); notify.success("Paramètre enregistré"); }
+    catch (error) { set(!next); notify.error(safeMessage(error), { title: "Paramètre non enregistré" }); }
+    finally { setQuickBusy(false); }
   };
 
   if (roleLoading) return <Loader inline />;
   if (role !== "admin") {
     return (
       <div className="card p-10 max-w-md mx-auto text-center space-y-3">
-        <p className="text-4xl">🚫</p>
-        <h1 className="text-lg font-extrabold text-navy">Accès refusé.</h1>
-        <p className="text-sm text-slate-500">Sèlman Administrateur ki gen aksè nan Paramètres.</p>
+        <h1 className="text-lg font-extrabold text-navy">Accès refusé</h1>
+        <p className="text-sm text-slate-500">Accès réservé à l’administrateur.</p>
       </div>
     );
   }
@@ -188,6 +206,11 @@ export default function SettingsPage() {
 
       {!current && (
         <>
+          <SettingsGroup title="Raccourcis">
+            <SwitchRow icon={<Sparkles size={17} />} title="Tarification automatique" sub="À la synchro MCPACK" checked={autoPricing} disabled={!loaded || quickBusy}
+              onChange={(next) => void quick("auto_pricing", next, setAutoPricing)} />
+          </SettingsGroup>
+
           <SettingsGroup title="Tarifs et factures">
             <SettingsRow icon={<Calculator size={19} />} title="Tarifs" onClick={() => go("tarifs")} />
             <SettingsRow icon={<Receipt size={19} />} title="Factures et calcul des prix" onClick={() => go("factures")} />
@@ -237,8 +260,7 @@ export default function SettingsPage() {
           <button className="btn" onClick={openNew}><Plus size={15} /> Ajouter une ville</button>
         </div>
         <p className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2">
-          <b>Petits colis 0,10 à 0,99 lb :</b> yo kalkile <b>Pwa × Prix/lb</b> vil la,
-          menm jan ak tout lòt koli. Ex: 3.99 USD/lb × 0.60 lb = 2.39 USD.
+          <b>Petits colis :</b> poids × prix/lb de la ville, sauf en mode « Contrôle des petits colis ».
         </p>
 
         {showForm && (
@@ -291,7 +313,7 @@ export default function SettingsPage() {
                     <button onClick={() => toggle(v)}
                       className={`badge cursor-pointer ${v.active
                         ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-500"}`}
-                      title="Klike pou chanje estati a">
+                      title="Activer ou désactiver">
                       {v.active ? "Actif" : "Inactif"}
                     </button>
                   </td>
@@ -316,9 +338,11 @@ export default function SettingsPage() {
           <span className="text-sm font-semibold text-navy">HTG</span>
           <button className="btn" onClick={async () => {
             const r = Number(rate);
-            if (!r || r <= 0) { setNotice("Taux la dwe pi gran pase 0."); return; }
-            await setUsdRate(r);
-            setNotice(`Taux enregistré : 1 USD = ${r.toFixed(2)} HTG. Toutes les nouvelles factures l’utiliseront.`);
+            if (!r || r <= 0) { setNotice("Le taux doit être supérieur à 0."); return; }
+            try {
+              await setUsdRate(r);
+              setNotice(`Taux enregistré : 1 USD = ${r.toFixed(2)} HTG`);
+            } catch (error) { notify.error(safeMessage(error), { title: "Taux non enregistré" }); }
           }}>Enregistrer le taux</button>
         </div>
       </section>
@@ -327,9 +351,8 @@ export default function SettingsPage() {
       <section className="card p-5 space-y-3">
         <h2 className="text-[15px] font-bold text-ink">Compte central business</h2>
         <p className="text-xs text-slate-500 bg-mist rounded-lg px-3 py-2 leading-relaxed">
-          Kliyan biznis ki <b>poko gen pwòp kont yo</b> pase sou kont sa a. Li pa mare ak yon
-          sèl vil: li parèt nan <b>nenpòt Bordereau de livraison</b>, epi lè w ap fakti, ou chwazi vil
-          destinasyon an · se tarif vil sa a ki aplike.
+          Les clients business <b>sans compte propre</b> passent par ce compte. Il n’est lié à aucune ville :
+          à la facture, choisissez la ville de destination, son tarif s’applique.
         </p>
         <label className="block">
           <span className="text-xs font-medium text-slate-500">Code du compte central</span>
@@ -338,9 +361,8 @@ export default function SettingsPage() {
               value={centralCode} onChange={(e) => setCentralCode(e.target.value.toUpperCase())} />
             <button className="btn !text-xs whitespace-nowrap"
               onClick={async () => {
-                await setCentralAccountCode(centralCode);
-                setCentralMsg("✅ Enregistré");
-                setTimeout(() => setCentralMsg(null), 2500);
+                try { await setCentralAccountCode(centralCode); setCentralMsg("Enregistré"); }
+                catch (error) { notify.error(safeMessage(error), { title: "Compte central non enregistré" }); }
               }}>Enregistrer</button>
           </div>
           <span className="text-[11px] text-mute">
@@ -353,9 +375,8 @@ export default function SettingsPage() {
       <section className="card p-5 space-y-3">
         <h2 className="text-[15px] font-bold text-ink">Articles à prix fixe</h2>
         <p className="text-xs text-slate-500 bg-mist rounded-lg px-3 py-2 leading-relaxed">
-          Kèk koli pa fakti pa liv · yon laptòp 4 lb pa gen menm valè ak 4 lb rad.
-          Atik ki nan lis sa a parèt nan fenèt fakti a: admin chwazi atik la pou yon koli,
-          epi se <b>pri fòfè</b> a ki aplike.
+          Pour les colis qui ne se facturent pas à la livre (ordinateur, téléphone…). À la facture,
+          choisissez l’article : son <b>prix forfaitaire</b> s’applique.
         </p>
 
         <div className="divide-y divide-line">
@@ -395,10 +416,11 @@ export default function SettingsPage() {
                 .map((a) => ({ id: a.id || `art_${Math.random().toString(36).slice(2, 8)}`,
                                label: a.label.trim(), price: Number(a.price) || 0 }))
                 .filter((a) => a.label && a.price > 0);
-              await saveSpecialArticles(clean);
-              setArticles(clean);
-              setArtMsg(`✅ ${clean.length} article(s) enregistré(s)`);
-              setTimeout(() => setArtMsg(null), 2500);
+              try {
+                await saveSpecialArticles(clean);
+                setArticles(clean);
+                setArtMsg(`${clean.length} article${clean.length > 1 ? "s" : ""} enregistré${clean.length > 1 ? "s" : ""}`);
+              } catch (error) { notify.error(safeMessage(error), { title: "Articles non enregistrés" }); }
             }}>
             Enregistrer les articles
           </button>
@@ -413,59 +435,42 @@ export default function SettingsPage() {
 
       {panel === "factures" && (
         <>
-      {/* ===== Général ===== */}
-      <section className="card p-5 space-y-4">
-        <h2 className="text-[15px] font-bold text-ink">Factures et calcul des prix</h2>
-        <p className="text-xs text-slate-500 bg-mist rounded-lg px-3 py-2">
-          Petits colis 0,10 à 0,99 lb : depi v8, yo kalkile <b>Pwa × Prix/lb vil la</b> menm
-          jan ak tout lòt koli. Pa gen pri fiks ankò.
-        </p>
-        <label className="block">
-          <span className="text-xs font-medium text-slate-500">Pied de page des factures</span>
-          <input className="input mt-1" value={footer} onChange={(e) => setFooter(e.target.value)} />
-        </label>
-        <label className="block">
-          <span className="text-xs font-medium text-slate-500">
-            Lien direct MCPACK pour un manifeste · <code>{"{num}"}</code> = numéro
-          </span>
-          <input className="input mt-1 font-mono text-xs" placeholder="https://mcpack.exemple.com/conduce/{num}"
-            value={mcpackConduceUrl} onChange={(e) => setMcpackConduceUrl(e.target.value)} />
-          <span className="text-[11px] text-mute">
-            Permet d&apos;ouvrir directement le manifeste sur MCPACK depuis Synchronisation → Importer des Manifestes.
-          </span>
-        </label>
-        <div className="-mx-5 border-y border-line">
-          <SwitchRow title="Tarification automatique" sub="Calculer le prix des colis lors de la synchronisation MCPACK" checked={autoPricing} onChange={setAutoPricing} />
-        </div>
-        <div className="border-t border-line pt-3 space-y-2">
-          <p className="text-[13px] font-semibold text-ink">Composition des factures</p>
-          <div className="-mx-5 divide-y divide-line border-y border-line">
-            <SwitchRow title="Taxe fixe" sub="Inclure la taxe fixe dans les factures" checked={taxFixOn} onChange={setTaxFixOn} />
-            <SwitchRow title="Taxe DGA" sub="Inclure la taxe DGA dans les factures" checked={taxDgaOn} onChange={setTaxDgaOn} />
-          </div>
-        </div>
-        <div className="border-t border-line pt-3 space-y-2">
-          <p className="text-[13px] font-semibold text-ink">Tarification des petits colis</p>
-          <div className="grid grid-cols-3 gap-3">
-            <label className="block">
-              <span className="text-xs text-slate-600">Poids min. (lb)</span>
-              <input type="number" step="0.01" min="0" className="input mt-1" value={spMin}
-                onChange={(e) => setSpMin(e.target.value)} />
-            </label>
-            <label className="block">
-              <span className="text-xs text-slate-600">Poids max. (lb)</span>
-              <input type="number" step="0.01" min="0" className="input mt-1" value={spMax}
-                onChange={(e) => setSpMax(e.target.value)} />
-            </label>
-            <label className="block">
-              <span className="text-xs text-slate-600">Prix fixe (USD)</span>
-              <input type="number" step="0.01" min="0" className="input mt-1" value={spPrice}
-                onChange={(e) => setSpPrice(e.target.value)} />
-            </label>
-          </div>
-        </div>
-        <button className="btn" onClick={saveGeneral}>Enregistrer</button>
-      </section>
+      {/* ===== Général : mêmes groupes que l'écran principal ===== */}
+      <div className="space-y-6">
+        <SettingsGroup title="Taxes">
+          <SwitchRow title="Taxe fixe" checked={taxFixOn} onChange={setTaxFixOn} />
+          <SwitchRow title="Taxe DGA" checked={taxDgaOn} onChange={setTaxDgaOn} />
+        </SettingsGroup>
+
+        <SettingsGroup title="Petits colis" footer={`Mode « Contrôle des petits colis » : prix fixe de ${spMin.replace(".", ",")} à ${spMax.replace(".", ",")} lb.`}>
+          <InputRow icon={<Package size={17} />} title="Poids minimum (lb)" id="sp-min">
+            <input id="sp-min" type="number" step="0.01" min="0" inputMode="decimal" className={rowInput} value={spMin} onChange={(e) => setSpMin(e.target.value)} />
+          </InputRow>
+          <InputRow icon={<Package size={17} />} title="Poids maximum (lb)" id="sp-max">
+            <input id="sp-max" type="number" step="0.01" min="0" inputMode="decimal" className={rowInput} value={spMax} onChange={(e) => setSpMax(e.target.value)} />
+          </InputRow>
+          <InputRow icon={<Banknote size={17} />} title="Prix fixe (USD)" id="sp-price">
+            <input id="sp-price" type="number" step="0.01" min="0" inputMode="decimal" className={rowInput} value={spPrice} onChange={(e) => setSpPrice(e.target.value)} />
+          </InputRow>
+        </SettingsGroup>
+
+        <SettingsGroup title="Synchronisation MCPACK">
+          <label className="set-row relative block px-4 py-3">
+            <span className="block text-[13px] font-medium text-mute">Lien d’un manifeste · <code>{"{num}"}</code> = numéro</span>
+            <input className="input mt-1.5 font-mono text-xs" placeholder="https://mcpack.exemple.com/conduce/{num}"
+              value={mcpackConduceUrl} onChange={(e) => setMcpackConduceUrl(e.target.value)} />
+          </label>
+        </SettingsGroup>
+
+        <SettingsGroup title="Factures">
+          <label className="set-row relative block px-4 py-3">
+            <span className="block text-[13px] font-medium text-mute">Pied de page</span>
+            <input className="input mt-1.5" value={footer} onChange={(e) => setFooter(e.target.value)} />
+          </label>
+        </SettingsGroup>
+
+        <button className="btn" disabled={!loaded} onClick={() => void saveGeneral()}>Enregistrer</button>
+      </div>
 
       <InvoiceAdviceSection onNotice={setNotice} />
         </>
@@ -598,7 +603,7 @@ function McpackErgensSection({ onNotice }: { onNotice: (s: string) => void }) {
       if (error) throw new Error(error.message);
       setDokasav(codes.dokasav.join("\n")); setLoadedDokasav(codes.dokasav); setBlic(codes.blic.join(", ")); setBrand(clean);
       onNotice(`Réglages enregistrés : ${codes.dokasav.length} client(s) Dokasav.`);
-    } catch (error) { onNotice("Erè: " + (error instanceof Error ? error.message : "enregistrement impossible")); }
+    } catch (error) { onNotice("Erreur : " + (error instanceof Error ? error.message : "enregistrement impossible")); }
     finally { setBusy(false); }
   };
   return (
@@ -692,10 +697,10 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
         if (!error) id_photo_url = supabase.storage.from("staff-docs").getPublicUrl(path).data.publicUrl;
       }
       const j = await adminApi("create_staff", { ...f, id_photo_url });
-      if (!j.ok) { onNotice("Erè: " + j.reason); return; }
+      if (!j.ok) { onNotice("Erreur : " + j.reason); return; }
       const loginPath = ROLE_LOGIN_PATH[f.role] ?? "/employe";
       const roleLabel = ROLE_LABEL[f.role] ?? "Employé";
-      onNotice(`${roleLabel} "${f.username}" kreye · li ka konekte sou ${loginPath}.`);
+      onNotice(`${roleLabel} ${f.username} créé · connexion sur ${loginPath}`);
       setCredentials({ name: `${f.prenom} ${f.nom}`.trim(), username: f.username.trim(), password: f.password, loginPath });
       setShow(false);
       setF({ nom: "", prenom: "", email: "", phone: "", id_number: "", username: "", password: "", role: "employe", pickup_ville_id: "" });
@@ -705,9 +710,9 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
   };
 
   const remove = async (s: Staff) => {
-    if (!confirm(`Efase kont "${s.username}" (${s.prenom} ${s.nom})?`)) return;
+    if (!confirm(`Supprimer le compte ${s.username} (${s.prenom} ${s.nom}) ?`)) return;
     const j = await adminApi("delete_staff", { staff_id: s.id });
-    if (!j.ok) { onNotice("Erè: " + j.reason); return; }
+    if (!j.ok) { onNotice("Erreur : " + j.reason); return; }
     load();
   };
 
@@ -719,9 +724,9 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
     setBusy(true);
     try {
       const j = await adminApi("reset_staff_password", { staff_id: resetting.id, password: newPassword });
-      if (!j.ok) { onNotice("Erè: " + j.reason); return; }
+      if (!j.ok) { onNotice("Erreur : " + j.reason); return; }
       const loginPath = ROLE_LOGIN_PATH[resetting.role] ?? "/employe";
-      onNotice(`Modpas pou "${resetting.username}" reinitialize. Li ka konekte sou ${loginPath}.`);
+      onNotice(`Mot de passe de ${resetting.username} modifié · connexion sur ${loginPath}`);
       setCredentials({ name: `${resetting.prenom} ${resetting.nom}`.trim(), username: resetting.username, password: newPassword, loginPath });
       setResetting(null); setNewPassword("");
     } finally { setBusy(false); }
@@ -742,7 +747,7 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
     setBusy(true);
     try {
       const j = await adminApi("update_staff", { staff_id: editing.id, ...ef });
-      if (!j.ok) { onNotice("Erè: " + j.reason); return; }
+      if (!j.ok) { onNotice("Erreur : " + j.reason); return; }
       const loginPath = ROLE_LOGIN_PATH[editing.role] ?? "/employe";
       onNotice(`Compte "${ef.username.trim()}" mis à jour.`);
       if (ef.password || ef.username.trim() !== editing.username) {
@@ -811,7 +816,7 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
             </label>}
           </div>
           <div className="flex gap-3">
-            <BusyButton className="btn" onClick={save} busy={busy} busyLabel="Ap kreye...">Enregistrer</BusyButton>
+            <BusyButton className="btn" onClick={save} busy={busy} busyLabel="Création…">Enregistrer</BusyButton>
             <button className="btn btn-ghost" onClick={() => setShow(false)}>Annuler</button>
           </div>
         </div>
@@ -822,7 +827,7 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-sm font-bold text-navy">Identifiants de connexion{credentials.name ? ` · ${credentials.name}` : ""}</p>
-              <p className="text-xs text-mute mt-0.5">Notez ou copiez ces identifiants maintenant : pour des raisons de sécurité, le mot de passe ne pourra plus être affiché ensuite (il pourra seulement être changé).</p>
+              <p className="text-xs text-mute mt-0.5">Copiez le mot de passe. Il ne sera plus affiché.</p>
             </div>
             <button className="text-slate-400 hover:text-slate-600 text-xs" onClick={() => setCredentials(null)} aria-label="Fermer">✕</button>
           </div>
@@ -894,7 +899,7 @@ function EmployesSection({ onNotice }: { onNotice: (s: string) => void }) {
           <thead><tr>{["Utilisateur", "Nom", "Rôle", "Zone", "Téléphone", "Pièce", ""].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
           <tbody>
             {list.length === 0 ? (
-              <tr><td colSpan={7} className="text-center py-8 text-slate-400">Poko gen kont pèsonèl.</td></tr>
+              <tr><td colSpan={7} className="text-center py-8 text-slate-400">Aucun compte.</td></tr>
             ) : list.map((s, i) => (
               <tr key={s.id} className={i % 2 ? "bg-mist" : ""}>
                 <td className="td font-bold text-navy">{s.username}</td>
@@ -962,14 +967,15 @@ function AffiliateSettingsSection({ onNotice }: { onNotice: (s: string) => void 
         const path = storagePath(check.filename, "affiliate-contracts/");
         const { error } = await supabase.storage.from("staff-docs")
           .upload(path, pdfFile, { upsert: false, contentType: "application/pdf" });
-        if (error) { onNotice("Erè upload: " + error.message); return; }
+        if (error) { onNotice("Erreur d’envoi : " + error.message); return; }
         url = supabase.storage.from("staff-docs").getPublicUrl(path).data.publicUrl;
       }
       await setSetting("affiliate_commission_amount", String(Number(amount) || 10));
       await setSetting("affiliate_contract_pdf_url", url);
       setPdfUrl(url); setPdfFile(null);
-      onNotice("Paramètres du programme d’affiliation enregistrés.");
-    } finally { setBusy(false); }
+      onNotice("Programme d’affiliation enregistré");
+    } catch (error) { onNotice("Erreur : " + safeMessage(error)); }
+    finally { setBusy(false); }
   };
 
   return (
@@ -1015,8 +1021,9 @@ function InvoiceAdviceSection({ onNotice }: { onNotice: (s: string) => void }) {
     try {
       await setSetting(INVOICE_ADVICE_KEY, lines().join(NL));
       await setSetting(INVOICE_PATENT_KEY, patent.trim());
-      onNotice("Enregistré. Les prochaines factures afficheront ces informations.");
-    } finally { setBusy(false); }
+      onNotice("Enregistré · visible sur les prochaines factures");
+    } catch (error) { onNotice("Erreur : " + safeMessage(error)); }
+    finally { setBusy(false); }
   };
   return (
     <section className="card p-6 space-y-3">
@@ -1144,7 +1151,7 @@ function EmailNotificationsSection() {
           <li><b>Clé absente</b> : Vercel → Settings → Environment Variables → ajouter <code>RESEND_API_KEY</code> et si besoin <code>EMAIL_FROM</code>, puis <b>Redeploy</b>.</li>
           <li><b>« mode test » / « domaine non vérifié »</b> : sur <code>resend.com/domains</code>, ajouter le domaine <code>{diag?.from_domain || "standacommercialsa.com"}</code> et publier les enregistrements DNS SPF + DKIM chez le registrar. Tant que ce n&apos;est pas fait, Resend n&apos;envoie qu&apos;à l&apos;adresse du compte Resend.</li>
           <li><b>Reçu, mais dans les courriers indésirables</b> : le domaine est vérifié mais DKIM/DMARC incomplets · complétez les enregistrements DNS.</li>
-          <li><b>« kliyan san imèl »</b> : la fiche client n&apos;a pas d&apos;adresse électronique.</li>
+          <li><b>« client sans courriel »</b> : la fiche client n&apos;a pas d&apos;adresse électronique.</li>
         </ol>
       </details>
     </section>
@@ -1211,7 +1218,7 @@ function NotificationQueueSection() {
       <h2 className="text-[15px] font-bold text-ink">Suivi des notifications clients</h2>
       <p className="text-sm text-[#475467]">7 derniers jours</p>
       {lines === null ? <Loader inline /> : lines.length === 0 && !lastRun ? (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Aucune notification enregistrée pour l&apos;instant. Si des colis ont changé de statut, vérifiez que le SQL de la file d&apos;attente a bien été exécuté dans Supabase.</p>
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Aucune notification.</p>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
@@ -1290,9 +1297,9 @@ function ApiTokensSection({ onNotice }: { onNotice: (s: string) => void }) {
       setNewToken(t);
       await load();
     } catch (e) {
-      const msg = (e as { message?: string })?.message || "Erreur inconnue lors de la création du token.";
+      const msg = (e as { message?: string })?.message || "Création du token impossible.";
       setLocalErr(msg);
-      onNotice("Erè: " + msg);   // gade tou nan istorik jeneral la
+      onNotice("Erreur : " + msg);   // gade tou nan istorik jeneral la
     }
     finally { setBusy(false); }
   };
@@ -1302,7 +1309,7 @@ function ApiTokensSection({ onNotice }: { onNotice: (s: string) => void }) {
     await setApiTokenActive(id, active); await load();
   };
   const remove = async (id: string) => {
-    if (!confirm("Efase token sa a? Ekstansyon ki itilize l ap sispann mache.")) return;
+    if (!confirm("Supprimer ce token ? Les extensions qui l’utilisent ne fonctionneront plus.")) return;
     const { deleteApiToken } = await import("@/lib/db");
     await deleteApiToken(id); await load();
   };
@@ -1325,11 +1332,11 @@ function ApiTokensSection({ onNotice }: { onNotice: (s: string) => void }) {
 
       {newToken && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3">
-          <p className="text-xs font-bold text-emerald-800 mb-1">✅ Nouvo token · kopye l KOUNYE A, li p ap parèt ankò:</p>
+          <p className="text-xs font-bold text-emerald-800 mb-1">Nouveau token. Copiez-le, il ne sera plus affiché.</p>
           <code className="block bg-white border border-emerald-200 rounded px-2 py-1.5 text-xs break-all select-all">{newToken}</code>
           <button className="text-xs text-emerald-700 underline mt-1"
-            onClick={() => { navigator.clipboard?.writeText(newToken); onNotice("Token kopye."); }}>
-            Kopye token an
+            onClick={() => { navigator.clipboard?.writeText(newToken); onNotice("Token copié"); }}>
+            Copier le token
           </button>
         </div>
       )}

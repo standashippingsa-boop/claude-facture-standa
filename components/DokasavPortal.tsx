@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
-  AlertTriangle, ArrowLeft, BarChart3, Check, ChevronDown, Copy, Filter, Truck, FileText, Home, KeyRound, LogOut, Package, Pencil, Plus, Printer, ReceiptText, RefreshCw, Search, Settings, UserPlus, Users, Wallet, X
+  AlertTriangle, ArrowLeft, BarChart3, Check, ChevronDown, ChevronRight, Copy, Filter, Truck, FileText, Home, KeyRound, LogOut, Mail, MapPin, Package, Pencil, Plus, Printer, ReceiptText, RefreshCw, Search, Settings, UserPlus, Users, Wallet, X
 } from "@/components/icons";
 import { WhatsAppIcon } from "@/components/site/BrandIcons";
 import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
@@ -137,7 +137,9 @@ export default function DokasavPortal() {
   useEffect(() => { void load(); }, [load]);
 
   const logout = async () => { await supabase.auth.signOut({ scope: "local" }); router.replace("/dokasav-login"); };
-  const go = (next: View) => { setOpen(null); setQuery(""); setView(next); window.scrollTo({ top: 0 }); void load(); };
+  // navTick : toucher « Réglages » alors qu'on y est déjà ramène à la liste des réglages.
+  const [navTick, setNavTick] = useState(0);
+  const go = (next: View) => { setOpen(null); setQuery(""); setView(next); setNavTick((t) => t + 1); window.scrollTo({ top: 0 }); void load(); };
   const openClient = (code: string, action?: "pay" | "deliver") => { setDetailRev(0); setOpen({ code, action }); setQuery(""); window.scrollTo({ top: 0 }); };
 
   const ready = useMemo(() => clients.filter((c) => atCounterCount(c) > 0).sort((a, b) => dueOf(b) - dueOf(a)), [clients]);
@@ -277,7 +279,7 @@ export default function DokasavPortal() {
           ) : view === "rapports" ? (
             <ReportView onOpenClient={(code) => openClient(code)} />
           ) : view === "reglages" ? (
-            <SettingsView />
+            <SettingsView key={navTick} />
           ) : (
             <Panel title="Tous les clients" count={`${clients.length}`}>
               {allSorted.length ? allSorted.map((c) => <ClientLine key={c.customer_code} c={c} onOpen={() => openClient(c.customer_code)} />) : <Empty>Aucun client Dokasav pour le moment.</Empty>}
@@ -1311,6 +1313,36 @@ function DayChart({ days }: { days: Bucket[] }) {
 
 /* ───────────────────────── Réglages ───────────────────────── */
 
+type SettingsSection = "brand" | "rate" | "villes" | "accounts";
+
+/** Groupe de la liste des réglages : titre en petites capitales, cadre gris à coins droits. */
+function SetGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h2 className="px-0.5 pb-1.5 text-[12.5px] font-bold uppercase tracking-[.04em] text-[#5B6675]">{title}</h2>
+      <div className="overflow-hidden rounded-[3px] border border-[#B8BEC6] bg-white">{children}</div>
+    </section>
+  );
+}
+
+function SetRow({ icon, title, sub, value, section, onClick }: { icon: ReactNode; title: string; sub?: string; value?: ReactNode; section: SettingsSection; onClick: () => void }) {
+  return (
+    <button type="button" data-set-section={section} onClick={onClick} className="flex min-h-[52px] w-full items-center gap-3 border-t border-[#ECEEF1] px-3.5 py-2 text-left transition first:border-t-0 hover:bg-[#F7F8FA]">
+      <span className="shrink-0 text-[#0B6E4F]">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-semibold">{title}</span>
+        {sub && <span className="block truncate text-[13px] text-[#5B6675]">{sub}</span>}
+      </span>
+      {value != null && <span className="shrink-0 text-[13px] text-[#5B6675]">{value}</span>}
+      <ChevronRight size={17} className="shrink-0 text-[#AEB6C0]" />
+    </button>
+  );
+}
+
+function SetCount({ n }: { n: number }) {
+  return <span className="rounded-[3px] bg-[#ECEEF1] px-1.5 py-0.5 text-[12px] font-bold text-[#3B4654]">{n}</span>;
+}
+
 const fieldClass = "h-12 w-full rounded-[3px] border border-[#AEB6C0] bg-white px-3 text-[16px] outline-none focus:border-[#0B6E4F]";
 const areaClass = "w-full rounded-[3px] border border-[#AEB6C0] bg-white px-3 py-2.5 text-[15px] outline-none focus:border-[#0B6E4F]";
 
@@ -1321,6 +1353,7 @@ function SettingsView() {
   const [busy, setBusy] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ kind: "new" } | { kind: "password"; account: Account } | { kind: "ville"; ville?: Ville } | null>(null);
   const [rate, setRate] = useState("");
+  const [section, setSection] = useState<SettingsSection | null>(null);
   // Après une action, seul le formulaire concerné est remis à jour : une saisie en cours ailleurs est gardée.
   const load = useCallback(async (reset: "all" | "brand" | "rate" | "none" = "all") => {
     try {
@@ -1348,89 +1381,118 @@ function SettingsView() {
   const set = (k: keyof DokasavBrand) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setBrand({ ...brand, [k]: e.target.value });
   const changed = JSON.stringify(brand) !== JSON.stringify(data.brand);
 
+  // Le focus suit la navigation : bouton « Réglages » à l'ouverture, ligne d'origine au retour.
+  const open = (next: SettingsSection | null) => {
+    const from = section;
+    setSection(next); window.scrollTo({ top: 0 });
+    window.requestAnimationFrame(() => {
+      const target = next ? document.getElementById("dk-settings-back") : document.querySelector<HTMLElement>(`[data-set-section="${from}"]`);
+      target?.focus();
+    });
+  };
+  const toggleNotify = () => void run("notify", { action: "save_notify", enabled: !data.notify_enabled }, data.notify_enabled ? "Messages automatiques désactivés" : "Messages automatiques activés");
+
   return (
-    <section className="space-y-5">
-      <Panel title="Factures, reçus et tickets">
-        <div className="space-y-3 p-4 sm:p-5">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Téléphone / WhatsApp"><input className={fieldClass} value={brand.phone} onChange={set("phone")} inputMode="tel" maxLength={60} /></Field>
-            <Field label="Courriel"><input className={fieldClass} value={brand.email} onChange={set("email")} inputMode="email" maxLength={120} /></Field>
-            <Field label="Adresse"><input className={fieldClass} value={brand.address} onChange={set("address")} maxLength={200} /></Field>
+    <section className="space-y-4">
+      {section === null ? <>
+        <SetGroup title="Documents">
+          <SetRow icon={<FileText size={18} />} title="Factures, reçus et tickets" sub="Téléphone, adresse, bas de page" section="brand" onClick={() => open("brand")} />
+        </SetGroup>
+        <SetGroup title="Argent">
+          <SetRow icon={<Wallet size={18} />} title="Taux du dollar" value={data.rates.own ? `${data.rates.own.toLocaleString("fr-FR")} HTG` : "Taux STANDA"} section="rate" onClick={() => open("rate")} />
+        </SetGroup>
+        <SetGroup title="Clients">
+          <SetRow icon={<MapPin size={18} />} title="Villes Dokasav" value={<SetCount n={data.villes.length} />} section="villes" onClick={() => open("villes")} />
+          <div className="flex min-h-[52px] items-center gap-3 border-t border-[#ECEEF1] px-3.5 py-2">
+            <Mail size={18} className="shrink-0 text-[#0B6E4F]" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold">Messages automatiques</span>
+              <span className="block text-[13px] text-[#5B6675]">Colis reçu à Miami, colis disponible</span>
+            </span>
+            <button type="button" role="switch" aria-checked={data.notify_enabled} aria-label="Messages automatiques aux clients" disabled={busy !== null} onClick={toggleNotify}
+              className={cn("relative h-9 w-16 shrink-0 rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-[#0B6E4F] focus-visible:ring-offset-2 disabled:opacity-50", data.notify_enabled ? "bg-[#0B6E4F]" : "bg-[#C9D0DE]")}>
+              <span className={cn("switch-knob absolute top-1 h-7 w-7 rounded-full bg-white shadow transition-all", data.notify_enabled ? "left-[32px]" : "left-1")} />
+            </button>
           </div>
-          <Field label="Bas de page des factures"><textarea className={cn(areaClass, "min-h-16")} value={brand.footer} onChange={set("footer")} maxLength={600} placeholder="Merci de votre confiance." /></Field>
-          <Field label="Conseils aux clients · un par ligne"><textarea className={cn(areaClass, "min-h-32")} value={brand.advice} onChange={set("advice")} maxLength={4000} placeholder={DEFAULT_DOKASAV_ADVICE.join("\n")} /></Field>
-          <p className="text-[14px] text-[#5B6675]">Une case vide n’est pas imprimée. Sans conseils, les conseils proposés ci-dessus sont imprimés.</p>
-          <button type="button" disabled={!changed || busy !== null} onClick={() => void run("brand", { action: "save_brand", brand }, "Coordonnées enregistrées")}
-            className="inline-flex h-12 items-center gap-2 rounded-[3px] bg-[#0B6E4F] px-5 font-bold text-white disabled:opacity-40">{busy === "brand" ? <Spinner /> : <Check size={18} />}Enregistrer</button>
-        </div>
-      </Panel>
-
-      <Panel title="Taux du dollar Dokasav">
-        <div className="space-y-3 p-4 sm:p-5">
-          <p className="text-[14px] text-[#5B6675]">Utilisé seulement pour vos clients : nouvelles factures, montants en gourdes des colis et tickets. Une facture déjà émise garde son taux.
-            Laissez vide pour suivre le taux STANDA ({data.rates.standa ? `1 USD = ${data.rates.standa.toLocaleString("fr-FR")} HTG` : "non défini"}).</p>
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="w-full sm:w-56"><Field label="HTG pour 1 USD"><input className={fieldClass} value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" placeholder={data.rates.standa ? String(data.rates.standa).replace(".", ",") : "132,50"} maxLength={12} /></Field></div>
-            <button type="button" disabled={busy !== null || (rate.trim() ? Number(rate.trim().replace(",", ".")) === data.rates.own : data.rates.own === null)}
-              onClick={() => void run("rate", { action: "save_rate", rate: rate.trim() }, rate.trim() ? "Taux enregistré" : "Retour au taux STANDA")}
-              className="inline-flex h-12 items-center gap-2 rounded-[3px] bg-[#0B6E4F] px-5 font-bold text-white disabled:opacity-40">{busy === "rate" ? <Spinner /> : <Check size={18} />}Enregistrer</button>
-          </div>
-          <p className="text-[14px] font-semibold">Taux appliqué maintenant : {data.rates.rate ? `1 USD = ${data.rates.rate.toLocaleString("fr-FR")} HTG` : "aucun"}{data.rates.own ? " (taux Dokasav)" : " (taux STANDA)"}</p>
-        </div>
-      </Panel>
-
-      <Panel title={`Villes Dokasav · ${data.villes.length}`} action={<button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "ville" })} className="inline-flex h-11 items-center gap-1.5 rounded-[3px] bg-[#0B6E4F] px-3 font-semibold text-white disabled:opacity-40"><Plus size={16} />Ajouter</button>}>
-        {data.villes.length ? data.villes.map((v) => (
-          <div key={v.id} className="flex flex-wrap items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:px-5">
-            <div className="min-w-0 flex-1 basis-full sm:basis-0">
-              <p className={cn("truncate font-bold", !v.active && "text-[#5B6675]")}>{v.name}
-                {!v.active && <span className="ml-2 rounded-[3px] bg-[#D3D8DE] px-2 py-0.5 text-[12px] font-bold text-[#1D2733]">Désactivée</span>}</p>
-              <p className="text-[14px] text-[#5B6675] sm:truncate">Retrait : {v.pickup || "—"}</p>
+        </SetGroup>
+        <SetGroup title="Équipe">
+          <SetRow icon={<Users size={18} />} title="Comptes Dokasav" value={<SetCount n={data.accounts.length} />} section="accounts" onClick={() => open("accounts")} />
+        </SetGroup>
+      </> : <>
+        <button id="dk-settings-back" type="button" onClick={() => open(null)} className="-ml-1 inline-flex h-10 items-center gap-1 px-1 font-semibold text-[#0B6E4F] hover:underline"><ArrowLeft size={18} />Réglages</button>
+        {section === "brand" && (
+          <Panel title="Factures, reçus et tickets">
+            <div className="space-y-3 p-4 sm:p-5">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Téléphone / WhatsApp"><input className={fieldClass} value={brand.phone} onChange={set("phone")} inputMode="tel" maxLength={60} /></Field>
+                <Field label="Courriel"><input className={fieldClass} value={brand.email} onChange={set("email")} inputMode="email" maxLength={120} /></Field>
+                <Field label="Adresse"><input className={fieldClass} value={brand.address} onChange={set("address")} maxLength={200} /></Field>
+              </div>
+              <Field label="Bas de page des factures"><textarea className={cn(areaClass, "min-h-16")} value={brand.footer} onChange={set("footer")} maxLength={600} placeholder="Merci de votre confiance." /></Field>
+              <Field label="Conseils aux clients · un par ligne"><textarea className={cn(areaClass, "min-h-32")} value={brand.advice} onChange={set("advice")} maxLength={4000} placeholder={DEFAULT_DOKASAV_ADVICE.join("\n")} /></Field>
+              <p className="text-[14px] text-[#5B6675]">Case vide : non imprimée. Sans conseils : ceux en gris sont imprimés.</p>
+              <button type="button" disabled={!changed || busy !== null} onClick={() => void run("brand", { action: "save_brand", brand }, "Coordonnées enregistrées")}
+                className="inline-flex h-12 items-center gap-2 rounded-[3px] bg-[#0B6E4F] px-5 font-bold text-white disabled:opacity-40">{busy === "brand" ? <Spinner /> : <Check size={18} />}Enregistrer</button>
             </div>
-            <div className="flex w-full gap-2 sm:w-auto">
-              <button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "ville", ville: v })} className={cn(ROW_BUTTON, "hover:bg-[#F2F4F6] disabled:opacity-40")}><Pencil size={16} />Modifier</button>
-              <button type="button" disabled={busy !== null} onClick={() => void run(v.id, { action: "toggle_ville", ville_id: v.id, active: !v.active }, v.active ? "Ville désactivée" : "Ville activée")}
-                className={cn("h-11 flex-1 rounded-[3px] border px-3 font-bold disabled:opacity-40 sm:flex-none", v.active ? "border-[#AEB6C0] hover:bg-[#F2F4F6]" : "border-[#0B6E4F] text-[#0B6E4F]")}>{busy === v.id ? <Spinner /> : v.active ? "Désactiver" : "Activer"}</button>
+          </Panel>
+        )}
+        {section === "rate" && (
+          <Panel title="Taux du dollar Dokasav">
+            <div className="space-y-3 p-4 sm:p-5">
+              <p className="text-[14px] text-[#5B6675]">Pour vos clients seulement. Une facture déjà émise garde son taux.
+                Vide : taux STANDA ({data.rates.standa ? `${data.rates.standa.toLocaleString("fr-FR")} HTG` : "non défini"}).</p>
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="w-full sm:w-56"><Field label="HTG pour 1 USD"><input className={fieldClass} value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" placeholder={data.rates.standa ? String(data.rates.standa).replace(".", ",") : "132,50"} maxLength={12} /></Field></div>
+                <button type="button" disabled={busy !== null || (rate.trim() ? Number(rate.trim().replace(",", ".")) === data.rates.own : data.rates.own === null)}
+                  onClick={() => void run("rate", { action: "save_rate", rate: rate.trim() }, rate.trim() ? "Taux enregistré" : "Retour au taux STANDA")}
+                  className="inline-flex h-12 items-center gap-2 rounded-[3px] bg-[#0B6E4F] px-5 font-bold text-white disabled:opacity-40">{busy === "rate" ? <Spinner /> : <Check size={18} />}Enregistrer</button>
+              </div>
+              <p className="text-[14px] font-semibold">Taux actuel : {data.rates.rate ? `1 USD = ${data.rates.rate.toLocaleString("fr-FR")} HTG` : "aucun"}{data.rates.own ? " (taux Dokasav)" : " (taux STANDA)"}</p>
             </div>
-          </div>
-        )) : <Empty>Aucune ville. Ajoutez les villes où vos clients retirent leurs colis.</Empty>}
-        <p className="border-t border-[#D3D8DE] px-4 py-3 text-[14px] text-[#5B6675] sm:px-5">Ces villes servent seulement à vos clients (fiche client, ticket). Les prix restent ceux de chaque client (prix par livre). Une ville désactivée n’est plus proposée ; ses clients la gardent.</p>
-      </Panel>
-
-      <Panel title="Messages automatiques aux clients">
-        <div className="flex items-center gap-4 p-4 sm:p-5">
-          <div className="min-w-0 flex-1">
-            <p className="font-bold">« Colis reçu à Miami » et « colis disponible »</p>
-            <p className="text-[14px] text-[#5B6675]">Courriel au nom de Dokasav (avec vos coordonnées) et notification sur le téléphone du client. Désactivé : aucun des deux n’est envoyé.</p>
-          </div>
-          <button type="button" role="switch" aria-checked={data.notify_enabled} aria-label="Messages automatiques aux clients" disabled={busy !== null}
-            onClick={() => void run("notify", { action: "save_notify", enabled: !data.notify_enabled }, data.notify_enabled ? "Messages automatiques désactivés" : "Messages automatiques activés")}
-            className={cn("relative h-11 w-[76px] shrink-0 rounded-full outline-none transition focus-visible:ring-2 focus-visible:ring-[#0B6E4F] focus-visible:ring-offset-2 disabled:opacity-50", data.notify_enabled ? "bg-[#0B6E4F]" : "bg-[#C9D0DE]")}>
-            <span className={cn("absolute top-1 h-9 w-9 rounded-full bg-white shadow transition-all", data.notify_enabled ? "left-[36px]" : "left-1")} />
-          </button>
-        </div>
-      </Panel>
-
-      <Panel title={`Comptes Dokasav · ${data.accounts.length}`} action={data.can_manage ? <button type="button" onClick={() => setDialog({ kind: "new" })} className="inline-flex h-11 items-center gap-1.5 rounded-[3px] bg-[#0B6E4F] px-3 font-semibold text-white"><UserPlus size={16} />Nouveau</button> : undefined}>
-        {data.accounts.map((a) => (
-          <div key={a.id} className="flex flex-wrap items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:px-5">
-            <div className="min-w-0 flex-1 basis-full sm:basis-0">
-              <p className="truncate font-bold">{a.name || a.username}
-                {a.owner && <span className="ml-2 rounded-[3px] bg-[#E7F2EE] px-2 py-0.5 text-[12px] font-bold text-[#1D2733]">Principal</span>}
-                {a.me && <span className="ml-2 rounded-[3px] bg-[#D3D8DE] px-2 py-0.5 text-[12px] font-bold">Vous</span>}
-                {a.blocked && <span className="ml-2 rounded-[3px] bg-red-50 px-2 py-0.5 text-[12px] font-bold text-[#A3361F]">Bloqué</span>}
-                {a.blocked === null && <span className="ml-2 rounded-[3px] bg-amber-50 px-2 py-0.5 text-[12px] font-bold text-amber-900">État inconnu</span>}</p>
-              <p className="truncate text-[14px] text-[#5B6675]">Identifiant : {a.username}{a.phone ? ` · ${a.phone}` : ""}</p>
-            </div>
-            {data.can_manage && <div className="flex w-full gap-2 sm:w-auto">
-              <button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "password", account: a })} className={cn(ROW_BUTTON, "hover:bg-[#F2F4F6] disabled:opacity-40")}><KeyRound size={16} />Mot de passe</button>
-              {!a.me && a.blocked !== null && <button type="button" disabled={busy !== null} onClick={() => void run(a.id, { action: "block_account", account_id: a.id, blocked: !a.blocked }, a.blocked ? "Compte débloqué" : "Compte bloqué")}
-                className={cn("h-11 flex-1 rounded-[3px] border px-3 font-bold disabled:opacity-40 sm:flex-none", a.blocked ? "border-[#0B6E4F] text-[#0B6E4F]" : "border-red-200 text-[#A3361F] hover:bg-red-50")}>{busy === a.id ? <Spinner /> : a.blocked ? "Débloquer" : "Bloquer"}</button>}
-            </div>}
-          </div>
-        ))}
-        {!data.can_manage && <p className="border-t border-[#D3D8DE] px-4 py-3 text-[14px] text-[#5B6675] sm:px-5">Seul le compte principal gère les comptes.</p>}
-      </Panel>
+          </Panel>
+        )}
+        {section === "villes" && (
+          <Panel title={`Villes Dokasav · ${data.villes.length}`} action={<button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "ville" })} className="inline-flex h-11 items-center gap-1.5 rounded-[3px] bg-[#0B6E4F] px-3 font-semibold text-white disabled:opacity-40"><Plus size={16} />Ajouter</button>}>
+            {data.villes.length ? data.villes.map((v) => (
+              <div key={v.id} className="flex flex-wrap items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:px-5">
+                <div className="min-w-0 flex-1 basis-full sm:basis-0">
+                  <p className={cn("truncate font-bold", !v.active && "text-[#5B6675]")}>{v.name}
+                    {!v.active && <span className="ml-2 rounded-[3px] bg-[#D3D8DE] px-2 py-0.5 text-[12px] font-bold text-[#1D2733]">Désactivée</span>}</p>
+                  <p className="text-[14px] text-[#5B6675] sm:truncate">Retrait : {v.pickup || "—"}</p>
+                </div>
+                <div className="flex w-full gap-2 sm:w-auto">
+                  <button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "ville", ville: v })} className={cn(ROW_BUTTON, "hover:bg-[#F2F4F6] disabled:opacity-40")}><Pencil size={16} />Modifier</button>
+                  <button type="button" disabled={busy !== null} onClick={() => void run(v.id, { action: "toggle_ville", ville_id: v.id, active: !v.active }, v.active ? "Ville désactivée" : "Ville activée")}
+                    className={cn("h-11 flex-1 rounded-[3px] border px-3 font-bold disabled:opacity-40 sm:flex-none", v.active ? "border-[#AEB6C0] hover:bg-[#F2F4F6]" : "border-[#0B6E4F] text-[#0B6E4F]")}>{busy === v.id ? <Spinner /> : v.active ? "Désactiver" : "Activer"}</button>
+                </div>
+              </div>
+            )) : <Empty>Aucune ville.</Empty>}
+            <p className="border-t border-[#D3D8DE] px-4 py-3 text-[14px] text-[#5B6675] sm:px-5">Une ville désactivée n’est plus proposée.</p>
+          </Panel>
+        )}
+        {section === "accounts" && (
+          <Panel title={`Comptes Dokasav · ${data.accounts.length}`} action={data.can_manage ? <button type="button" onClick={() => setDialog({ kind: "new" })} className="inline-flex h-11 items-center gap-1.5 rounded-[3px] bg-[#0B6E4F] px-3 font-semibold text-white"><UserPlus size={16} />Nouveau</button> : undefined}>
+            {data.accounts.map((a) => (
+              <div key={a.id} className="flex flex-wrap items-center gap-3 border-t border-[#D3D8DE] px-4 py-3 first:border-t-0 sm:px-5">
+                <div className="min-w-0 flex-1 basis-full sm:basis-0">
+                  <p className="truncate font-bold">{a.name || a.username}
+                    {a.owner && <span className="ml-2 rounded-[3px] bg-[#E7F2EE] px-2 py-0.5 text-[12px] font-bold text-[#1D2733]">Principal</span>}
+                    {a.me && <span className="ml-2 rounded-[3px] bg-[#D3D8DE] px-2 py-0.5 text-[12px] font-bold">Vous</span>}
+                    {a.blocked && <span className="ml-2 rounded-[3px] bg-red-50 px-2 py-0.5 text-[12px] font-bold text-[#A3361F]">Bloqué</span>}
+                    {a.blocked === null && <span className="ml-2 rounded-[3px] bg-amber-50 px-2 py-0.5 text-[12px] font-bold text-amber-900">État inconnu</span>}</p>
+                  <p className="truncate text-[14px] text-[#5B6675]">Identifiant : {a.username}{a.phone ? ` · ${a.phone}` : ""}</p>
+                </div>
+                {data.can_manage && <div className="flex w-full gap-2 sm:w-auto">
+                  <button type="button" disabled={busy !== null} onClick={() => setDialog({ kind: "password", account: a })} className={cn(ROW_BUTTON, "hover:bg-[#F2F4F6] disabled:opacity-40")}><KeyRound size={16} />Mot de passe</button>
+                  {!a.me && a.blocked !== null && <button type="button" disabled={busy !== null} onClick={() => void run(a.id, { action: "block_account", account_id: a.id, blocked: !a.blocked }, a.blocked ? "Compte débloqué" : "Compte bloqué")}
+                    className={cn("h-11 flex-1 rounded-[3px] border px-3 font-bold disabled:opacity-40 sm:flex-none", a.blocked ? "border-[#0B6E4F] text-[#0B6E4F]" : "border-red-200 text-[#A3361F] hover:bg-red-50")}>{busy === a.id ? <Spinner /> : a.blocked ? "Débloquer" : "Bloquer"}</button>}
+                </div>}
+              </div>
+            ))}
+            {!data.can_manage && <p className="border-t border-[#D3D8DE] px-4 py-3 text-[14px] text-[#5B6675] sm:px-5">Seul le compte principal gère les comptes.</p>}
+          </Panel>
+        )}
+      </>}
 
       {dialog?.kind === "ville" && <VilleDialog ville={dialog.ville} busy={busy === "ville"} onClose={() => setDialog(null)}
         onSave={async (f) => {
@@ -1454,7 +1516,7 @@ function VilleDialog({ ville, onClose, onSave, busy }: { ville?: Ville; onClose:
         <Field label="Ville *"><input className={fieldClass} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={80} placeholder="ex. Cap-Haïtien" autoFocus /></Field>
         <Field label="Lieu de retrait"><input className={fieldClass} value={f.pickup} onChange={(e) => setF({ ...f, pickup: e.target.value })} maxLength={200} placeholder="ex. Bureau Dokasav, rue 12" /></Field>
       </div>
-      {ville && <p className="mt-2 text-[14px] text-[#5B6675]">Les fiches des clients de cette ville prennent le nouveau nom et le nouveau lieu de retrait.</p>}
+      {ville && <p className="mt-2 text-[14px] text-[#5B6675]">Les fiches des clients de cette ville seront mises à jour.</p>}
     </Modal>
   );
 }
@@ -1474,7 +1536,7 @@ function AccountDialog({ onClose, onSave, busy }: { onClose: () => void; onSave:
         <Field label="Identifiant de connexion *"><input className={fieldClass} value={f.username} onChange={set("username")} autoCapitalize="none" autoComplete="off" placeholder="ex. marie.dokasav" maxLength={40} /></Field>
       </div>
       <div className="mt-3"><Field label="Mot de passe * (10 caractères minimum)"><input className={fieldClass} type="text" value={f.password} onChange={set("password")} autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} /></Field></div>
-      <p className="mt-2 text-[14px] text-[#5B6675]">Donnez l’identifiant et le mot de passe à l’employé. Il se connecte sur la page Dokasav et voit le même espace que vous.</p>
+      <p className="mt-2 text-[14px] text-[#5B6675]">L’employé se connecte sur la page Dokasav avec ces identifiants.</p>
     </Modal>
   );
 }

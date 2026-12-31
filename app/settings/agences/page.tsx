@@ -62,7 +62,7 @@ export default function AgencesSettingsPage() {
     try {
       await upsertAgence({ ...f, id: editing?.id });
       setShowForm(false);
-      setNotice(`✅ Agence "${f.nom}" ${editing ? "modifiée" : "ajoutée"} avec succès.`);
+      setNotice(editing ? "Agence modifiée" : "Agence ajoutée");
       load();
     } catch (e: any) {
       setNotice(e.message?.includes("duplicate") || e.message?.includes("unique")
@@ -85,9 +85,8 @@ export default function AgencesSettingsPage() {
   if (role !== "admin") {
     return (
       <div className="card p-10 max-w-md mx-auto text-center space-y-3">
-        <p className="text-4xl">🚫</p>
-        <h1 className="text-lg font-extrabold text-navy">Accès refusé.</h1>
-        <p className="text-sm text-slate-500">Sèlman Administrateur ki gen aksè nan Ajans / Pwen retrait.</p>
+        <h1 className="text-lg font-extrabold text-navy">Accès refusé</h1>
+        <p className="text-sm text-slate-500">Accès réservé à l’administrateur.</p>
       </div>
     );
   }
@@ -101,14 +100,14 @@ export default function AgencesSettingsPage() {
         <h1 className="mt-2 text-xl font-extrabold text-navy">Ajans / Pwen retrait</h1>
         <p className="mt-1 text-xs text-slate-500">
           Lis sa a parèt sou paj piblik <b>/agences</b>.
-          Chanjman ou fè isit yo parèt sou sit la nan yon minit.
+          Les changements apparaissent sur le site en une minute.
         </p>
       </div>
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-navy uppercase tracking-wide flex items-center gap-2">
-            <MapPin size={15} /> Lis ajans yo
+            <MapPin size={15} /> Liste des agences
           </h2>
           <button className="btn" onClick={openNew}><Plus size={15} /> Ajouter une agence</button>
         </div>
@@ -141,7 +140,7 @@ export default function AgencesSettingsPage() {
               <label className="block">
                 <span className="text-xs font-medium text-slate-500">WhatsApp</span>
                 <input className="input mt-1" placeholder="50946738117" {...register("whatsapp")} />
-                <span className="text-[11px] text-mute">Kite vid si ajans lan pa gen WhatsApp separe.</span>
+                <span className="text-[11px] text-mute">Vide si l’agence n’a pas de WhatsApp à part.</span>
               </label>
               <label className="block">
                 <span className="text-xs font-medium text-slate-500">Horaires · ligne 1</span>
@@ -190,7 +189,7 @@ export default function AgencesSettingsPage() {
                     <button onClick={() => toggle(a)}
                       className={`badge cursor-pointer ${a.active
                         ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-500"}`}
-                      title="Klike pou chanje estati a">
+                      title="Activer ou désactiver">
                       {a.active ? "Actif" : "Inactif"}
                     </button>
                   </td>

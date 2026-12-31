@@ -2708,8 +2708,15 @@ export async function getSettings(): Promise<Record<string, string>> {
   const { data } = await supabase.from("app_settings").select("*");
   return Object.fromEntries((data ?? []).map((s) => [s.key, s.value]));
 }
+/** Comme getSettings, mais lève l'erreur de lecture (écran Paramètres : ne pas enregistrer des valeurs par défaut). */
+export async function getSettingsStrict(): Promise<Record<string, string>> {
+  const { data, error } = await supabase.from("app_settings").select("*");
+  if (error) throw error;
+  return Object.fromEntries((data ?? []).map((s) => [s.key, s.value]));
+}
 export async function setSetting(key: string, value: string): Promise<void> {
-  await supabase.from("app_settings").upsert({ key, value });
+  const { error } = await supabase.from("app_settings").upsert({ key, value });
+  if (error) throw error;
 }
 
 /**

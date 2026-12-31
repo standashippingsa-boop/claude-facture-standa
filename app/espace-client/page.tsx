@@ -886,7 +886,7 @@ export default function EspaceClientPage() {
         const pushOn = pushState === "on";
         const pushLocked = pushState === "denied" || pushState === "unsupported";
         const pushSub = pushState === "unsupported"
-          ? "Non disponible sur ce navigateur. Sur iPhone, installez d'abord l'application sur l'écran d'accueil."
+          ? "Indisponible ici. Sur iPhone, installez d’abord l’application."
           : pushState === "denied"
             ? "Bloquées dans les réglages du téléphone"
             : pushOn ? "Colis reçus à Miami, colis disponibles" : "Désactivées sur ce téléphone";
@@ -895,14 +895,14 @@ export default function EspaceClientPage() {
           icon: ReactNode; label: string; sub?: string; onClick?: () => void; right?: ReactNode; danger?: boolean; checked?: boolean;
         }) => {
           const inner = <>
-            <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${danger ? "bg-red-50 text-red-600" : "bg-navy/[.07] text-navy"}`}>{icon}</span>
+            <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-[9px] ${danger ? "bg-red-50 text-red-600" : "bg-navy/[.07] text-navy"}`}>{icon}</span>
             <span className="min-w-0 flex-1">
               <span className={`block text-[15px] font-semibold ${danger ? "text-red-600" : "text-ink"}`}>{label}</span>
               {sub && <span className="mt-0.5 block text-[12.5px] leading-snug text-mute">{sub}</span>}
             </span>
             {right ?? (onClick ? <ChevronRight size={18} className="shrink-0 text-slate-300" /> : null)}
           </>;
-          const cls = "flex min-h-[60px] w-full items-center gap-3.5 px-4 py-3 text-left";
+          const cls = "set-row set-row-icon relative flex min-h-[60px] w-full items-center gap-3 px-4 py-3 text-left";
           return onClick
             ? <button type="button" onClick={onClick} className={`${cls} transition active:bg-mist`}
                 {...(checked === undefined ? {} : { role: "switch", "aria-checked": checked })}>{inner}</button>
@@ -910,8 +910,8 @@ export default function EspaceClientPage() {
         };
         const Group = ({ title, children }: { title: string; children: ReactNode }) => (
           <section>
-            <h3 className="px-4 pb-1.5 text-[13px] font-semibold text-navy">{title}</h3>
-            <div className="divide-y divide-line overflow-hidden rounded-2xl bg-white">{children}</div>
+            <h3 className="px-1 pb-2 text-[13.5px] font-bold text-ink">{title}</h3>
+            <div className="overflow-hidden rounded-2xl bg-white">{children}</div>
           </section>
         );
         const themes: { id: Theme; label: string }[] = [{ id: "auto", label: "Auto" }, { id: "light", label: "Clair" }, { id: "dark", label: "Sombre" }];
@@ -939,17 +939,17 @@ export default function EspaceClientPage() {
                   onClick={pushLocked ? undefined : () => void togglePush()} checked={pushLocked ? undefined : pushOn}
                   right={<Switch on={pushOn} busy={pushBusy} disabled={pushLocked} />} />
                 {pushState === "denied" && (
-                  <p className="px-4 py-3 text-[12.5px] leading-relaxed text-mute">
-                    Pour les réactiver : touchez le cadenas à côté de l&apos;adresse du site (ou ouvrez les réglages du téléphone, puis Applications, puis STANDA), autorisez les notifications et revenez ici.
+                  <p className="set-row relative px-4 py-3 text-[12.5px] leading-relaxed text-mute">
+                    Pour les réactiver : cadenas à côté de l’adresse du site, ou Réglages du téléphone › Applications › STANDA.
                   </p>
                 )}
-                <Row icon={<MessageCircle size={18} />} label="Courriels" sub="Toujours envoyés à chaque étape de vos colis" />
+                <Row icon={<MessageCircle size={18} />} label="Courriels" sub="Envoyés à chaque étape de vos colis" />
               </Group>
 
               <Group title="Affichage">
                 <div className="px-4 py-3.5">
-                  <div className="flex items-center gap-3.5">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-navy/[.07] text-navy">{theme === "dark" ? <Moon size={18} /> : <Sun size={18} />}</span>
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-navy/[.07] text-navy">{theme === "dark" ? <Moon size={18} /> : <Sun size={18} />}</span>
                     <span className="flex-1 text-[15px] font-semibold text-ink">Thème</span>
                   </div>
                   <div role="radiogroup" aria-label="Thème" className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-mist p-1">
@@ -966,7 +966,7 @@ export default function EspaceClientPage() {
               <Group title="Compte">
                 <Row icon={<MapPin size={18} />} label="Mon adresse à Miami" sub="À copier sur Amazon, SHEIN et les autres sites"
                   onClick={() => { setMenuOpen(false); setView("adresse"); }} />
-                <Row icon={<KeyRound size={18} />} label="Mot de passe" sub="Modifier le mot de passe de votre compte"
+                <Row icon={<KeyRound size={18} />} label="Mot de passe"
                   onClick={() => { setMenuOpen(false); setShowPwd(true); }} />
               </Group>
 
@@ -975,8 +975,8 @@ export default function EspaceClientPage() {
                   onClick={() => { setMenuOpen(false); setView("infos"); }} />
                 <Row icon={<AlertTriangle size={18} />} label="Réclamations" sub="Colis perdu, abîmé ou qui n'arrive pas"
                   onClick={() => { setMenuOpen(false); setView("reclamations"); }} />
-                <a href={WA_LINK} target="_blank" rel="noreferrer" className="flex min-h-[60px] w-full items-center gap-3.5 px-4 py-3 text-left transition active:bg-mist">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-navy/[.07] text-navy"><WhatsAppIcon size={18} /></span>
+                <a href={WA_LINK} target="_blank" rel="noreferrer" className="set-row set-row-icon relative flex min-h-[60px] w-full items-center gap-3 px-4 py-3 text-left transition active:bg-mist">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-navy/[.07] text-navy"><WhatsAppIcon size={18} /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[15px] font-semibold text-ink">Écrire à STANDA sur WhatsApp</span>
                     <span className="mt-0.5 block text-[12.5px] text-mute">{SUPPORT_PHONE}</span>
@@ -985,7 +985,7 @@ export default function EspaceClientPage() {
                 </a>
               </Group>
 
-              <div className="divide-y divide-line overflow-hidden rounded-2xl bg-white">
+              <div className="overflow-hidden rounded-2xl bg-white">
                 <Row icon={<LogOut size={18} />} label="Se déconnecter" onClick={logout} right={<span />} />
                 <Row icon={<Trash2 size={18} />} label="Supprimer mon compte" danger right={<span />}
                   onClick={() => { setMenuOpen(false); setShowDelete(true); }} />
@@ -1635,7 +1635,7 @@ function Switch({ on, busy = false, disabled = false }: { on: boolean; busy?: bo
   return (
     <span aria-hidden="true"
       className={`relative inline-flex h-8 w-[52px] shrink-0 items-center rounded-full transition-colors duration-200 ${on ? "bg-navy" : "bg-slate-300"} ${disabled ? "opacity-40" : ""}`}>
-      <span className={`grid h-6 w-6 place-items-center rounded-full bg-white shadow transition-transform duration-200 ${on ? "translate-x-[24px]" : "translate-x-[4px]"}`}>
+      <span className={`switch-knob grid h-6 w-6 place-items-center rounded-full bg-white shadow transition-transform duration-200 ${on ? "translate-x-[24px]" : "translate-x-[4px]"}`}>
         {busy && <Spinner size={12} />}
       </span>
     </span>
