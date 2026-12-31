@@ -71,7 +71,7 @@ export default function ClientClaims({ customerCode, claims, onSent }: {
           <label className="mt-5 block">
             <span className={label}>Numéro de suivi</span>
             <div className="mt-1.5 flex gap-2">
-              <input className="input font-mono uppercase" value={tracking} onChange={(event) => setTracking(event.target.value.slice(0, 80))}
+              <input className="input font-semibold tracking-wide placeholder:font-normal placeholder:tracking-normal" value={tracking} onChange={(event) => setTracking(event.target.value.toUpperCase().slice(0, 80))}
                 placeholder="Ex. TBA123456789000" autoCapitalize="characters" autoComplete="off" spellCheck={false} inputMode="text" />
               <button type="button" onClick={paste} className="btn btn-ghost shrink-0 !px-3"><Clipboard size={16} /> Coller</button>
             </div>
@@ -79,7 +79,7 @@ export default function ClientClaims({ customerCode, claims, onSent }: {
 
           <label className="mt-4 block">
             <span className={label}>Description du produit</span>
-            <textarea className="input mt-1.5 min-h-[96px] resize-y" value={description} maxLength={600}
+            <textarea className="input mt-1.5 min-h-[96px] resize-y leading-relaxed" value={description} maxLength={600}
               onChange={(event) => setDescription(event.target.value)}
               placeholder="Ex. Paire de chaussures Nike noires, taille 42, commandée sur Amazon" />
             <span className="mt-1 block text-right text-[11px] text-mute">{description.length} / 600</span>
@@ -126,7 +126,7 @@ export default function ClientClaims({ customerCode, claims, onSent }: {
               <div key={claim.id} className="card overflow-hidden">
                 <button type="button" className="flex w-full items-center justify-between gap-3 p-4 text-left" onClick={() => setOpenId(open ? null : claim.id)} aria-expanded={open}>
                   <div className="min-w-0">
-                    <p className="truncate font-mono text-[13px] font-bold text-ink">{claim.tracking_number}</p>
+                    <p className="truncate text-[13px] font-bold tracking-wide text-ink">{claim.tracking_number}</p>
                     <p className="mt-0.5 truncate text-xs text-mute">{dateFr(claim.created_at)}{claim.carrier ? ` · ${carrierName(claim.carrier)}` : ""}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
