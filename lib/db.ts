@@ -1824,19 +1824,23 @@ export async function markPackageSpecial(
   who = ""
 ): Promise<Record<string, string>> {
   const { data: pkg, error: readError } = await supabase.from("packages")
-    .select("id, tracking_number, customer_code, invoice_id, mcpack_data").eq("id", id).maybeSingle();
+    .select("id, tracking_number, customer_code, invoice_id, status, mcpack_data").eq("id", id).maybeSingle();
   if (readError) throw readError;
   if (!pkg) throw new Error("Colis introuvable.");
-  if (pkg.invoice_id) throw new Error("Ce colis est déjà facturé. Annulez d'abord la facture avant de modifier son type.");
+  if (pkg.invoice_id) throw new Error("Colis déjà facturé : annulez d'abord la facture.");
+  if (pkg.status === "Livré") throw new Error("Colis déjà remis : il ne se modifie plus.");
   const metadata = withManualSpecialPackageMetadata(
     (pkg.mcpack_data ?? {}) as Record<string, string>, kind, note
   );
   // Un colis devenu spécial perd son prix au poids : son prix est celui fixé par l'administrateur.
   const priceUsd = specialPriceOf({ mcpack_data: metadata }) ?? 0;
   const rate = await getUsdRate();
-  const { error } = await supabase.from("packages")
-    .update({ mcpack_data: metadata, price_usd: priceUsd, price_htg: round2(priceUsd * rate) }).eq("id", id);
+  // Garde dans la mise à jour elle-même : un colis facturé ou remis entre-temps n'est pas touché.
+  const { data: changed, error } = await supabase.from("packages")
+    .update({ mcpack_data: metadata, price_usd: priceUsd, price_htg: round2(priceUsd * rate) })
+    .eq("id", id).is("invoice_id", null).neq("status", "Livré").select("id");
   if (error) throw error;
+  if (!changed?.length) throw new Error("Colis déjà facturé ou remis : il ne se modifie plus.");
   await logAction(
     "Colis spécial",
     `${kind}${String(note ?? "").trim() ? ` · ${String(note).trim()}` : ""}`,

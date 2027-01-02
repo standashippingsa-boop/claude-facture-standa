@@ -3,7 +3,7 @@ import { use, useEffect, useRef, useState } from "react";
 import Loader, { BusyButton, Spinner } from "@/components/Loader";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Calculator, FileText, PackageCheck, Pencil, Upload, X, Trash2, Printer } from "@/components/icons";
+import { AlertTriangle, ArrowLeft, Calculator, FileText, PackageCheck, Pencil, Upload, X, Trash2, Printer } from "@/components/icons";
 import ClientEditDialog from "@/components/ClientEditDialog";
 import ClientSendPanel from "@/components/ClientSendPanel";
 import StatusBadge from "@/components/StatusBadge";
@@ -12,7 +12,7 @@ import FilterConsole from "@/components/FilterConsole";
 import { usePackageSelection } from "@/lib/selection";
 import {
   commitPdfImport, detachPackagesFromInvoice, hardDeletePackage, getClient, getClientPackagesAndInvoices, getClientRetraits, getConduces,
-  getSettings, getUsdRate, logAction, setPackagesStatus, setRetraitStatus, updatePackagePrice, notifyEmail, markClientImportSeen
+  getSettings, getUsdRate, logAction, markPackageSpecial, setPackagesStatus, setSpecialPackagePrice, setRetraitStatus, updatePackagePrice, notifyEmail, markClientImportSeen
 } from "@/lib/db";
 import { useRole } from "@/lib/authx";
 import { parseMcpackPdf, PdfPkgRow } from "@/lib/pdfimport";
@@ -24,11 +24,12 @@ import { bucketByMonth, peakIndex } from "@/lib/dashboard-charts";
 import { Client, INTERNAL_STATUSES, Invoice, Pkg } from "@/lib/types";
 import { dateFr, sortPackagesAvailableFirst, usd } from "@/lib/utils";
 import { returnToOr, useRememberListContext, withReturnTo } from "@/lib/list-context";
-import { specialPackageInfo, tarifPriceFor } from "@/lib/special-package";
+import { specialPackageInfo, specialPriceOf, tarifPriceFor, type ManualSpecialPackageKind } from "@/lib/special-package";
+import SpecialPackageEditor from "@/components/SpecialPackageEditor";
 import SpecialPricesCard from "@/components/SpecialPricesCard";
 import AdminDeliverSheet from "@/components/AdminDeliverSheet";
 
-import { useNoticeToast } from "@/lib/notify";
+import { notify, useNoticeToast } from "@/lib/notify";
 import { RemiseTicketOverlay } from "@/components/RemiseTicketPage";
 import SpecialPriceDialog, { SpecialBadge } from "@/components/SpecialPriceDialog";
 type SelPkg = Pkg & { selected?: boolean };
@@ -69,6 +70,9 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
   const [ticketPackageId, setTicketPackageId] = useState<string | null>(null);
   /** Colis spécial dont on enregistre le prix (clic sur le badge « * Spécial »). */
   const [priceFor, setPriceFor] = useState<Pkg | null>(null);
+  /** Colis à marquer (ou modifier) comme spécial, avec son prix fixe. */
+  const [specialEditor, setSpecialEditor] = useState<Pkg | null>(null);
+  const [specialBusy, setSpecialBusy] = useState(false);
   /** Colis en cours de remise (fenêtre Livrer / Facturer, administrateur). */
   const [deliverPkgs, setDeliverPkgs] = useState<Pkg[] | null>(null);
   useNoticeToast(notice, setNotice);
@@ -98,6 +102,41 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
       await load();
     } catch (e: any) { setNotice("Erè: " + e.message); }
     finally { setBusy(false); }
+  };
+
+  const saveSpecial = async (kind: ManualSpecialPackageKind, note: string, price: number | null) => {
+    const p = specialEditor;
+    if (!p) return;
+    const reason = (e: unknown, fallback: string) => {
+      const m = String((e as { message?: string } | null)?.message || "");
+      return /failed to fetch|network|load failed/i.test(m) ? "Connexion perdue. Réessayez." : m || fallback;
+    };
+    setSpecialBusy(true);
+    try {
+      let metadata: Record<string, string>;
+      try { metadata = await markPackageSpecial(p.id, kind, note); }
+      catch (e) {
+        notify.error(reason(e, "Colis non enregistré."), { title: p.tracking_number });
+        // La fenêtre reste ouverte (rien de perdu) ; la liste montre l'état réel du colis.
+        void load().catch(() => undefined);
+        return;
+      }
+      if (price !== null) {
+        // Le marquage est déjà fait : un échec ici ne concerne que le prix.
+        try {
+          const n = await setSpecialPackagePrice([p.id], price);
+          if (n) notify.success(`Colis spécial · ${usd(price)}`, { title: p.tracking_number });
+          else notify.warning("Colis marqué spécial, prix non enregistré : colis déjà facturé ou remis.", { title: p.tracking_number });
+        } catch (e) {
+          notify.warning(`Colis marqué spécial, prix non enregistré : ${reason(e, "réessayez.")}`, { title: p.tracking_number });
+        }
+      } else {
+        const kept = specialPriceOf({ mcpack_data: metadata });
+        notify.success(kept !== null ? `Colis spécial · ${usd(kept)}` : "Colis spécial · prix à fixer", { title: p.tracking_number });
+      }
+      setSpecialEditor(null);
+    } finally { setSpecialBusy(false); }
+    try { await load(); } catch { notify.warning("Liste non actualisée. Rechargez la page."); }
   };
 
   const load = async () => {
@@ -558,6 +597,14 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
                 <td className="tdc text-right font-semibold">{usd(p.total_usd)}</td>
                 <td className="tdc"><StatusBadge status={p.status} /></td>
                 <td className="tdc whitespace-nowrap">
+                  {!p.invoice_id && (
+                    <button type="button" className={`mr-2 inline-flex items-center gap-1 ${special.isSpecial ? "rounded-md bg-amber-50 px-1.5 py-1 text-amber-700 hover:bg-amber-100" : "text-slate-400 hover:text-amber-700"}`}
+                      title={special.isSpecial ? "Modifier le colis spécial" : "Marquer comme colis spécial"}
+                      aria-label={special.isSpecial ? `Modifier le colis spécial ${p.tracking_number}` : `Marquer ${p.tracking_number} comme colis spécial`}
+                      onClick={() => setSpecialEditor(p)}>
+                      <AlertTriangle size={14} />{special.isSpecial ? <span className="text-[10px] font-bold">Modifier</span> : <span className="text-[10px] font-semibold">Spécial</span>}
+                    </button>
+                  )}
                   {p.status === "Livré" && (
                     <button type="button" className="mr-2 inline-flex items-center gap-1 rounded-md bg-navy px-2 py-1 text-[11px] font-bold text-white hover:bg-navy-light"
                       title="Ticket de remise" onClick={() => setTicketPackageId(p.id)}><Printer size={12} /> Ticket</button>
@@ -679,6 +726,8 @@ export default function ClientDossier({ params }: { params: Promise<{ code: stri
 
 Sortir le ticket de remise maintenant ?`)) setTicketPackageId(ids[0]);
         }} />}
+      {specialEditor && <SpecialPackageEditor pkg={specialEditor} busy={specialBusy} canPrice={role === "admin"}
+        onClose={() => !specialBusy && setSpecialEditor(null)} onSave={saveSpecial} />}
       {priceFor && <SpecialPriceDialog pkg={priceFor} onClose={() => setPriceFor(null)} onSaved={() => load()} />}
       {ticketPackageId && <RemiseTicketOverlay packageId={ticketPackageId} onClose={() => setTicketPackageId(null)} />}
     </div>
